@@ -31,7 +31,7 @@ fn today() -> String {
     format!("{} ({day}) {}", now.format("%Y-%m-%d"), now.format("%H:%M"))
 }
 
-/// 자료가 스스로 끝 표시를 흉내 내지 못하게 매번 다른 이름으로 감싼다
+/// 매번 다른 이름으로 감싼다
 fn fence(name: &str, body: &str) -> String {
     let mut b = [0u8; 6];
     rand::fill(&mut b[..]);

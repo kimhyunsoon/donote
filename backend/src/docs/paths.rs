@@ -5,7 +5,7 @@ pub const MAX_DEPTH: usize = 6;
 pub const MAX_BYTES: usize = 1024 * 1024;
 const MAX_NAME_BYTES: usize = 255;
 
-// Claude Code 가 지시로 읽을 수 있는 이름
+// 문서에 쓰지 않는 이름
 const FORBIDDEN: [&str; 3] = ["claude.md", "claude.local.md", "agents.md"];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -31,7 +31,7 @@ main() {
   local head; head=$(git rev-parse HEAD)
   mkdir -p "$STATE_DIR"
 
-  # 실행기를 띄우기 전에 막는다. 실패하면 배포하지 않는다
+  # 방화벽 규칙을 먼저 적용한다. 실패하면 배포하지 않는다
   install -m755 deploy/firewall.sh /usr/local/sbin/donote-firewall
   /usr/local/sbin/donote-firewall
 

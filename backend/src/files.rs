@@ -27,7 +27,7 @@ pub fn dir() -> PathBuf {
     PathBuf::from(&CONFIG.data_dir).join("files")
 }
 
-/// 받은 확장자와 종류를 믿지 않고 내용의 앞부분으로 정한다
+/// 종류는 내용의 앞부분으로 정한다
 pub fn sniff(b: &[u8]) -> &'static str {
     if b.starts_with(&[0xff, 0xd8, 0xff]) {
         "image/jpeg"

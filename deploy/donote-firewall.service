@@ -1,6 +1,6 @@
 [Unit]
 Description=donote agent network firewall
-# 컨테이너가 뜨기 전에 막는다
+# docker 보다 먼저 적용한다
 After=firewalld.service
 Before=docker.service
 

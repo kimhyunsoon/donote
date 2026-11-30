@@ -14,7 +14,7 @@ services:
       WORK_DIR: /work
       AGENT_URL: http://donote-agent:4448
       BACKUP_SSH_DIR: /backup
-    # 사본을 실행기의 사용자에게 넘기고 실행기가 쓴 것을 지우므로 root 이고 CHOWN 과 DAC_OVERRIDE 가 필요하다
+    # 사본의 주인을 바꾸므로 CHOWN 과 DAC_OVERRIDE 를 쓴다
     security_opt:
       - no-new-privileges:true
     volumes:
@@ -22,7 +22,7 @@ services:
       # 실행기와 같은 절대 경로로 봐야 한다
       - /root/workspace/donote-work:/work
       - /etc/donote/backup:/backup:ro
-    # 나가는 길이 실행기 네트워크일 수 있고, 거기서는 사설 대역의 DNS 에 닿지 못한다
+    # 공인 DNS 를 쓴다
     dns: [1.1.1.1, 8.8.8.8]
     expose:
       - "4446"
@@ -30,7 +30,7 @@ services:
       - gateway
       - agent
 
-  # claude 를 실행한다. 문서 원본과 DB, 게이트웨이 네트워크에 닿지 않는다
+  # claude 를 실행한다
   agent:
     build:
       context: ../backend
@@ -74,7 +74,7 @@ services:
 networks:
   gateway:
     external: true
-  # firewall.sh 가 이 브리지 이름으로 막는다
+  # firewall.sh 가 이 브리지 이름을 쓴다
   agent:
     driver_opts:
       com.docker.network.bridge.name: br-donote

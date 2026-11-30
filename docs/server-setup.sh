@@ -82,7 +82,7 @@ fi
 printf '%s\n' "$GITHUB_HOST_KEY" > "$BACKUP_DIR/known_hosts"
 chmod 600 /etc/donote/*.env "$BACKUP_DIR/id_ed25519"
 
-step "4/7 사설 대역 차단"
+step "4/7 방화벽 규칙"
 install -m755 "$DIR/deploy/firewall.sh" /usr/local/sbin/donote-firewall
 install -m644 "$DIR/deploy/donote-firewall.service" "$DIR/deploy/donote-firewall.timer" /etc/systemd/system/
 systemctl daemon-reload

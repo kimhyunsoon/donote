@@ -464,7 +464,7 @@ fn clean(raw: &str) -> String {
     format!("/{}", nfc(path))
 }
 
-/// 응답의 경로와 id 를 믿지 않는다. 실제로 있는 문서와 항목만 남긴다
+/// 응답의 경로와 id 중 실제로 있는 문서와 항목만 남긴다
 pub fn clean_refs(raw: &Value, now: &Snapshot) -> Value {
     let mut out: Vec<(String, Vec<String>)> = vec![];
     for r in raw.as_array().into_iter().flatten().take(50) {

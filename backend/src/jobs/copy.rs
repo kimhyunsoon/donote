@@ -69,7 +69,7 @@ pub fn remove(path: &str) -> io::Result<bool> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(e) => return Err(e),
         };
-        // 링크를 따라 사본 밖을 지우지 않는다
+        // 링크를 따라가지 않는다
         if i + 1 < names.len() && !meta.is_dir() {
             return Ok(false);
         }

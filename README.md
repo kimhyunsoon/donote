@@ -9,7 +9,7 @@
            # http://localhost:4447 접속
 ```
 
-요청을 처리하려면 실행기를 따로 띄운다. 이 컴퓨터의 `claude` 와 그 로그인(구독)을 쓰고 컨테이너 격리는 없다.
+요청을 처리하려면 실행기를 따로 띄운다. 이 컴퓨터의 `claude` 와 그 로그인(구독)을 쓴다.
 
 ```sh
 backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필요하고, 적은 뒤에는 backend 도 다시 띄운다
@@ -59,7 +59,7 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 | agent | 실행기용 | 문서 사본(`/work`), claude 로그인과 대화(`/claude`) |
 | frontend | gateway | 없음 |
 
-실행기 네트워크(브리지 `br-donote`)에서는 사설 대역과 서버로 가는 연결을 `deploy/firewall.sh` 가 막는다. WebFetch 가 내부 주소에도 연결하기 때문이다. `donote-firewall` 유닛이 docker 보다 먼저 실행하고 타이머가 1분마다 다시 확인한다.
+실행기 네트워크(브리지 `br-donote`)의 방화벽 규칙은 `deploy/firewall.sh` 이고 `donote-firewall` 유닛과 타이머가 적용한다.
 
 서버의 Claude 로그인과 갱신은 `docs/claude-login.md` 에 있다.
 

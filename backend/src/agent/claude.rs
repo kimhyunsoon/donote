@@ -62,7 +62,7 @@ const MAX_STDERR: u64 = 64 * 1024;
 /// 결과를 낸 뒤나 멈추라고 한 뒤 스스로 끝나기를 기다리는 시간
 const GRACE: Duration = Duration::from_secs(3);
 
-/// 이 이름들만 claude 에 넘긴다. AGENT_TOKEN 과 API 키는 넘기지 않는다
+/// claude 에 넘기는 환경변수
 const PASSED: [&str; 8] = [
     "PATH",
     "HOME",
@@ -76,7 +76,7 @@ const PASSED: [&str; 8] = [
 const SET: [(&str, &str); 4] = [
     ("DISABLE_AUTOUPDATER", "1"),
     ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
-    // 대화 밖에 남는 기억은 다음 작업이 지시로 읽을 수 있다
+    // 대화 밖에 기억을 남기지 않는다
     ("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1"),
     // 로그인 풀림과 사용량 한도를 몇 분씩 되풀이하지 않고 바로 알린다
     ("CLAUDE_CODE_MAX_RETRIES", "3"),
@@ -96,7 +96,7 @@ pub fn command(o: &Options) -> Command {
     // SAFETY: prctl 은 포크 뒤에 불러도 되는 함수다
     unsafe {
         c.pre_exec(|| {
-            // 실행기가 갑자기 죽어도 claude 가 남아 사본을 계속 쓰지 않게 한다
+            // 실행기가 끝나면 claude 도 끝낸다
             libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
             Ok(())
         });

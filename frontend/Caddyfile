@@ -3,7 +3,7 @@
 	root * /srv
 	encode gzip
 	header {
-		# 문서에는 조사한 글이 들어오므로 외부 주소로 나가는 요청을 막는다
+		# 같은 출처의 요청만 허용한다
 		Content-Security-Policy "default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer

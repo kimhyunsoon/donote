@@ -1,5 +1,5 @@
 // 링크 주소 읽기. backend/src/docs/target.rs 와 같은 규칙이다.
-// 검사기를 지난 문서도 믿지 않고, 여기서 알아본 것만 누를 수 있게 한다
+// 여기서 알아본 것만 누를 수 있다
 export type Target =
   | { type: 'doc'; path: string }
   | { type: 'file'; id: string }
