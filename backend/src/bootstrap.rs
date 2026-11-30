@@ -1,0 +1,43 @@
+use crate::config::CONFIG;
+use crate::core::app::App;
+use crate::core::{config, db, password, session};
+use crate::{params, routes};
+
+// users 테이블이 비어 있으면 env 의 초기 계정을 만든다
+async fn initial_user() -> db::Result<()> {
+    let count = {
+        let c = db::conn();
+        db::get(&c, "SELECT COUNT(*) AS c FROM users", params![])?
+            .and_then(|r| db::int(&r, "c"))
+            .unwrap_or(0)
+    };
+    if count > 0 {
+        return Ok(());
+    }
+    let (Some(u), Some(p)) = (&CONFIG.initial_username, &CONFIG.initial_password) else {
+        return Ok(());
+    };
+    let hash = password::hash(p.clone()).await;
+    let c = db::conn();
+    db::run(
+        &c,
+        "INSERT INTO users (username, password_hash) VALUES (?, ?)",
+        params![u.clone(), hash],
+    )?;
+    Ok(())
+}
+
+/// DB 준비부터 라우트 등록까지. 서버와 통합 시험이 같은 앱을 쓴다
+pub async fn app() -> db::Result<App> {
+    crate::db::open()?;
+    crate::db::migrate()?;
+    initial_user().await?;
+    session::init_store()?;
+    Ok(App {
+        routes: routes::build(),
+        session: session::Config {
+            secret: CONFIG.session_secret.clone(),
+            secure: config::production(),
+        },
+    })
+}

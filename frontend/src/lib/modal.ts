@@ -1,0 +1,31 @@
+// 모달 히스토리 스택: 닫기는 모두 history.back() 을 지난다.
+// 가장자리 스와이프와 뒤로 버튼이 닫기 버튼과 같은 경로가 되어 상태가 꼬이지 않는다.
+interface Entry {
+  close: () => void;
+}
+
+const stack: Entry[] = [];
+
+window.addEventListener('popstate', () => stack.pop()?.close());
+
+export interface Modal {
+  /** 닫기 요청. 히스토리를 한 칸 되돌린다 */
+  requestClose: () => void;
+  /** 틀이 바뀌어 화면째 사라질 때. 히스토리는 건드리지 않고 등록만 푼다 */
+  release: () => void;
+}
+
+export function pushModal(onClose: () => void): Modal {
+  const entry: Entry = { close: onClose };
+  stack.push(entry);
+  history.pushState({ modal: stack.length }, '');
+  return {
+    requestClose: () => {
+      if (stack.includes(entry)) history.back();
+    },
+    release: () => {
+      const i = stack.indexOf(entry);
+      if (i >= 0) stack.splice(i, 1);
+    },
+  };
+}

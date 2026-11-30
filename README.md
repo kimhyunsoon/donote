@@ -1,0 +1,32 @@
+# donote
+
+혼자 쓰는 문서 앱. 문서는 보기만 하고, 고치는 일은 프롬프트로 시킨다.
+
+## 개발
+
+```sh
+./dev.sh   # backend(Rust :4446) + frontend(:4447) 동시 기동 (backend 만은 backend/dev.sh)
+           # http://localhost:4447 접속
+```
+
+- 초기 계정: `backend/.env` 의 `INITIAL_USERNAME` / `INITIAL_PASSWORD` (users 테이블이 비어 있을 때만 쓰인다)
+- 검사: `backend` 에서 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. `frontend` 에서 `pnpm build`(svelte-check 포함)
+
+## 화면
+
+폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀은 주소, `stores/`, `lib/`, `parts/` 만 함께 쓴다.
+
+## 아이콘
+
+원본은 `assets/donote-mark.svg`(마크), `assets/donote-favicon.svg`(작은 크기용 단순판), `assets/donote-text.svg`(워드마크, Quicksand Bold)이다.
+
+```sh
+python3 assets/generate-mark.py assets
+python3 ../dogroo/assets/compose-icons.py assets/donote-mark.svg '#ffffff' assets
+for s in 180 192 512; do rsvg-convert -w $s assets/icon.svg -o frontend/public/icons/icon-$s.png; done
+rsvg-convert -w 512 assets/icon-maskable.svg -o frontend/public/icons/icon-512-maskable.png
+rsvg-convert -w 48 assets/donote-favicon.svg -o frontend/public/favicon.png
+for s in 48 32 16; do rsvg-convert -w $s assets/donote-favicon.svg -o /tmp/favicon-$s.png; done
+magick /tmp/favicon-48.png /tmp/favicon-32.png /tmp/favicon-16.png frontend/public/favicon.ico
+rsvg-convert -w 406 assets/donote-text.svg | magick - -define webp:lossless=true frontend/public/logo-text.webp
+```

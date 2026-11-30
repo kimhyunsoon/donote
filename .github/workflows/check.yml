@@ -1,0 +1,46 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rust 툴체인 (backend/rust-toolchain.toml)
+        working-directory: backend
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: backend 검사 (fmt, clippy, test)
+        working-directory: backend
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm 버전은 frontend/package.json 의 packageManager 를 따른다
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: frontend 검사와 빌드 (svelte-check, vite)
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build

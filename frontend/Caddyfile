@@ -1,0 +1,13 @@
+# 컨테이너 내부 정적 서빙 (TLS 와 프록시는 공용 gateway caddy 담당)
+:80 {
+	root * /srv
+	encode gzip
+	header {
+		# 문서에는 조사한 글이 들어오므로 외부 주소로 나가는 요청을 막는다
+		Content-Security-Policy "default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+	try_files {path} /index.html
+	file_server
+}
