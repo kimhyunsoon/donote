@@ -6,12 +6,17 @@
   import DocContent from '../parts/DocContent.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
   import Settings from '../parts/Settings.svelte';
+  import { calendar } from '../stores/calendar.svelte';
   import { library } from '../stores/library.svelte';
   import { prompt } from '../stores/prompt.svelte';
   import { href, parentOf, router, type Route } from '../stores/route.svelte';
+  import CalendarDoc from './CalendarDoc.svelte';
+  import CalendarView from './CalendarView.svelte';
   import FolderList from './FolderList.svelte';
   import PromptSheet from './PromptSheet.svelte';
   import Sheet from './Sheet.svelte';
+  import { sheets } from './sheets.svelte';
+  import TableCards from './TableCards.svelte';
 
   onMount(() => {
     const stops = [edgeSwipe(), trackVisualViewport()];
@@ -62,7 +67,7 @@
   }
 </script>
 
-<div class="shell" inert={prompt.open || menuPath !== null}>
+<div class="shell" inert={sheets.count > 0}>
   <header>
     {#if up}
       <a class="tool" href={href(up)} aria-label="뒤로"><Icon name="back" size={22} /></a>
@@ -83,11 +88,18 @@
     {#if view.name === 'settings'}
       <div class="pad"><Settings /></div>
     {:else if view.name === 'calendar'}
-      <p class="empty">아직 일정이 없어요</p>
+      <div class="pad">
+        <CalendarView cal={calendar.cal} entries={calendar.entries} linked error={calendar.state === 'error' ? calendar.error : ''} onretry={() => void calendar.load(true)} />
+      </div>
     {:else if view.name === 'chat'}
       <p class="empty">아직 대화가 없어요</p>
     {:else if view.name === 'doc'}
-      <div class="pad"><DocContent {node} /></div>
+      <div class="pad">
+        <DocContent>
+          {#snippet table(doc)}<TableCards {doc} />{/snippet}
+          {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
+        </DocContent>
+      </div>
     {:else}
       <FolderList
         nodes={view.name === 'home' ? library.tree.nodes : node?.type === 'folder' ? node.children : null}

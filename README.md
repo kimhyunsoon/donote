@@ -12,6 +12,10 @@
 - 초기 계정: `backend/.env` 의 `INITIAL_USERNAME` / `INITIAL_PASSWORD` (users 테이블이 비어 있을 때만 쓰인다)
 - 검사: `backend` 에서 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. `frontend` 에서 `pnpm build`(svelte-check 포함)
 
+## 문서
+
+문서는 데이터 폴더의 `docs/` git 저장소(브랜치 main)에 있다. 마크다운(`*.md`), 표(`*.table.json`), 일정(`*.cal.json`) 세 가지이고, 예시는 `backend/tests/examples` 에 있다. 저장하는 글은 모두 `backend/src/docs/check.rs` 의 검사기를 지난다. 화면은 작업 폴더가 아니라 커밋을 읽는다.
+
 ## 화면
 
 폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀은 주소, `stores/`, `lib/`, `parts/` 만 함께 쓴다.

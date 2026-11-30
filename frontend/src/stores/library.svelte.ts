@@ -5,7 +5,6 @@ class Library {
   tree = $state.raw<Tree>({ commit: null, nodes: [] });
   state = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
   error = $state('');
-  query = $state('');
 
   async load(): Promise<void> {
     if (this.state !== 'ready') this.state = 'loading';
@@ -25,7 +24,6 @@ class Library {
   clear(): void {
     this.tree = { commit: null, nodes: [] };
     this.state = 'idle';
-    this.query = '';
   }
 }
 

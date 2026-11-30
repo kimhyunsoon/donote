@@ -5,7 +5,10 @@
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './parts/Login.svelte';
   import Toast from './parts/Toast.svelte';
+  import { calendar } from './stores/calendar.svelte';
+  import { docs } from './stores/docs.svelte';
   import { library } from './stores/library.svelte';
+  import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
   import { viewport } from './stores/viewport.svelte';
 
@@ -14,6 +17,32 @@
   // load 가 읽는 값까지 따라가면 불러올 때마다 다시 불러온다
   $effect(() => {
     if (session.state === 'in') untrack(() => void library.load());
+  });
+
+  $effect(() => {
+    const view = router.docs;
+    if (session.state === 'in' && view.name === 'doc') untrack(() => void docs.open(view.path));
+  });
+
+  $effect(() => {
+    // 보는 달이 바뀔 때마다 그 달의 일정을 가져온다
+    void calendar.cal.month;
+    if (session.state === 'in' && router.current.name === 'calendar') untrack(() => void calendar.load());
+  });
+
+  // 커밋이 바뀌면 보이던 것도 새 내용으로 바꾼다
+  let seen: string | null | undefined;
+  $effect(() => {
+    if (library.state !== 'ready') return;
+    const { commit } = library.tree;
+    if (commit === seen) return;
+    const first = seen === undefined;
+    seen = commit;
+    if (first) return;
+    untrack(() => {
+      void docs.refresh();
+      if (calendar.state !== 'idle') void calendar.load(true);
+    });
   });
 </script>
 

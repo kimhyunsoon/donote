@@ -4,8 +4,14 @@
   import DocContent from '../parts/DocContent.svelte';
   import Icon from '../parts/Icon.svelte';
   import Settings from '../parts/Settings.svelte';
+  import { calendar } from '../stores/calendar.svelte';
+  import { docs } from '../stores/docs.svelte';
   import { library } from '../stores/library.svelte';
   import { href, router } from '../stores/route.svelte';
+  import { tableView } from '../stores/table-view.svelte';
+  import CalendarDoc from './CalendarDoc.svelte';
+  import CalendarView from './CalendarView.svelte';
+  import TableDocView from './TableDocView.svelte';
 
   interface Props {
     start: Snippet;
@@ -17,6 +23,13 @@
   // 대화 주소에서는 보던 문서를 그대로 보여 준다
   const view = $derived(router.current.name === 'chat' ? router.docs : router.current);
   const node = $derived(view.name === 'doc' || view.name === 'folder' ? library.find(view.path) : null);
+  // 표와 달력은 남는 자리를 다 쓰고 안에서만 스크롤한다
+  const full = $derived(
+    view.name === 'calendar' || (view.name === 'doc' && docs.doc !== null && docs.doc.kind !== 'md' && docs.doc.data !== null),
+  );
+  const table = $derived(view.name === 'doc' && docs.doc?.kind === 'table' ? docs.doc : null);
+  const tableState = $derived(table ? tableView(table.path) : null);
+  const views = $derived(table && tableState ? tableState.views(table) : []);
   const crumbs = $derived.by(() => {
     if (view.name === 'calendar') return ['캘린더'];
     if (view.name === 'settings') return ['설정'];
@@ -46,6 +59,13 @@
         {#if i > 0}<span class="sep">/</span>{/if}<span>{c}</span>
       {/each}
     </div>
+    {#if tableState && views.length > 1}
+      <div class="views" role="group" aria-label="보기">
+        {#each views as v, i (i)}
+          <button class:on={i === tableState.view} aria-pressed={i === tableState.view} onclick={() => tableState.pick(i)}>{v.name}</button>
+        {/each}
+      </div>
+    {/if}
     {#if view.name === 'doc' && node}
       <button class="ask" onclick={() => onask(view.path)}><Icon name="edit" size={16} />이 문서에 요청</button>
     {/if}
@@ -53,15 +73,17 @@
   </header>
 
   <main>
-    <div class="body">
+    <div class="body" class:full class:wide={view.name === 'doc'}>
       {#if view.name === 'settings'}
         <h1>설정</h1>
         <Settings />
       {:else if view.name === 'calendar'}
-        <h1>캘린더</h1>
-        <p class="sub">아직 일정이 없어요</p>
+        <CalendarView cal={calendar.cal} entries={calendar.entries} title="캘린더" linked error={calendar.state === 'error' ? calendar.error : ''} onretry={() => void calendar.load(true)} />
       {:else if view.name === 'doc'}
-        <DocContent {node} />
+        <DocContent>
+          {#snippet table(doc)}<TableDocView {doc} />{/snippet}
+          {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
+        </DocContent>
       {:else if view.name === 'folder'}
         {#if node?.type === 'folder'}
           <h1>{node.name}</h1>
@@ -100,11 +122,16 @@
   .ask:hover { background: var(--hover); }
   main { flex: 1; min-height: 0; overflow-y: auto; }
   .body { max-width: 760px; min-height: 100%; margin: 0 auto; padding: 36px 32px 80px; }
+  .body.wide { max-width: 1144px; }
+  .body.full { max-width: none; height: 100%; min-height: 0; padding: 12px 20px 16px; }
+  .views { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--hover); }
+  .views button { min-height: 30px; padding: 0 12px; border-radius: 6px; font-size: 0.9rem; color: var(--text-sub); }
+  .views .on { background: var(--bg); color: var(--text); font-weight: 600; }
   h1 { font-size: 1.9rem; font-weight: 700; margin-bottom: 16px; }
   .list a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px; border-radius: 6px; }
   .list a:hover { background: var(--hover); }
   .empty { display: flex; flex-direction: column; align-items: center; gap: 12px; padding-top: 22vh; color: var(--text-sub); }
   @media (pointer: coarse) {
-    .ask, .list a { min-height: 44px; }
+    .ask, .list a, .views button { min-height: 44px; }
   }
 </style>

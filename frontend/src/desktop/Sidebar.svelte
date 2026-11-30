@@ -1,18 +1,17 @@
 <script lang="ts">
-  import { filterDocs } from '../lib/tree';
   import Icon from '../parts/Icon.svelte';
   import { library } from '../stores/library.svelte';
   import { href, router } from '../stores/route.svelte';
+  import { search } from '../stores/search.svelte';
+  import SearchResults from './SearchResults.svelte';
   import TreeItems from './TreeItems.svelte';
 
   let { onask }: { onask: (path: string) => void } = $props();
-  let search: HTMLInputElement | undefined = $state();
-
-  const found = $derived(library.query.trim() === '' ? null : filterDocs(library.tree.nodes, library.query));
+  let input: HTMLInputElement | undefined = $state();
 
   export function focusSearch(): void {
-    search?.focus();
-    search?.select();
+    input?.focus();
+    input?.select();
   }
 </script>
 
@@ -20,16 +19,15 @@
   <a class="logo" href={href({ name: 'home' })}><img src="/logo-text.webp" alt="donote" height="24" /></a>
   <div class="search">
     <Icon name="search" size={16} />
-    <input bind:this={search} bind:value={library.query} type="search" placeholder="검색" aria-label="검색" />
+    <input bind:this={input} value={search.query} oninput={(e) => search.set(e.currentTarget.value)} type="search" placeholder="검색" aria-label="검색" />
   </div>
 
   <nav class="items" aria-label="문서">
     {#if library.state === 'error'}
       <p class="note">{library.error}</p>
       <button class="retry" onclick={() => void library.load()}>다시 시도</button>
-    {:else if found !== null}
-      {#if found.length === 0}<p class="note">찾는 문서가 없어요</p>{/if}
-      <TreeItems nodes={found} depth={0} {onask} />
+    {:else if search.active}
+      <SearchResults />
     {:else if library.state === 'ready' && library.tree.nodes.length === 0}
       <p class="note">아직 문서가 없어요</p>
     {:else}

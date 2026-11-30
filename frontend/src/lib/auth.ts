@@ -1,6 +1,9 @@
+import { calendar } from '../stores/calendar.svelte';
+import { docs } from '../stores/docs.svelte';
 import { library } from '../stores/library.svelte';
 import { prompt } from '../stores/prompt.svelte';
 import { router } from '../stores/route.svelte';
+import { search } from '../stores/search.svelte';
 import { session } from '../stores/session.svelte';
 import { ApiError, api } from './api';
 
@@ -30,6 +33,9 @@ export async function logout(): Promise<void> {
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
   library.clear();
+  docs.clear();
+  calendar.clear();
+  search.clear();
   prompt.clear();
   router.reset();
 }

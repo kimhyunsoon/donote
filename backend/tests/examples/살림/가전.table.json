@@ -1,0 +1,25 @@
+{
+  "title": "가전",
+  "columns": [
+    {"key": "name", "label": "이름", "type": "text"},
+    {"key": "price", "label": "가격", "type": "number", "unit": "원"},
+    {"key": "status", "label": "상태", "type": "select", "options": ["알아보는 중", "주문", "완료"]},
+    {"key": "rooms", "label": "놓을 곳", "type": "multi", "options": ["주방", "거실", "세탁실", "침실"]},
+    {"key": "buy_on", "label": "구매일", "type": "date"},
+    {"key": "done", "label": "끝", "type": "check"},
+    {"key": "link", "label": "링크", "type": "url"},
+    {"key": "receipt", "label": "영수증", "type": "file"},
+    {"key": "page", "label": "메모", "type": "doc"}
+  ],
+  "views": [
+    {"name": "목록", "kind": "table"},
+    {"name": "달력", "kind": "calendar", "date": "buy_on"}
+  ],
+  "rows": [
+    {"id": "r_3kq9a", "name": "식기세척기", "price": 890000, "status": "주문", "rooms": ["주방"], "buy_on": "2026-12-01", "done": false, "link": "https://example.com/dishwasher", "receipt": ["file:f1"], "page": "/살림/메모/식기세척기.md"},
+    {"id": "r_8fw2c", "name": "로봇청소기", "price": 650000, "status": "알아보는 중", "rooms": ["거실", "침실"]},
+    {"id": "r_1pd7e", "name": "건조기", "price": 1240000, "status": "완료", "rooms": ["세탁실"], "buy_on": "2026-11-14T15:30", "done": true, "receipt": ["file:f1", "file:f2"]},
+    {"id": "r_6zx4m", "name": "전기밥솥", "price": 219000.5, "status": "완료", "rooms": ["주방"], "buy_on": "2026-10-30", "done": true},
+    {"id": "r_0ab5t", "name": "공기청정기", "status": "알아보는 중", "rooms": ["거실"], "buy_on": "2026-12-15"}
+  ]
+}

@@ -13,6 +13,11 @@
     close: 'M6 6l12 12M18 6L6 18',
     side: 'M4 5h16v14H4zM9.5 5v14',
     send: 'M12 19.5V5M6 11l6-6l6 6',
+    file: 'M19 11.5l-7.3 7.3a4.5 4.5 0 0 1-6.4-6.4l7.6-7.6a3 3 0 0 1 4.3 4.3l-7.6 7.5a1.5 1.5 0 0 1-2.1-2.1l7-7',
+    filter: 'M4 6.5h16M7 12h10M10 17.5h4',
+    columns: 'M4 5h16v14H4zM9.3 5v14M14.7 5v14',
+    up: 'M12 19V5.5M6.5 11L12 5.5l5.5 5.5',
+    down: 'M12 5v13.5M6.5 13l5.5 5.5l5.5-5.5',
     edit: 'M5 19l.8-4L16 4.8L19.2 8L9 18.2z',
   };
   export type IconName = keyof typeof PATHS;

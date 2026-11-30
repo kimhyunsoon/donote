@@ -1,7 +1,7 @@
 use crate::config::CONFIG;
 use crate::core::app::App;
 use crate::core::{config, db, password, session};
-use crate::{params, routes};
+use crate::{params, routes, store};
 
 // users 테이블이 비어 있으면 env 의 초기 계정을 만든다
 async fn initial_user() -> db::Result<()> {
@@ -27,12 +27,13 @@ async fn initial_user() -> db::Result<()> {
     Ok(())
 }
 
-/// DB 준비부터 라우트 등록까지. 서버와 통합 시험이 같은 앱을 쓴다
+/// DB 와 문서 저장소 준비부터 라우트 등록까지. 서버와 통합 시험이 같은 앱을 쓴다
 pub async fn app() -> db::Result<App> {
     crate::db::open()?;
     crate::db::migrate()?;
     initial_user().await?;
     session::init_store()?;
+    store::open().map_err(|e| db::DbError::msg(e.to_string()))?;
     Ok(App {
         routes: routes::build(),
         session: session::Config {

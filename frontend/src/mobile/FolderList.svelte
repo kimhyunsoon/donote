@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { iconOf, labelOf, filterDocs, type TreeNode } from '../lib/tree';
+  import { iconOf, labelOf, type TreeNode } from '../lib/tree';
   import Icon from '../parts/Icon.svelte';
   import { library } from '../stores/library.svelte';
   import { href } from '../stores/route.svelte';
+  import { search } from '../stores/search.svelte';
 
   interface Props {
     /** null 이면 없는 폴더 */
@@ -12,14 +13,13 @@
   }
   let { nodes, root, onmenu }: Props = $props();
 
-  const searching = $derived(root && library.query.trim() !== '');
-  const shown = $derived(searching ? filterDocs(library.tree.nodes, library.query) : nodes);
+  const searching = $derived(root && search.active);
 </script>
 
 {#if root}
   <label class="search">
     <Icon name="search" size={18} />
-    <input bind:value={library.query} type="search" placeholder="검색" aria-label="검색" enterkeyhint="search" />
+    <input value={search.query} oninput={(e) => search.set(e.currentTarget.value)} type="search" placeholder="검색" aria-label="검색" enterkeyhint="search" />
   </label>
 {/if}
 
@@ -28,13 +28,28 @@
     <p>{library.error}</p>
     <button class="btn-line" onclick={() => void library.load()}>다시 시도</button>
   </div>
-{:else if library.state === 'ready' && shown === null}
+{:else if searching}
+  {#if search.error || search.hits?.length === 0}
+    <p class="note">{search.error || '찾는 문서가 없어요'}</p>
+  {:else}
+    <ul>
+      {#each search.hits ?? [] as h (h.path)}
+        <li>
+          <a class="hit" href={href({ name: 'doc', path: h.path })}>
+            <Icon name={iconOf({ type: 'doc', kind: h.kind })} size={22} />
+            <span class="found"><span class="title">{h.title}</span>{#if h.snippet}<span class="snippet">{h.snippet}</span>{/if}</span>
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{:else if library.state === 'ready' && nodes === null}
   <p class="note">폴더를 찾을 수 없어요</p>
-{:else if library.state === 'ready' && shown?.length === 0}
-  <p class="note">{searching ? '찾는 문서가 없어요' : '아직 문서가 없어요'}</p>
+{:else if library.state === 'ready' && nodes?.length === 0}
+  <p class="note">아직 문서가 없어요</p>
 {:else}
   <ul>
-    {#each shown ?? [] as n (n.path)}
+    {#each nodes ?? [] as n (n.path)}
       <li>
         <a href={href(n.type === 'folder' ? { name: 'folder', path: n.path } : { name: 'doc', path: n.path })}>
           <Icon name={iconOf(n)} size={22} /><span>{labelOf(n)}</span>
@@ -67,5 +82,9 @@
   li { display: flex; align-items: center; border-bottom: 1px solid var(--border); margin: 0 16px; }
   a { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; gap: 14px; }
   a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1.07rem; }
+  .hit { padding: 8px 0; }
+  .found { white-space: normal; }
+  .title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .snippet { display: block; font-size: 0.87rem; line-height: 1.4; color: var(--text-sub); white-space: normal; max-height: 2.8em; overflow: hidden; }
   li button { width: 48px; height: 56px; display: grid; place-items: center; color: var(--text-sub); }
 </style>

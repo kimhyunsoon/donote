@@ -1,0 +1,53 @@
+<script lang="ts">
+  import type { MdDoc } from '../lib/doc';
+  import { definitionsOf, parseMarkdown } from '../lib/markdown';
+  import MdNode from './MdNode.svelte';
+
+  let { doc }: { doc: MdDoc } = $props();
+
+  const root = $derived(parseMarkdown(doc.text));
+  const definitions = $derived(definitionsOf(root));
+</script>
+
+<article>
+  {#each root.children as node, i (i)}<MdNode {node} {definitions} files={doc.files} />{/each}
+</article>
+
+<style>
+  article { overflow-wrap: anywhere; line-height: 1.7; }
+  article :global(> *) { max-width: 760px; margin-left: auto; margin-right: auto; }
+  /* 표만 본문보다 넓게 쓴다 */
+  article :global(> .table) { max-width: 1080px; }
+  article :global(h1), article :global(h2), article :global(h3), article :global(h4), article :global(h5), article :global(h6) {
+    line-height: 1.3;
+    font-weight: 700;
+    margin-top: 1.5em;
+    margin-bottom: 0.5em;
+  }
+  article :global(> :first-child) { margin-top: 0; }
+  article :global(h1) { font-size: 1.9rem; }
+  article :global(h2) { font-size: 1.4rem; }
+  article :global(h3) { font-size: 1.17rem; }
+  article :global(h4), article :global(h5), article :global(h6) { font-size: 1rem; }
+  article :global(p) { margin-top: 0.6em; margin-bottom: 0.6em; }
+  article :global(ul), article :global(ol) { padding-left: 1.5em; margin-top: 0.4em; margin-bottom: 0.4em; }
+  article :global(ul) { list-style: disc; }
+  article :global(li) { margin: 0.2em 0; }
+  article :global(li.task) { list-style: none; margin-left: -1.5em; display: flex; gap: 10px; }
+  article :global(li.task > .box) { display: flex; align-items: center; height: 1.7em; }
+  article :global(li.task > .rest) { flex: 1; min-width: 0; }
+  article :global(li.task.done > .rest > .line) { color: var(--text-sub); text-decoration: line-through; }
+  article :global(blockquote) { margin-top: 0.8em; margin-bottom: 0.8em; padding-left: 14px; border-left: 3px solid var(--text); }
+  article :global(hr) { border: 0; border-top: 1px solid var(--border); margin-top: 1.6em; margin-bottom: 1.6em; }
+  article :global(code) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.9em; background: var(--hover); border-radius: 4px; padding: 2px 5px; }
+  article :global(pre) { background: var(--side); border-radius: 8px; padding: 14px 16px; overflow-x: auto; line-height: 1.55; }
+  article :global(pre code) { background: none; padding: 0; }
+  article :global(.raw) { white-space: pre-wrap; }
+  article :global(> .raw), article :global(blockquote > .raw), article :global(li > .raw), article :global(.rest > .raw) { display: block; margin-top: 0.6em; margin-bottom: 0.6em; }
+  article :global(.table) { width: fit-content; min-width: min(760px, 100%); max-width: 100%; overflow-x: auto; margin-top: 0.8em; margin-bottom: 0.8em; }
+  article :global(table) { width: 100%; border-collapse: collapse; line-height: 1.5; }
+  article :global(th), article :global(td) { border: 1px solid var(--border); padding: 7px 12px; text-align: left; min-width: 88px; overflow-wrap: normal; }
+  article :global(th) { background: var(--side); font-weight: 600; }
+  article :global(.right) { text-align: right; }
+  article :global(.center) { text-align: center; }
+</style>

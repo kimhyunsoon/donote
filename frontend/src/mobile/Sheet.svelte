@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
+  import { sheets } from './sheets.svelte';
 
   interface Props {
     title: string;
@@ -15,16 +16,20 @@
   let from = -1;
   let modal: Modal | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let next: string | null = null;
 
   onMount(() => {
+    sheets.count += 1;
     modal = pushModal(() => {
       closing = true;
       timer = setTimeout(() => {
         timer = undefined;
         onclosed();
+        if (next !== null) location.hash = next;
       }, 190);
     });
     return () => {
+      sheets.count -= 1;
       modal?.release();
       // 닫히는 도중에 틀이 바뀌어도 닫힌 것으로 끝낸다
       if (timer !== undefined) {
@@ -36,6 +41,21 @@
 
   export function close(): void {
     modal?.requestClose();
+  }
+
+  // 본문 안에서 열어도 화면 전체 위에 놓는다. 옮긴 노드는 부모와 함께 지워지지 않아 직접 지운다
+  function portal(node: HTMLElement): { destroy: () => void } {
+    document.body.append(node);
+    return { destroy: () => node.remove() };
+  }
+
+  // 시트가 히스토리 한 칸을 쓰므로, 안의 링크는 시트가 닫힌 뒤에 옮겨 간다
+  function follow(e: MouseEvent): void {
+    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
+    if (!link) return;
+    e.preventDefault();
+    next = link.getAttribute('href');
+    close();
   }
 
   // 머리 부분을 아래로 끌면 닫힌다. 버튼 위에서는 끌기를 시작하지 않는다
@@ -59,7 +79,7 @@
 
 <svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && close()} />
 
-<div class="overlay" class:closing>
+<div class="overlay" class:closing use:portal>
   <button class="dim" tabindex="-1" aria-label="닫기" onclick={close}></button>
   <div
     class="panel"
@@ -75,7 +95,7 @@
         <button onclick={close}>닫기</button>
       </div>
     </div>
-    <div class="body">{@render children()}</div>
+    <div class="body" onclickcapture={follow} role="presentation">{@render children()}</div>
   </div>
 </div>
 

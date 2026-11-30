@@ -1,3 +1,5 @@
+export type Kind = 'md' | 'table' | 'cal';
+
 export interface FolderNode {
   type: 'folder';
   name: string;
@@ -7,7 +9,7 @@ export interface FolderNode {
 
 export interface DocNode {
   type: 'doc';
-  kind: 'md' | 'table' | 'cal';
+  kind: Kind;
   title: string;
   path: string;
 }
@@ -23,7 +25,7 @@ export function labelOf(n: TreeNode): string {
   return n.type === 'folder' ? n.name : n.title;
 }
 
-export function iconOf(n: TreeNode): 'folder' | 'doc' | 'table' | 'calendar' {
+export function iconOf(n: FolderNode | { type: 'doc'; kind: Kind }): 'folder' | 'doc' | 'table' | 'calendar' {
   if (n.type === 'folder') return 'folder';
   if (n.kind === 'table') return 'table';
   return n.kind === 'cal' ? 'calendar' : 'doc';
@@ -38,13 +40,4 @@ export function find(nodes: TreeNode[], path: string): TreeNode | null {
     }
   }
   return null;
-}
-
-/** 제목으로 거른 문서 목록 (폴더를 펼쳐서) */
-export function filterDocs(nodes: TreeNode[], q: string): DocNode[] {
-  const needle = q.trim().toLowerCase();
-  return nodes.flatMap((n) => {
-    if (n.type === 'folder') return filterDocs(n.children, needle);
-    return n.title.toLowerCase().includes(needle) ? [n] : [];
-  });
 }

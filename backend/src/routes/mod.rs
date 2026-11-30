@@ -1,5 +1,5 @@
 pub mod auth;
-pub mod tree;
+pub mod docs;
 
 use serde_json::json;
 
@@ -11,6 +11,6 @@ pub fn build() -> Routes {
         Ok(Reply::ok(json!({ "ok": true })))
     });
     auth::register(&mut r);
-    tree::register(&mut r);
+    docs::register(&mut r);
     r
 }

@@ -1,0 +1,257 @@
+//! 문서 git 저장소. 읽기는 항상 main 의 커밋에서 하고 작업 폴더는 사람이 보는 사본이다
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+
+use super::check::Docs;
+use super::library::Snapshot;
+
+const BRANCH: &str = "refs/heads/main";
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Author {
+    Manual,
+    Claude,
+}
+
+impl Author {
+    fn ident(self) -> &'static str {
+        match self {
+            Author::Manual => "manual <manual@donote>",
+            Author::Claude => "claude <claude@donote>",
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// 읽은 뒤에 다른 커밋이 들어왔다
+    Stale,
+    Git(String),
+}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Error::Git(e.to_string())
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Error::Stale => f.write_str("documents changed"),
+            Error::Git(m) => write!(f, "git: {m}"),
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub struct Repo {
+    dir: PathBuf,
+    write: Mutex<()>,
+    cache: Mutex<Option<Arc<Snapshot>>>,
+}
+
+impl Repo {
+    /// 저장소가 없으면 만든다
+    pub fn open(dir: impl Into<PathBuf>) -> Result<Repo> {
+        let dir = dir.into();
+        std::fs::create_dir_all(&dir)?;
+        let repo = Repo {
+            dir,
+            write: Mutex::new(()),
+            cache: Mutex::new(None),
+        };
+        if !repo.dir.join(".git").exists() {
+            repo.git(&["init", "-q", "-b", "main", "."])?;
+        }
+        Ok(repo)
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    // 사용자와 시스템의 git 설정, 훅, 환경변수가 문서 커밋에 섞이지 않게 한다
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new("git");
+        c.current_dir(&self.dir)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+            .env("LC_ALL", "C.UTF-8")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args([
+                "-c",
+                "safe.directory=*",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "core.quotePath=false",
+                "-c",
+                "core.autocrlf=false",
+            ])
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        c
+    }
+
+    fn git(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let out = self.command(args).output()?;
+        if out.status.success() {
+            return Ok(out.stdout);
+        }
+        Err(Error::Git(format!(
+            "{}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )))
+    }
+
+    /// 표준 입력을 넣는 git. 출력이 많아도 서로 기다리지 않게 쓰기는 따로 한다
+    fn git_with_input(&self, args: &[&str], input: Vec<u8>) -> Result<Vec<u8>> {
+        let mut child = self.command(args).stdin(Stdio::piped()).spawn()?;
+        let mut stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| Error::Git("stdin".into()))?;
+        // 상대가 먼저 끝나면 쓰기가 실패하지만 이유는 종료 상태와 stderr 에 있다
+        let writer = std::thread::spawn(move || stdin.write_all(&input));
+        let out = child.wait_with_output()?;
+        let _ = writer.join();
+        if out.status.success() {
+            return Ok(out.stdout);
+        }
+        Err(Error::Git(format!(
+            "{}: {}",
+            args.first().unwrap_or(&""),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )))
+    }
+
+    /// main 의 커밋. 아직 커밋이 없으면 None
+    pub fn head(&self) -> Result<Option<String>> {
+        let out = self
+            .command(&["rev-parse", "--verify", "--quiet", BRANCH])
+            .output()?;
+        match out.status.code() {
+            Some(0) => Ok(Some(
+                String::from_utf8_lossy(&out.stdout).trim().to_string(),
+            )),
+            Some(1) => Ok(None),
+            _ => Err(Error::Git(format!(
+                "rev-parse: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ))),
+        }
+    }
+
+    /// 지금 커밋의 문서 전체. 커밋이 그대로면 읽어 둔 것을 쓴다
+    pub fn snapshot(&self) -> Result<Arc<Snapshot>> {
+        let head = self.head()?;
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(s) = cache.as_ref().filter(|s| s.commit == head) {
+            return Ok(s.clone());
+        }
+        let files = match &head {
+            Some(c) => self.read(c)?,
+            None => BTreeMap::new(),
+        };
+        let s = Arc::new(Snapshot::new(head, files));
+        *cache = Some(s.clone());
+        Ok(s)
+    }
+
+    /// 커밋의 일반 파일. 경로 → (내용 해시, 내용)
+    fn read(&self, commit: &str) -> Result<BTreeMap<String, (String, Vec<u8>)>> {
+        let list = self.git(&["ls-tree", "-r", "-z", commit])?;
+        let mut entries = vec![];
+        for e in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
+            let Ok(e) = std::str::from_utf8(e) else {
+                continue;
+            };
+            // "<mode> blob <oid>\t<path>"
+            let Some((meta, path)) = e.split_once('\t') else {
+                continue;
+            };
+            let mut parts = meta.split(' ');
+            if let (Some("100644" | "100755"), Some("blob"), Some(oid)) =
+                (parts.next(), parts.next(), parts.next())
+            {
+                entries.push((format!("/{path}"), oid.to_string()));
+            }
+        }
+        let input = entries.iter().fold(String::new(), |mut s, (_, oid)| {
+            let _ = writeln!(s, "{oid}");
+            s
+        });
+        let out = self.git_with_input(&["cat-file", "--batch"], input.into_bytes())?;
+        let mut reader = BufReader::new(out.as_slice());
+        let mut files = BTreeMap::new();
+        for (path, oid) in entries {
+            // "<oid> blob <size>\n<내용>\n"
+            let mut head = String::new();
+            reader.read_line(&mut head)?;
+            let size: usize = head
+                .trim()
+                .rsplit(' ')
+                .next()
+                .and_then(|n| n.parse().ok())
+                .ok_or_else(|| Error::Git(format!("cat-file: {}", head.trim())))?;
+            let mut bytes = vec![0; size + 1];
+            reader.read_exact(&mut bytes)?;
+            bytes.pop();
+            files.insert(path, (oid, bytes));
+        }
+        Ok(files)
+    }
+
+    /// 검사를 통과한 문서 전체를 커밋한다. 바뀐 것이 없으면 None.
+    /// `base` 가 지금 커밋과 다르면 아무것도 바꾸지 않고 `Stale`
+    pub fn commit(
+        &self,
+        base: Option<&str>,
+        docs: &Docs,
+        author: Author,
+        message: &str,
+    ) -> Result<Option<String>> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.snapshot()?;
+        if now.commit.as_deref() != base {
+            return Err(Error::Stale);
+        }
+        if now.same_as(docs) {
+            return Ok(None);
+        }
+
+        // fast-import 는 전부 쓴 뒤에 ref 를 한 번에 옮기므로 중간에 끊겨도 원본이 남는다
+        let when = chrono::Utc::now().timestamp();
+        let mut s = Vec::new();
+        let who = author.ident();
+        write!(
+            s,
+            "feature done\ncommit {BRANCH}\nauthor {who} {when} +0900\ncommitter {who} {when} +0900\n"
+        )?;
+        write!(s, "data {}\n{message}\n", message.len())?;
+        if let Some(b) = base {
+            writeln!(s, "from {b}")?;
+        }
+        writeln!(s, "deleteall")?;
+        for (path, text) in docs {
+            let name = path.trim_start_matches('/');
+            // 이름의 따옴표는 git 의 C 문자열로 적는다. 역슬래시와 제어 문자는 검사기가 거부했다
+            writeln!(s, "M 100644 inline \"{}\"", name.replace('"', "\\\""))?;
+            write!(s, "data {}\n{text}\n", text.len())?;
+        }
+        writeln!(s, "done")?;
+        self.git_with_input(&["fast-import", "--quiet", "--done"], s)?;
+        self.git(&["reset", "-q", "--hard", BRANCH])?;
+        self.head()
+    }
+}
