@@ -61,11 +61,7 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 
 실행기 네트워크(브리지 `br-donote`)에서는 사설 대역과 서버로 가는 연결을 `deploy/firewall.sh` 가 막는다. WebFetch 가 내부 주소에도 연결하기 때문이다. `donote-firewall` 유닛이 docker 보다 먼저 실행하고 타이머가 1분마다 다시 확인한다.
 
-로그인은 서버의 `deploy/` 에서 한다.
-
-```sh
-docker compose run --rm -it --entrypoint claude agent auth login
-```
+서버의 Claude 로그인과 1년마다 하는 토큰 교체는 `docs/claude-login.md` 에 있다.
 
 ## 화면
 
