@@ -1,4 +1,5 @@
 plan/
+documents/
 node_modules/
 dist/
 .env
