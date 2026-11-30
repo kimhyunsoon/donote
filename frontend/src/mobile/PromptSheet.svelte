@@ -5,10 +5,11 @@
   import Sheet from './Sheet.svelte';
 
   let input: PromptInput | undefined = $state();
+  let sheet: Sheet | undefined = $state();
 
   onMount(() => input?.focus());
 </script>
 
-<Sheet title="요청" onclosed={() => (prompt.open = false)}>
-  <PromptInput bind:this={input} rows={5} />
+<Sheet bind:this={sheet} title="요청" onclosed={() => (prompt.open = false)}>
+  <PromptInput bind:this={input} rows={5} onsent={() => sheet?.close()} />
 </Sheet>

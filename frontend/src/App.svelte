@@ -6,6 +6,7 @@
   import Login from './parts/Login.svelte';
   import Toast from './parts/Toast.svelte';
   import { calendar } from './stores/calendar.svelte';
+  import { chat } from './stores/chat.svelte';
   import { docs } from './stores/docs.svelte';
   import { library } from './stores/library.svelte';
   import { router } from './stores/route.svelte';
@@ -16,7 +17,11 @@
 
   // load 가 읽는 값까지 따라가면 불러올 때마다 다시 불러온다
   $effect(() => {
-    if (session.state === 'in') untrack(() => void library.load());
+    if (session.state !== 'in') return;
+    untrack(() => {
+      void library.load();
+      void chat.load();
+    });
   });
 
   $effect(() => {
@@ -44,7 +49,13 @@
       if (calendar.state !== 'idle') void calendar.load(true);
     });
   });
+  // 다른 기기에서 시킨 작업도 돌아오면 이어서 보인다
+  function onvisibilitychange(): void {
+    if (document.visibilityState === 'visible' && session.state === 'in') void chat.load();
+  }
 </script>
+
+<svelte:document {onvisibilitychange} />
 
 {#if session.state === 'in'}
   {#if viewport.desktop}

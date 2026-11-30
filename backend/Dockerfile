@@ -17,6 +17,21 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN cargo build --release --locked --bins
 
+# 실행기. 시험한 claude 버전을 고정하고 스스로 갱신하지 않게 한다 (--target agent)
+FROM node:22-bookworm-slim AS agent
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && npm install -g @anthropic-ai/claude-code@2.1.332 \
+  && npm cache clean --force
+ENV DISABLE_AUTOUPDATER=1 CLAUDE_CONFIG_DIR=/claude HOME=/claude LC_ALL=C.UTF-8
+WORKDIR /app
+COPY --from=builder /app/target/release/donote-agent /app/donote-agent
+COPY agent/rules.md /app/rules.md
+USER node
+EXPOSE 4448
+ENTRYPOINT ["/app/donote-agent"]
+
 FROM debian:bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates git openssh-client \

@@ -1,11 +1,16 @@
 <script lang="ts">
   import { library } from '../stores/library.svelte';
+  import { chat } from '../stores/chat.svelte';
   import { prompt } from '../stores/prompt.svelte';
-  import { toast } from '../stores/toast.svelte';
   import { labelOf } from '../lib/tree';
   import Icon from './Icon.svelte';
 
-  let { rows = 3 }: { rows?: number } = $props();
+  interface Props {
+    rows?: number;
+    /** 보낸 뒤 한 번 */
+    onsent?: () => void;
+  }
+  let { rows = 3, onsent }: Props = $props();
   let area: HTMLTextAreaElement | undefined = $state();
 
   const scopeLabel = $derived.by(() => {
@@ -19,15 +24,14 @@
     area?.focus();
   }
 
-  function send(): void {
-    if (empty) return;
-    toast.show('아직 요청을 보낼 수 없어요');
+  async function send(): Promise<void> {
+    if (await chat.send()) onsent?.();
   }
 
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
       e.preventDefault();
-      send();
+      void send();
     }
   }
 </script>
@@ -48,7 +52,7 @@
     aria-label="요청"
   ></textarea>
   <div class="foot">
-    <button class="send" aria-label="보내기" disabled={empty} onclick={send}><Icon name="send" /></button>
+    <button class="send" aria-label="보내기" disabled={empty || chat.sending} onclick={() => void send()}><Icon name="send" /></button>
   </div>
 </div>
 

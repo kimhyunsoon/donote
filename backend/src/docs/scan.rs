@@ -7,6 +7,11 @@ use std::path::Path;
 use super::check::{self, Docs, Files};
 use super::paths::{self, MAX_BYTES, MAX_DEPTH};
 
+/// 폴더 하나의 파일과 폴더 수
+pub const MAX_ENTRIES: usize = 5000;
+/// 폴더 하나의 전체 크기
+pub const MAX_TOTAL: usize = 50 * 1024 * 1024;
+
 /// 폴더 하나를 통째로 검사한다
 pub fn check_dir(
     dir: &Path,
@@ -27,18 +32,40 @@ pub fn check_dir(
 pub fn scan(dir: &Path) -> io::Result<(Files, Vec<String>)> {
     let mut files = Files::new();
     let mut errors = vec![];
-    walk(dir, "", 1, &mut files, &mut errors)?;
+    let mut left = Left {
+        entries: MAX_ENTRIES,
+        bytes: MAX_TOTAL,
+    };
+    if !walk(dir, "", 1, &mut files, &mut errors, &mut left)? {
+        errors.push(format!(
+            "문서가 너무 많거나 커요 (파일과 폴더 {MAX_ENTRIES}개, 모두 {}MB 까지)",
+            MAX_TOTAL / 1024 / 1024
+        ));
+    }
     Ok((files, errors))
 }
 
+struct Left {
+    entries: usize,
+    bytes: usize,
+}
+
+/// 한도를 넘으면 읽기를 그만두고 false
 fn walk(
     dir: &Path,
     prefix: &str,
     depth: usize,
     files: &mut Files,
     errors: &mut Vec<String>,
-) -> io::Result<()> {
-    let mut entries = fs::read_dir(dir)?.collect::<io::Result<Vec<_>>>()?;
+    left: &mut Left,
+) -> io::Result<bool> {
+    let mut entries = fs::read_dir(dir)?
+        .take(left.entries + 1)
+        .collect::<io::Result<Vec<_>>>()?;
+    if entries.len() > left.entries {
+        return Ok(false);
+    }
+    left.entries -= entries.len();
     entries.sort_by_key(|e| e.file_name());
     for e in entries {
         let Some(name) = e.file_name().to_str().map(String::from) else {
@@ -57,8 +84,8 @@ fn walk(
                 errors.push(format!(
                     "{path}: 폴더가 너무 깊어요 (파일 이름까지 {MAX_DEPTH}칸)"
                 ));
-            } else {
-                walk(&full, &path, depth + 1, files, errors)?;
+            } else if !walk(&full, &path, depth + 1, files, errors, left)? {
+                return Ok(false);
             }
         } else if !meta.is_file() {
             errors.push(format!("{path}: 일반 파일이 아니에요"));
@@ -72,8 +99,12 @@ fn walk(
             File::open(&full)?
                 .take(MAX_BYTES as u64 + 1)
                 .read_to_end(&mut bytes)?;
+            if bytes.len() > left.bytes {
+                return Ok(false);
+            }
+            left.bytes -= bytes.len();
             files.insert(path, bytes);
         }
     }
-    Ok(())
+    Ok(true)
 }

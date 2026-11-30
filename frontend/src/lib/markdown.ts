@@ -31,7 +31,8 @@ export function definitionsOf(root: Root): Definitions {
 export interface MdContext {
   definitions: Definitions;
   files: Record<string, FileMeta>;
-  check: (line: number, checked: boolean) => void;
+  /** 없으면 할 일을 누를 수 없다 */
+  check?: (line: number, checked: boolean) => void;
 }
 
 /** 할 일 한 줄을 읽어 줄 글. 안쪽 목록은 뺀다 */

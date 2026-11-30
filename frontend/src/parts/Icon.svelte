@@ -21,6 +21,8 @@
     plus: 'M12 5v14M5 12h14',
     camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6a3.3 3.3 0 0 0 0-6.6',
     image: 'M4 5h16v14H4zM4 16l4.5-4.5l4 4l3-3L20 17M15.5 8.5h.01',
+    list: 'M9 6.5h11M9 12h11M9 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
+    check: 'M5 12.5l4.5 4.5L19 7.5',
     edit: 'M5 19l.8-4L16 4.8L19.2 8L9 18.2z',
   };
   export type IconName = keyof typeof PATHS;

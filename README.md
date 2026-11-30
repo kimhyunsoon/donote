@@ -9,6 +9,12 @@
            # http://localhost:4447 접속
 ```
 
+요청을 처리하려면 실행기를 따로 띄운다. 이 컴퓨터의 `claude` 와 그 로그인(구독)을 쓰고 컨테이너 격리는 없다.
+
+```sh
+backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필요하고, 적은 뒤에는 backend 도 다시 띄운다
+```
+
 - 초기 계정: `backend/.env` 의 `INITIAL_USERNAME` / `INITIAL_PASSWORD` (users 테이블이 비어 있을 때만 쓰인다)
 - 검사: `backend` 에서 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. `frontend` 에서 `pnpm build`(svelte-check 포함)
 
@@ -19,6 +25,23 @@
 체크박스, 표의 check/select/multi/file 칸, 일정의 상태와 끝, 마크다운에 파일 붙이기만 화면에서 바로 바꾼다. 보던 내용의 해시(rev)가 다르면 409 이고, 수정 하나가 커밋 하나(작성자 `manual`)다. 화면은 `stores/edits.svelte.ts` 의 줄에 세워 한 번에 하나씩 보내고, 저장되기 전까지는 받은 문서 위에 얹어 보인다.
 
 올린 파일은 데이터 폴더의 `files/<id>` 에 있고 이름과 종류는 DB 의 `files` 표에 있다. 종류는 내용으로 정하고, 이미지와 PDF 만 화면에서 연다. 문서가 가리키는 파일은 지울 수 없다.
+
+## 요청
+
+프롬프트 하나가 작업 하나이고 한 번에 하나씩 처리한다(`backend/src/jobs`). 문서 사본을 만들어 실행기(`donote-agent`, `backend/src/agent`)에 시키고, 결과를 검사기에 통과시킨 뒤 커밋한다(작성자 `claude`, 본문에 작업 번호). 처리하는 동안 문서가 바뀌었으면 파일 단위로 합치고, 겹치면 원본을 그대로 둔다. 되돌리기는 그 커밋만 거꾸로 합친 새 커밋이다.
+
+실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다.
+
+시험(`backend/tests/jobs.rs`)은 backend 와 실행기를 실제로 띄우고 claude 만 `tests/fake/claude.sh` 로 바꾼다.
+
+| 환경변수 | 쓰는 곳 | 기본값 |
+|---|---|---|
+| `AGENT_TOKEN` | 둘 다 | 없음. 없으면 요청을 처리하지 않는다 |
+| `WORK_DIR` | 둘 다 | backend 는 데이터 폴더의 `work`, 실행기는 `/work` |
+| `AGENT_URL` | backend | `http://127.0.0.1:4448` |
+| `JOB_SECONDS` | backend | 600 |
+| `DONOTE_MODEL` | 실행기 | `sonnet` |
+| `CLAUDE_BIN`, `RULES_FILE` | 실행기 | `claude`, `/app/rules.md` |
 
 ## 화면
 

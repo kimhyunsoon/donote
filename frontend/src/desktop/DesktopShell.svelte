@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import Icon from '../parts/Icon.svelte';
+  import { chat as chatStore } from '../stores/chat.svelte';
   import { CHAT, panes, TREE } from '../stores/panes.svelte';
   import { prompt } from '../stores/prompt.svelte';
   import { router } from '../stores/route.svelte';
@@ -15,6 +16,9 @@
   let sidebar: Sidebar | undefined = $state();
 
   const chatVisible = $derived(prompt.open || (viewport.wide && panes.chatOpen));
+
+  // 대화를 접어 두어도 처리 중이거나 새 답변이 있으면 알 수 있게 한다
+  const badge = $derived(chatVisible ? '' : chatStore.active.length > 0 ? ', 처리 중' : chatStore.finished ? ', 새 답변' : '');
 
   async function openChat(): Promise<void> {
     if (viewport.wide) panes.setChat(true);
@@ -36,6 +40,11 @@
   // 대화 주소로 들어오면 대화 칸을 연다. 가운데에는 보던 문서가 남는다
   $effect(() => {
     if (router.current.name === 'chat') prompt.open = true;
+  });
+
+  // 모바일에서는 대화가 화면에 보이므로 요청 시트까지 띄우지 않는다
+  onDestroy(() => {
+    if (router.current.name === 'chat' && prompt.draft === '') prompt.open = false;
   });
 
   function typing(t: EventTarget | null): boolean {
@@ -95,9 +104,9 @@
       {#snippet end()}
         <button
           class="tool"
-          aria-label={chatVisible ? '대화 접기' : '대화 펴기'}
+          aria-label={chatVisible ? '대화 접기' : `대화 펴기${badge}`}
           aria-expanded={chatVisible}
-          onclick={() => (chatVisible ? closeChat() : void openChat())}><Icon name="chat" /></button>
+          onclick={() => (chatVisible ? closeChat() : void openChat())}><Icon name="chat" />{#if badge}<span class="dot" class:busy={chatStore.active.length > 0}></span>{/if}</button>
       {/snippet}
     </MainPane>
   </div>
@@ -138,8 +147,11 @@
     box-shadow: var(--shadow);
     z-index: 20;
   }
-  .tool { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--text-sub); }
+  .tool { position: relative; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--text-sub); }
   .tool:hover { background: var(--hover); }
+  .dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border: 1.5px solid var(--bg); border-radius: 50%; background: var(--focus); }
+  .dot.busy { animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.3; } }
   @media (pointer: coarse) {
     .tool { width: 44px; height: 44px; }
   }

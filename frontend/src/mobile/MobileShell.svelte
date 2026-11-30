@@ -14,11 +14,14 @@
   import { href, parentOf, router, type Route } from '../stores/route.svelte';
   import CalendarDoc from './CalendarDoc.svelte';
   import CalendarView from './CalendarView.svelte';
+  import ChatView from './ChatView.svelte';
   import FolderList from './FolderList.svelte';
+  import JobBar from './JobBar.svelte';
   import PromptSheet from './PromptSheet.svelte';
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
   import TableCards from './TableCards.svelte';
+  import ThreadSheet from './ThreadSheet.svelte';
   import UploadSheet from './UploadSheet.svelte';
 
   onMount(() => {
@@ -30,6 +33,7 @@
   let menuSheet: Sheet | undefined = $state();
   let afterMenu: ((path: string) => void) | null = null;
   let attachPath = $state<string | null>(null);
+  let threadList = $state(false);
 
   const view = $derived(router.current);
   const node = $derived(view.name === 'doc' || view.name === 'folder' ? library.find(view.path) : null);
@@ -97,7 +101,7 @@
         <CalendarView cal={calendar.cal} entries={calendar.entries} linked error={calendar.state === 'error' ? calendar.error : ''} onretry={() => void calendar.load(true)} />
       </div>
     {:else if view.name === 'chat'}
-      <p class="empty">아직 대화가 없어요</p>
+      <ChatView onlist={() => (threadList = true)} />
     {:else if view.name === 'doc'}
       <div class="pad">
         <DocContent>
@@ -116,6 +120,7 @@
   </main>
 
   {#if view.name !== 'settings'}
+    {#if view.name !== 'chat'}<JobBar />{/if}
     <div class="ask">
       <button onclick={ask}><span class:draft={prompt.draft !== ''}>{prompt.draft || '무엇을 할까요?'}</span></button>
     </div>
@@ -142,6 +147,7 @@
   {@const path = attachPath}
   <UploadSheet title="파일 붙이기" onuploaded={(list) => void addToEnd(path, list)} onclosed={() => (attachPath = null)} />
 {/if}
+{#if threadList}<ThreadSheet onclosed={() => (threadList = false)} />{/if}
 {#if prompt.open}<PromptSheet />{/if}
 
 <style>
@@ -163,7 +169,6 @@
     padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
   .pad { padding: 8px 20px 32px; }
-  .empty { padding: 30vh 20px 0; text-align: center; color: var(--text-sub); }
   .ask { padding: 8px max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); flex-shrink: 0; }
   .ask button {
     width: 100%;

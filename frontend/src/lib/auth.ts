@@ -1,8 +1,10 @@
 import { calendar } from '../stores/calendar.svelte';
+import { chat } from '../stores/chat.svelte';
 import { docs } from '../stores/docs.svelte';
 import { edits } from '../stores/edits.svelte';
 import { library } from '../stores/library.svelte';
 import { prompt } from '../stores/prompt.svelte';
+import { refDocs } from '../stores/ref-docs.svelte';
 import { router } from '../stores/route.svelte';
 import { search } from '../stores/search.svelte';
 import { session } from '../stores/session.svelte';
@@ -38,6 +40,8 @@ export async function logout(): Promise<void> {
   docs.clear();
   calendar.clear();
   search.clear();
+  chat.clear();
+  refDocs.clear();
   prompt.clear();
   router.reset();
 }

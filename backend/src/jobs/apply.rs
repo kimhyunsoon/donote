@@ -1,0 +1,129 @@
+//! 작업 결과를 원본에 반영하고 되돌린다
+use std::collections::HashSet;
+
+use crate::docs::check::{self, Docs, Files};
+use crate::docs::merge;
+use crate::docs::repo::{Author, Error};
+use crate::files;
+use crate::jobs::table::{self, Job};
+use crate::store;
+
+pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+const TRIES: usize = 5;
+
+pub fn to_files(docs: &Docs) -> Files {
+    docs.iter()
+        .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
+        .collect()
+}
+
+/// 커밋 본문의 마지막 줄. 커밋과 작업을 잇는다
+pub fn mark(job: i64) -> String {
+    format!("작업 {job}")
+}
+
+pub enum Applied {
+    /// 이미 같은 내용이면 커밋이 없다
+    Saved(Option<String>),
+    /// 그사이 바뀐 것과 겹쳤다. 원본은 그대로다
+    Conflict,
+}
+
+/// 문서의 id 는 앞에서 확인했으므로 여기서는 형식과 링크, 파일만 다시 본다.
+/// 지금 문서를 견줄 대상으로 주면, 합치거나 되돌려 들어온 항목의 id 를 없던 id 로 여겨 거부한다
+fn recheck(docs: &Docs, has_file: &dyn Fn(&str) -> bool) -> std::result::Result<Docs, Vec<String>> {
+    check::check(&to_files(docs), None, has_file)
+}
+
+/// `base` 에서 나온 `result` 를 지금 문서에 합쳐 커밋한다
+pub fn apply(job: &Job, base: Option<&str>, before: &Docs, result: &Docs) -> Result<Applied> {
+    let _guard = store::write_lock();
+    let repo = store::repo();
+    let known: HashSet<String> = files::ids()?;
+    let message = format!("{}\n\n{}", table::title(&job.prompt), mark(job.id));
+    for _ in 0..TRIES {
+        let now = repo.snapshot().map_err(|e| e.to_string())?;
+        let next = if now.commit.as_deref() == base {
+            result.clone()
+        } else {
+            match merge::docs(before, &now.to_docs(), result) {
+                Some(d) => d,
+                None => return Ok(Applied::Conflict),
+            }
+        };
+        let docs = match recheck(&next, &|id| known.contains(id)) {
+            Ok(d) => d,
+            Err(errors) => {
+                tracing::warn!("job {} does not fit: {}", job.id, errors.join(" / "));
+                return Ok(Applied::Conflict);
+            }
+        };
+        match repo.commit(now.commit.as_deref(), &docs, Author::Claude, &message) {
+            Ok(c) => return Ok(Applied::Saved(c)),
+            Err(Error::Stale) => continue,
+            Err(e) => return Err(e.to_string().into()),
+        }
+    }
+    Ok(Applied::Conflict)
+}
+
+pub enum Reverted {
+    Done,
+    /// 되돌릴 것이 없는 작업
+    Nothing,
+    /// 뒤에 같은 부분이 바뀌었다
+    Later,
+    /// 되돌릴 내용이 지운 파일을 가리킨다
+    FileGone,
+    /// 되돌린 결과가 검사를 통과하지 못한다
+    Mismatch,
+    Busy,
+}
+
+/// 작업의 커밋만 거꾸로 합쳐 새 커밋을 만든다
+pub fn revert(id: i64) -> Result<Reverted> {
+    let _guard = store::write_lock();
+    let repo = store::repo();
+    let Some(job) = table::get(id)? else {
+        return Ok(Reverted::Nothing);
+    };
+    let Some(commit) = job.commit.as_deref().filter(|_| job.status == "done") else {
+        return Ok(Reverted::Nothing);
+    };
+    let git = |e: Error| e.to_string();
+    let after = repo.snapshot_at(commit).map_err(git)?.to_docs();
+    let before = match repo.parent(commit).map_err(git)? {
+        Some(p) => repo.snapshot_at(&p).map_err(git)?.to_docs(),
+        None => Docs::new(),
+    };
+    let known: HashSet<String> = files::ids()?;
+    let message = format!("되돌리기: {}\n\n{}", table::title(&job.prompt), mark(id));
+    for _ in 0..TRIES {
+        let now = repo.snapshot().map_err(git)?;
+        let Some(next) = merge::docs(&after, &now.to_docs(), &before) else {
+            return Ok(Reverted::Later);
+        };
+        let docs = match recheck(&next, &|id| known.contains(id)) {
+            Ok(d) => d,
+            Err(errors) => {
+                tracing::warn!("revert {id} refused: {}", errors.join(" / "));
+                let only_files = recheck(&next, &|_| true).is_ok();
+                return Ok(if only_files {
+                    Reverted::FileGone
+                } else {
+                    Reverted::Mismatch
+                });
+            }
+        };
+        match repo.commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
+            Ok(_) => {
+                table::reverted(id)?;
+                return Ok(Reverted::Done);
+            }
+            Err(Error::Stale) => continue,
+            Err(e) => return Err(e.to_string().into()),
+        }
+    }
+    Ok(Reverted::Busy)
+}

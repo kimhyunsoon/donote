@@ -7,12 +7,22 @@ use crate::core::config as c;
 const PORT: u16 = 4446;
 pub const HOST: &str = "0.0.0.0";
 
+const AGENT_URL: &str = "http://127.0.0.1:4448";
+const JOB_SECONDS: u64 = 600;
+
 pub struct Config {
     pub port: u16,
     pub data_dir: String,
     pub session_secret: String,
     pub initial_username: Option<String>,
     pub initial_password: Option<String>,
+    pub agent_url: String,
+    /// 실행기와 함께 쓰는 비밀값. 없으면 요청을 처리하지 못한다
+    pub agent_token: Option<String>,
+    /// 실행기와 함께 보는 문서 사본의 자리
+    pub work_dir: String,
+    /// 작업 하나의 시간 제한(초)
+    pub job_seconds: u64,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -25,6 +35,22 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         session_secret: c::load_secret_file(&data_dir, ".session-secret", 48),
         initial_username: c::env_nonempty("INITIAL_USERNAME"),
         initial_password: c::env_nonempty("INITIAL_PASSWORD"),
+        agent_url: c::env_nonempty("AGENT_URL").unwrap_or_else(|| AGENT_URL.into()),
+        agent_token: c::env_nonempty("AGENT_TOKEN"),
+        work_dir: absolute(
+            c::env_nonempty("WORK_DIR").unwrap_or_else(|| format!("{data_dir}/work")),
+        ),
+        job_seconds: c::env_nonempty("JOB_SECONDS")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(JOB_SECONDS),
         data_dir,
     }
 });
+
+/// 실행기가 알려 주는 경로와 견줄 수 있게 한다
+fn absolute(path: String) -> String {
+    match std::path::absolute(&path) {
+        Ok(p) => p.to_string_lossy().into_owned(),
+        Err(_) => path,
+    }
+}

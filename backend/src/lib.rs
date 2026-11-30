@@ -1,9 +1,11 @@
+pub mod agent;
 pub mod bootstrap;
 pub mod config;
 pub mod core;
 pub mod db;
 pub mod docs;
 pub mod files;
+pub mod jobs;
 pub mod manual;
 pub mod routes;
 pub mod store;

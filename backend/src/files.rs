@@ -113,6 +113,12 @@ pub fn ids() -> db::Result<HashSet<String>> {
         .collect())
 }
 
+/// 나중에 올린 것부터
+pub fn all() -> db::Result<Vec<Row>> {
+    let sql = "SELECT id, name, mime, size FROM files ORDER BY created_at DESC, rowid DESC";
+    db::all(&db::conn(), sql, &[])
+}
+
 pub fn find(id: &str) -> db::Result<Option<Row>> {
     db::get(
         &db::conn(),
@@ -134,12 +140,7 @@ fn snapshot() -> db::Result<std::sync::Arc<Snapshot>> {
 /// 지금 문서가 가리키지 않는 파일. 나중에 올린 것이 먼저다
 pub fn unused() -> db::Result<Vec<Map<String, Value>>> {
     let s = snapshot()?;
-    let rows = db::all(
-        &db::conn(),
-        "SELECT id, name, mime, size FROM files ORDER BY created_at DESC, rowid DESC",
-        &[],
-    )?;
-    Ok(rows
+    Ok(all()?
         .into_iter()
         .filter(|r| !used(&s, db::text(r, "id").unwrap_or("")))
         .collect())

@@ -1,5 +1,5 @@
 //! 문서 git 저장소. 읽기는 항상 main 의 커밋에서 하고 작업 폴더는 사람이 보는 사본이다
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -168,6 +168,62 @@ impl Repo {
         Ok(s)
     }
 
+    /// 지난 커밋의 문서 전체
+    pub fn snapshot_at(&self, commit: &str) -> Result<Snapshot> {
+        check_id(commit)?;
+        let files = self.read(commit)?;
+        Ok(Snapshot::new(Some(commit.to_string()), files))
+    }
+
+    /// 앞 커밋. 첫 커밋이면 None
+    pub fn parent(&self, commit: &str) -> Result<Option<String>> {
+        check_id(commit)?;
+        let out = self.git(&["rev-list", "--parents", "-n", "1", commit])?;
+        let line = String::from_utf8_lossy(&out);
+        Ok(line.split_whitespace().nth(1).map(String::from))
+    }
+
+    /// `from` 뒤로 `to` 까지의 커밋이 건드린 문서. 바꿨다가 되돌린 것도 들어간다
+    pub fn touched(&self, from: Option<&str>, to: &str) -> Result<BTreeSet<String>> {
+        let out = self.log(
+            from,
+            to,
+            &["--format=", "--name-only", "--no-renames", "-z"],
+        )?;
+        Ok(out
+            .split(|b| *b == 0)
+            .filter_map(|p| std::str::from_utf8(p).ok())
+            .map(|p| p.trim_start_matches('\n'))
+            .filter(|p| !p.is_empty())
+            .map(|p| format!("/{p}"))
+            .collect())
+    }
+
+    /// `from` 뒤로 `to` 까지에서 본문의 마지막 줄이 `last` 인 커밋
+    pub fn find(&self, from: Option<&str>, to: &str, last: &str) -> Result<Option<String>> {
+        let out = self.log(from, to, &["--format=%H%n%B", "-z"])?;
+        let text = String::from_utf8_lossy(&out);
+        Ok(text.split('\0').find_map(|entry| {
+            let (id, body) = entry.split_once('\n')?;
+            (body.trim_end().lines().last() == Some(last)).then(|| id.to_string())
+        }))
+    }
+
+    fn log(&self, from: Option<&str>, to: &str, args: &[&str]) -> Result<Vec<u8>> {
+        check_id(to)?;
+        let range = match from {
+            Some(f) => {
+                check_id(f)?;
+                format!("{f}..{to}")
+            }
+            None => to.to_string(),
+        };
+        let mut all = vec!["log"];
+        all.extend(args);
+        all.push(&range);
+        self.git(&all)
+    }
+
     /// 커밋의 일반 파일. 경로 → (내용 해시, 내용)
     fn read(&self, commit: &str) -> Result<BTreeMap<String, (String, Vec<u8>)>> {
         let list = self.git(&["ls-tree", "-r", "-z", commit])?;
@@ -254,4 +310,12 @@ impl Repo {
         self.git(&["reset", "-q", "--hard", BRANCH])?;
         self.head()
     }
+}
+
+/// 커밋 번호만 git 의 인자로 넘긴다
+fn check_id(commit: &str) -> Result<()> {
+    if commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Ok(());
+    }
+    Err(Error::Git("not a commit id".into()))
 }
