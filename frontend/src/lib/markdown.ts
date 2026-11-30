@@ -4,6 +4,7 @@ import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
 import { gfmTaskListItemFromMarkdown } from 'mdast-util-gfm-task-list-item';
 import { gfmTable } from 'micromark-extension-gfm-table';
 import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item';
+import type { FileMeta } from './doc';
 
 /** 나무로만 읽는다. HTML 문자열을 만들지 않으므로 raw HTML 은 글자로만 보인다 */
 export function parseMarkdown(text: string): Root {
@@ -24,4 +25,18 @@ export function definitionsOf(root: Root): Definitions {
   };
   visit(root);
   return out;
+}
+
+/** 나무의 모든 노드가 함께 쓰는 것 */
+export interface MdContext {
+  definitions: Definitions;
+  files: Record<string, FileMeta>;
+  check: (line: number, checked: boolean) => void;
+}
+
+/** 할 일 한 줄을 읽어 줄 글. 안쪽 목록은 뺀다 */
+export function textOf(n: Nodes): string {
+  if ('value' in n) return n.value;
+  if ('children' in n) return n.children.map((c) => (c.type === 'list' ? '' : textOf(c))).join('');
+  return '';
 }

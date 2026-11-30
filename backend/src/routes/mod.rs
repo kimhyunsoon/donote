@@ -1,5 +1,7 @@
 pub mod auth;
 pub mod docs;
+pub mod edit;
+pub mod files;
 
 use serde_json::json;
 
@@ -12,5 +14,8 @@ pub fn build() -> Routes {
     });
     auth::register(&mut r);
     docs::register(&mut r);
+    edit::register(&mut r);
+    r.enable_multipart();
+    files::register(&mut r);
     r
 }

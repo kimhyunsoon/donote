@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateLabel } from '../lib/dates';
-  import type { CellValue, Column, FileMeta } from '../lib/doc';
+  import { fileIn, type CellValue, type Column, type FileMeta } from '../lib/doc';
   import { targetOf } from '../lib/target';
   import CheckMark from './CheckMark.svelte';
   import DocLink from './DocLink.svelte';
@@ -18,11 +18,6 @@
   const list = $derived(Array.isArray(value) ? value : []);
   const target = $derived(typeof value === 'string' ? targetOf(value) : null);
 
-  function fileOf(ref: string): FileMeta | undefined {
-    const t = targetOf(ref);
-    return t.type === 'file' && Object.hasOwn(files, t.id) ? files[t.id] : undefined;
-  }
-
   function host(url: string): string {
     return url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '');
   }
@@ -39,7 +34,7 @@
 {:else if column.type === 'multi'}
   <span class="list">{#each list as v (v)}<Tag label={v} index={(column.options ?? []).indexOf(v)} />{/each}</span>
 {:else if column.type === 'file'}
-  <span class="list">{#each list as v (v)}<FileChip file={fileOf(v)} />{/each}</span>
+  <span class="list">{#each list as v (v)}{@const f = fileIn(files, v)}<FileChip id={f.id} file={f.meta} />{/each}</span>
 {:else if column.type === 'date'}
   <span class="num">{dateLabel(String(value))}</span>
 {:else if column.type === 'url' && target?.type === 'web'}

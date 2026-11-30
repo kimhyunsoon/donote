@@ -4,6 +4,7 @@
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
   import ThemePicker from './ThemePicker.svelte';
+  import UnusedFiles from './UnusedFiles.svelte';
 
   async function leave(): Promise<void> {
     try {
@@ -22,6 +23,7 @@
   <span>{session.username}</span>
   <button class="btn-line" onclick={() => void leave()}>로그아웃</button>
 </div>
+<UnusedFiles />
 
 <style>
   .row {

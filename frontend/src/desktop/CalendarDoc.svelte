@@ -6,7 +6,7 @@
 
   let { doc }: { doc: CalDoc } = $props();
 
-  const entries = $derived(fromDoc(doc.path, doc.data?.events ?? []));
+  const entries = $derived(fromDoc(doc.path, doc.rev, doc.data?.events ?? []));
 </script>
 
 <CalendarView cal={calState(doc.path, entries)} {entries} title={doc.title} />

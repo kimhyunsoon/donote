@@ -6,13 +6,15 @@ export interface CalEntry extends EventItem {
   /** 한 달력 안에서 겹치지 않는 값 */
   key: string;
   path: string;
+  /** 이 일정을 읽은 문서의 내용 해시 */
+  rev: string;
   doc?: string;
   column?: string;
   row?: Row;
 }
 
-export function fromDoc(path: string, events: EventItem[]): CalEntry[] {
-  return events.map((e) => ({ ...e, key: e.id, path }));
+export function fromDoc(path: string, rev: string, events: EventItem[]): CalEntry[] {
+  return events.map((e) => ({ ...e, key: e.id, path, rev }));
 }
 
 export function fromGathered(events: GatheredEvent[]): CalEntry[] {
@@ -25,11 +27,11 @@ export function nameOf(data: TableData, row: Row): string {
   return v === undefined || typeof v === 'boolean' ? '이름 없음' : String(v);
 }
 
-export function fromRows(path: string, data: TableData, dateKey: string): CalEntry[] {
+export function fromRows(path: string, rev: string, data: TableData, dateKey: string): CalEntry[] {
   return data.rows.flatMap((row) => {
     const start = cellOf(row, dateKey);
     if (typeof start !== 'string') return [];
-    return [{ key: row.id, id: row.id, title: nameOf(data, row), start, path, row }];
+    return [{ key: row.id, id: row.id, title: nameOf(data, row), start, path, rev, row }];
   });
 }
 

@@ -1,16 +1,33 @@
 <script lang="ts">
   import type { MdDoc } from '../lib/doc';
-  import { definitionsOf, parseMarkdown } from '../lib/markdown';
+  import { definitionsOf, parseMarkdown, type MdContext } from '../lib/markdown';
+  import { edits } from '../stores/edits.svelte';
   import MdNode from './MdNode.svelte';
 
   let { doc }: { doc: MdDoc } = $props();
 
   const root = $derived(parseMarkdown(doc.text));
-  const definitions = $derived(definitionsOf(root));
+  const context = $derived<MdContext>({
+    definitions: definitionsOf(root),
+    files: doc.files,
+    check: (line, checked) => edits.checkbox(doc, line, checked),
+  });
+  // 링크 정의는 화면에 그려지지 않는다
+  const blocks = $derived(root.children.filter((n) => n.type !== 'definition'));
+
+  let article: HTMLElement | undefined = $state();
+
+  // 끌어다 놓을 자리를 줄 번호로 바꿀 수 있게 블록마다 끝 줄을 적는다
+  $effect(() => {
+    blocks.forEach((b, i) => {
+      const el = article?.children[i];
+      if (el instanceof HTMLElement) el.dataset.end = String(b.position?.end.line ?? '');
+    });
+  });
 </script>
 
-<article>
-  {#each root.children as node, i (i)}<MdNode {node} {definitions} files={doc.files} />{/each}
+<article bind:this={article}>
+  {#each blocks as node, i (i)}<MdNode {node} {context} />{/each}
 </article>
 
 <style>
@@ -48,6 +65,13 @@
   article :global(table) { width: 100%; border-collapse: collapse; line-height: 1.5; }
   article :global(th), article :global(td) { border: 1px solid var(--border); padding: 7px 12px; text-align: left; min-width: 88px; overflow-wrap: normal; }
   article :global(th) { background: var(--side); font-weight: 600; }
+  @media (pointer: coarse), (max-width: 1023.98px) {
+    /* 이웃한 칸을 잘못 누르지 않게 줄을 벌린다 */
+    article :global(li.task) { margin-top: 0; margin-bottom: 0; }
+    article :global(li.task > .box) { height: 44px; }
+    article :global(li.task > .rest) { padding-top: calc(22px - 0.85em); min-height: 44px; }
+    article :global(li.task > .rest > ul), article :global(li.task > .rest > ol) { margin-top: calc(22px - 0.85em); }
+  }
   article :global(.right) { text-align: right; }
   article :global(.center) { text-align: center; }
 </style>

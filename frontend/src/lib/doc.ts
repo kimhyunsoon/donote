@@ -40,6 +40,8 @@ export interface TableData {
   rows: Row[];
 }
 
+export const EVENT_STATUSES = ['예정', '완료', '취소'] as const;
+
 export interface EventItem {
   id: string;
   title: string;
@@ -47,7 +49,7 @@ export interface EventItem {
   end?: string;
   place?: string;
   memo?: string;
-  status?: '예정' | '완료' | '취소';
+  status?: (typeof EVENT_STATUSES)[number];
   done?: boolean;
 }
 
@@ -66,6 +68,7 @@ export type Doc = MdDoc | TableDoc | CalDoc;
 export interface GatheredEvent extends EventItem {
   path: string;
   doc: string;
+  rev: string;
   column?: string;
 }
 
@@ -79,6 +82,26 @@ export interface SearchHit {
 /** 상속된 이름을 값으로 읽지 않는다 */
 export function cellOf(row: Row, key: string): CellValue | undefined {
   return Object.hasOwn(row, key) ? row[key] : undefined;
+}
+
+/** `file:<id>` 가 가리키는 파일 */
+export function fileIn(files: Record<string, FileMeta>, ref: string): { id: string; meta: FileMeta | undefined } {
+  const id = ref.replace(/^file:/, '');
+  return { id, meta: Object.hasOwn(files, id) ? files[id] : undefined };
+}
+
+/** 화면에서 바로 보여 주는 이미지 */
+export function isImage(f: FileMeta): boolean {
+  return /^image\/(jpeg|png|webp|gif)$/.test(f.mime);
+}
+
+/** 새 창에서 여는 종류. 나머지는 내려받는다 */
+export function opensInline(f: FileMeta): boolean {
+  return isImage(f) || f.mime === 'application/pdf';
+}
+
+export function fileUrl(id: string): string {
+  return `/api/files/${encodeURIComponent(id)}`;
 }
 
 export function sizeLabel(bytes: number): string {

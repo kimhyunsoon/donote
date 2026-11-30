@@ -9,6 +9,8 @@ const stack: Entry[] = [];
 window.addEventListener('popstate', () => stack.pop()?.close());
 
 export interface Modal {
+  /** 맨 위에 있는지 */
+  isTop: () => boolean;
   /** 닫기 요청. 히스토리를 한 칸 되돌린다 */
   requestClose: () => void;
   /** 틀이 바뀌어 화면째 사라질 때. 히스토리는 건드리지 않고 등록만 푼다 */
@@ -20,6 +22,7 @@ export function pushModal(onClose: () => void): Modal {
   stack.push(entry);
   history.pushState({ modal: stack.length }, '');
   return {
+    isTop: () => stack.at(-1) === entry,
     requestClose: () => {
       if (stack.includes(entry)) history.back();
     },

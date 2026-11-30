@@ -9,6 +9,7 @@
   import MainPane from './MainPane.svelte';
   import Resizer from './Resizer.svelte';
   import Sidebar from './Sidebar.svelte';
+  import { hasFiles } from './drag';
 
   let chat: ChatPane | undefined = $state();
   let sidebar: Sidebar | undefined = $state();
@@ -41,6 +42,13 @@
     return t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
   }
 
+  // 받지 않는 자리에 파일을 놓아도 브라우저가 그 파일로 옮겨 가지 않게 한다
+  function block(e: DragEvent): void {
+    if (e.defaultPrevented || !hasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
+  }
+
   async function onkeydown(e: KeyboardEvent): Promise<void> {
     if (e.isComposing) return;
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
@@ -58,7 +66,7 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} ondragover={block} ondrop={block} />
 
 <div class="shell" style:--tree="{panes.treeWidth}px" style:--chat="{panes.chatWidth}px">
   {#if panes.treeOpen}

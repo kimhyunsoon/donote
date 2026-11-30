@@ -1,8 +1,9 @@
 <script lang="ts">
-  let { checked }: { checked: boolean } = $props();
+  /** 누르는 칸 안에 있으면 상태는 바깥이 알린다 */
+  let { checked, decorative = false }: { checked: boolean; decorative?: boolean } = $props();
 </script>
 
-<span class="box" class:checked role="img" aria-label={checked ? '완료' : '아직'}>
+<span class="box" class:checked role={decorative ? undefined : 'img'} aria-hidden={decorative} aria-label={decorative ? undefined : checked ? '완료' : '아직'}>
   {#if checked}
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3l6-6.6" /></svg>
   {/if}

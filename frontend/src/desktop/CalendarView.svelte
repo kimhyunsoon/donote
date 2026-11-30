@@ -1,10 +1,12 @@
 <script lang="ts">
   import { dayLabel, dayNum, monthGrid, monthLabel, monthOf, sameMonth, timeOf, today, WEEKDAYS } from '../lib/dates';
-  import type { TableDoc } from '../lib/doc';
+  import type { Column, TableDoc } from '../lib/doc';
   import { byDay, isOver, type CalEntry } from '../lib/events';
+  import { pickFiles } from '../lib/upload';
   import EventDetail from '../parts/EventDetail.svelte';
   import EventLine from '../parts/EventLine.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { uploadToCell } from '../stores/attach';
   import type { CalState } from '../stores/calendar.svelte';
 
   interface Props {
@@ -25,6 +27,10 @@
   const open = $derived(entries.find((e) => e.key === cal.open) ?? null);
   const list = $derived(map.get(cal.day) ?? []);
   const now = today();
+
+  async function attach(t: TableDoc, rowId: string, column: Column): Promise<void> {
+    await uploadToCell(t, rowId, column.key, await pickFiles());
+  }
 </script>
 
 <div class="view">
@@ -63,7 +69,7 @@
           <h3 class:done={isOver(open)}>{open.title}</h3>
           <button class="tool" aria-label="자세한 내용 닫기" onclick={() => (cal.open = null)}><Icon name="close" size={16} /></button>
         </div>
-        <EventDetail entry={open} {table} {linked} />
+        <EventDetail entry={open} {table} {linked} onattach={(t, row, c) => void attach(t, row, c)} />
       {:else}
         <div class="top"><h3>{dayLabel(cal.day)}</h3></div>
         {#each list as e (e.key)}

@@ -1,9 +1,13 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { MdDoc } from '../lib/doc';
   import { iconOf, labelOf, type TreeNode } from '../lib/tree';
+  import { pickFiles } from '../lib/upload';
   import DocContent from '../parts/DocContent.svelte';
   import Icon from '../parts/Icon.svelte';
+  import Markdown from '../parts/Markdown.svelte';
   import Settings from '../parts/Settings.svelte';
+  import { uploadToDoc } from '../stores/attach';
   import { calendar } from '../stores/calendar.svelte';
   import { docs } from '../stores/docs.svelte';
   import { library } from '../stores/library.svelte';
@@ -11,6 +15,7 @@
   import { tableView } from '../stores/table-view.svelte';
   import CalendarDoc from './CalendarDoc.svelte';
   import CalendarView from './CalendarView.svelte';
+  import DocDrop from './DocDrop.svelte';
   import TableDocView from './TableDocView.svelte';
 
   interface Props {
@@ -27,6 +32,7 @@
   const full = $derived(
     view.name === 'calendar' || (view.name === 'doc' && docs.doc !== null && docs.doc.kind !== 'md' && docs.doc.data !== null),
   );
+  const md = $derived(view.name === 'doc' && docs.doc?.kind === 'md' ? docs.doc : null);
   const table = $derived(view.name === 'doc' && docs.doc?.kind === 'table' ? docs.doc : null);
   const tableState = $derived(table ? tableView(table.path) : null);
   const views = $derived(table && tableState ? tableState.views(table) : []);
@@ -37,6 +43,10 @@
     const parts = view.path.split('/').filter(Boolean);
     return node ? [...parts.slice(0, -1), labelOf(node)] : parts.slice(0, -1);
   });
+
+  async function attach(doc: MdDoc): Promise<void> {
+    await uploadToDoc(doc, null, await pickFiles());
+  }
 </script>
 
 {#snippet list(nodes: TreeNode[])}
@@ -66,6 +76,9 @@
         {/each}
       </div>
     {/if}
+    {#if md}
+      <button class="ask" onclick={() => void attach(md)}><Icon name="file" size={16} />파일 붙이기</button>
+    {/if}
     {#if view.name === 'doc' && node}
       <button class="ask" onclick={() => onask(view.path)}><Icon name="edit" size={16} />이 문서에 요청</button>
     {/if}
@@ -81,6 +94,7 @@
         <CalendarView cal={calendar.cal} entries={calendar.entries} title="캘린더" linked error={calendar.state === 'error' ? calendar.error : ''} onretry={() => void calendar.load(true)} />
       {:else if view.name === 'doc'}
         <DocContent>
+          {#snippet md(doc)}<DocDrop {doc}><Markdown {doc} /></DocDrop>{/snippet}
           {#snippet table(doc)}<TableDocView {doc} />{/snippet}
           {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
         </DocContent>

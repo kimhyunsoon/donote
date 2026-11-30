@@ -17,7 +17,7 @@
   const rows = $derived(arrange(doc.data?.rows ?? [], columns, view.sort, view.filters));
   const current = $derived(view.current(doc));
   const active = $derived(view.activeFilters(columns));
-  const entries = $derived(current.kind === 'calendar' && doc.data ? fromRows(doc.path, { ...doc.data, rows }, current.date) : []);
+  const entries = $derived(current.kind === 'calendar' && doc.data ? fromRows(doc.path, doc.rev, { ...doc.data, rows }, current.date) : []);
 </script>
 
 <div class="doc">

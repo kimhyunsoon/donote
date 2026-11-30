@@ -1,5 +1,6 @@
 import { calendar } from '../stores/calendar.svelte';
 import { docs } from '../stores/docs.svelte';
+import { edits } from '../stores/edits.svelte';
 import { library } from '../stores/library.svelte';
 import { prompt } from '../stores/prompt.svelte';
 import { router } from '../stores/route.svelte';
@@ -32,6 +33,7 @@ export async function login(username: string, password: string): Promise<void> {
 export async function logout(): Promise<void> {
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
+  edits.clear();
   library.clear();
   docs.clear();
   calendar.clear();

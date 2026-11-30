@@ -5,11 +5,13 @@
   import Cell from '../parts/Cell.svelte';
   import Icon from '../parts/Icon.svelte';
   import RowFields from '../parts/RowFields.svelte';
+  import { addToCell } from '../stores/attach';
   import { calState } from '../stores/calendar.svelte';
   import { tableView } from '../stores/table-view.svelte';
   import CalendarView from './CalendarView.svelte';
   import Sheet from './Sheet.svelte';
   import TableOptions from './TableOptions.svelte';
+  import UploadSheet from './UploadSheet.svelte';
 
   let { doc }: { doc: TableDoc } = $props();
 
@@ -18,7 +20,7 @@
   const rows = $derived(arrange(doc.data?.rows ?? [], columns, view.sort, view.filters));
   const views = $derived(view.views(doc));
   const current = $derived(view.current(doc));
-  const entries = $derived(current.kind === 'calendar' && doc.data ? fromRows(doc.path, { ...doc.data, rows }, current.date) : []);
+  const entries = $derived(current.kind === 'calendar' && doc.data ? fromRows(doc.path, doc.rev, { ...doc.data, rows }, current.date) : []);
 
   // 카드에는 이름(첫 열), 첫 선택 열, 그다음으로 짧게 보이는 열 두 개
   const shown = $derived(view.shown(columns).slice(1));
@@ -28,6 +30,7 @@
   const active = $derived(view.activeFilters(columns));
   const open = $derived(doc.data?.rows.find((r) => r.id === view.openRow) ?? null);
   let options = $state(false);
+  let attaching = $state.raw<{ rowId: string; column: Column } | null>(null);
 
   function filled(cs: Column[], row: (typeof rows)[number]): Column[] {
     return cs.filter((c) => cellOf(row, c.key) !== undefined);
@@ -74,9 +77,13 @@
   </ul>
   {#if open}
     <Sheet title={nameOf(doc.data, open)} onclosed={() => (view.openRow = null)}>
-      <RowFields {columns} row={open} files={doc.files} />
+      <RowFields {doc} row={open} onattach={(column) => (attaching = { rowId: open.id, column })} />
     </Sheet>
   {/if}
+{/if}
+{#if attaching}
+  {@const at = attaching}
+  <UploadSheet title={at.column.label} onuploaded={(list) => addToCell(doc, at.rowId, at.column.key, list)} onclosed={() => (attaching = null)} />
 {/if}
 {#if options}<TableOptions {columns} {view} onclosed={() => (options = false)} />{/if}
 

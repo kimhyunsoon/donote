@@ -5,7 +5,9 @@
   import { labelOf } from '../lib/tree';
   import DocContent from '../parts/DocContent.svelte';
   import Icon, { type IconName } from '../parts/Icon.svelte';
+  import Markdown from '../parts/Markdown.svelte';
   import Settings from '../parts/Settings.svelte';
+  import { addToEnd } from '../stores/attach';
   import { calendar } from '../stores/calendar.svelte';
   import { library } from '../stores/library.svelte';
   import { prompt } from '../stores/prompt.svelte';
@@ -17,6 +19,7 @@
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
   import TableCards from './TableCards.svelte';
+  import UploadSheet from './UploadSheet.svelte';
 
   onMount(() => {
     const stops = [edgeSwipe(), trackVisualViewport()];
@@ -25,7 +28,8 @@
 
   let menuPath = $state<string | null>(null);
   let menuSheet: Sheet | undefined = $state();
-  let askAfterMenu: string | null = null;
+  let afterMenu: ((path: string) => void) | null = null;
+  let attachPath = $state<string | null>(null);
 
   const view = $derived(router.current);
   const node = $derived(view.name === 'doc' || view.name === 'folder' ? library.find(view.path) : null);
@@ -55,15 +59,16 @@
   }
 
   // 시트는 히스토리 한 칸을 쓰므로 메뉴가 완전히 닫힌 뒤에 다음 시트를 연다
-  function pickAsk(): void {
-    askAfterMenu = menuPath;
+  function pick(then: (path: string) => void): void {
+    afterMenu = then;
     menuSheet?.close();
   }
 
   function menuClosed(): void {
+    const path = menuPath;
     menuPath = null;
-    if (askAfterMenu !== null) prompt.openFor(askAfterMenu);
-    askAfterMenu = null;
+    if (path !== null) afterMenu?.(path);
+    afterMenu = null;
   }
 </script>
 
@@ -96,6 +101,7 @@
     {:else if view.name === 'doc'}
       <div class="pad">
         <DocContent>
+          {#snippet md(doc)}<Markdown {doc} />{/snippet}
           {#snippet table(doc)}<TableCards {doc} />{/snippet}
           {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
         </DocContent>
@@ -124,9 +130,17 @@
 </div>
 
 {#if menuPath !== null}
-  <Sheet bind:this={menuSheet} title={labelOf(library.find(menuPath) ?? { type: 'folder', name: '문서', path: '', children: [] })} onclosed={menuClosed}>
-    <button class="menu-item" onclick={pickAsk}><Icon name="edit" />이 문서에 요청하기</button>
+  {@const doc = library.find(menuPath)}
+  <Sheet bind:this={menuSheet} title={doc ? labelOf(doc) : '문서'} onclosed={menuClosed}>
+    <button class="menu-item" onclick={() => pick((path) => prompt.openFor(path))}><Icon name="edit" />이 문서에 요청하기</button>
+    {#if doc?.type === 'doc' && doc.kind === 'md'}
+      <button class="menu-item" onclick={() => pick((path) => (attachPath = path))}><Icon name="file" />파일 붙이기</button>
+    {/if}
   </Sheet>
+{/if}
+{#if attachPath !== null}
+  {@const path = attachPath}
+  <UploadSheet title="파일 붙이기" onuploaded={(list) => void addToEnd(path, list)} onclosed={() => (attachPath = null)} />
 {/if}
 {#if prompt.open}<PromptSheet />{/if}
 

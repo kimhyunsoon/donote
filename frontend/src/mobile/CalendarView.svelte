@@ -1,12 +1,14 @@
 <script lang="ts">
   import { dayLabel, dayNum, monthGrid, monthLabel, monthOf, sameMonth, today, WEEKDAYS } from '../lib/dates';
-  import type { TableDoc } from '../lib/doc';
+  import type { Column, TableDoc } from '../lib/doc';
   import { byDay, isOver, type CalEntry } from '../lib/events';
   import EventDetail from '../parts/EventDetail.svelte';
   import EventLine from '../parts/EventLine.svelte';
   import Icon from '../parts/Icon.svelte';
+  import { addToCell } from '../stores/attach';
   import type { CalState } from '../stores/calendar.svelte';
   import Sheet from './Sheet.svelte';
+  import UploadSheet from './UploadSheet.svelte';
 
   interface Props {
     cal: CalState;
@@ -23,6 +25,8 @@
   const open = $derived(entries.find((e) => e.key === cal.open) ?? null);
   const list = $derived(map.get(cal.day) ?? []);
   const now = today();
+
+  let attaching = $state.raw<{ table: TableDoc; rowId: string; column: Column } | null>(null);
 </script>
 
 <div class="head">
@@ -65,8 +69,12 @@
 
 {#if open}
   <Sheet title={open.title} onclosed={() => (cal.open = null)}>
-    <EventDetail entry={open} {table} {linked} />
+    <EventDetail entry={open} {table} {linked} onattach={(t, rowId, column) => (attaching = { table: t, rowId, column })} />
   </Sheet>
+{/if}
+{#if attaching}
+  {@const at = attaching}
+  <UploadSheet title={at.column.label} onuploaded={(list) => addToCell(at.table, at.rowId, at.column.key, list)} onclosed={() => (attaching = null)} />
 {/if}
 
 <style>

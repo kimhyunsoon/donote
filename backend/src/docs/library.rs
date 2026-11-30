@@ -221,6 +221,7 @@ impl Snapshot {
                         let mut m = m.clone();
                         m.insert("path".into(), json!(path));
                         m.insert("doc".into(), json!(d.title));
+                        m.insert("rev".into(), json!(d.rev));
                         out.push(m);
                     }
                 }
@@ -272,6 +273,7 @@ fn table_events(path: &str, d: &Doc, data: &Value, out: &mut Vec<Map<String, Val
             m.insert("column".into(), c["label"].clone());
             m.insert("path".into(), json!(path));
             m.insert("doc".into(), json!(d.title));
+            m.insert("rev".into(), json!(d.rev));
             out.push(m);
         }
     }

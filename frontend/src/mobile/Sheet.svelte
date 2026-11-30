@@ -77,7 +77,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && close()} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && modal?.isTop() && close()} />
 
 <div class="overlay" class:closing use:portal>
   <button class="dim" tabindex="-1" aria-label="닫기" onclick={close}></button>

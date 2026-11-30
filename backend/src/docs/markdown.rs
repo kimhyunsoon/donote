@@ -3,8 +3,17 @@ use pulldown_cmark::{Event, HeadingLevel, LinkType, Options, Parser, Tag, TagEnd
 use super::target::{self, Link, Target, Use};
 use super::{Body, Parsed};
 
-fn parser(text: &str) -> Parser<'_> {
+pub fn parser(text: &str) -> Parser<'_> {
     Parser::new_ext(text, Options::ENABLE_TABLES | Options::ENABLE_TASKLISTS)
+}
+
+/// 1부터 세는 줄 번호. 화면의 파서처럼 홀로 쓴 CR 도 줄바꿈으로 센다
+pub fn line_of(text: &str, at: usize) -> usize {
+    let b = text.as_bytes();
+    let breaks = (0..at)
+        .filter(|&i| b[i] == b'\n' || (b[i] == b'\r' && b.get(i + 1) != Some(&b'\n')))
+        .count();
+    breaks + 1
 }
 
 /// 첫 줄 `# 제목` 의 글자
@@ -33,7 +42,7 @@ fn title(text: &str) -> Option<String> {
     (!out.is_empty()).then(|| out.to_string())
 }
 
-fn links(text: &str) -> Vec<Link> {
+pub fn links(text: &str) -> Vec<Link> {
     let mut out = vec![];
     for (event, range) in parser(text).into_offset_iter() {
         let (link_type, dest, used) = match &event {
@@ -49,7 +58,7 @@ fn links(text: &str) -> Vec<Link> {
             }) => (*link_type, dest_url, Use::Image),
             _ => continue,
         };
-        let line = text[..range.start].matches('\n').count() + 1;
+        let line = line_of(text, range.start);
         out.push(Link {
             at: format!("{line}번째 줄"),
             raw: dest.to_string(),

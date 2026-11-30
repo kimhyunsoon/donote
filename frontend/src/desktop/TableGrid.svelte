@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { cellOf, type Column, type ColumnType, type Row, type TableDoc } from '../lib/doc';
-  import Cell from '../parts/Cell.svelte';
+  import { type Column, type ColumnType, type Row, type TableDoc } from '../lib/doc';
   import Icon from '../parts/Icon.svelte';
   import type { TableView } from '../stores/table-view.svelte';
+  import CellMenu, { type MenuAt } from './CellMenu.svelte';
+  import GridCell from './GridCell.svelte';
   import Resizer from './Resizer.svelte';
 
   interface Props {
@@ -31,6 +32,10 @@
   function widthOf(c: Column): number {
     return view.widths[c.key] ?? WIDTHS[c.type];
   }
+
+  let menu = $state.raw<MenuAt | null>(null);
+  const menuRow = $derived(menu && doc.data?.rows.find((r) => r.id === menu?.row));
+  const menuColumn = $derived(menu && columns.find((c) => c.key === menu?.key));
 
   const total = $derived(columns.reduce((sum, c) => sum + widthOf(c), 0));
 
@@ -69,7 +74,7 @@
       {#each rows as r (r.id)}
         <tr>
           {#each columns as c (c.key)}
-            <td class:number={c.type === 'number'}><Cell column={c} value={cellOf(r, c.key)} files={doc.files} /></td>
+            <GridCell {doc} row={r} column={c} onopen={(anchor) => (menu = { row: r.id, key: c.key, anchor })} />
           {/each}
         </tr>
       {/each}
@@ -77,6 +82,12 @@
   </table>
   {#if rows.length === 0}<p class="empty">{filtered ? '조건에 맞는 행이 없어요' : '아직 행이 없어요'}</p>{/if}
 </div>
+
+{#if menu && menuRow && menuColumn}
+  {#key menu}
+    <CellMenu {doc} row={menuRow} column={menuColumn} at={menu} onclosed={(at) => menu === at && (menu = null)} />
+  {/key}
+{/if}
 
 <style>
   .scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); overscroll-behavior: contain; }
@@ -92,17 +103,13 @@
     color: var(--text-sub);
     text-align: left;
   }
-  th:first-child, td:first-child { position: sticky; left: 0; background: var(--bg); }
+  th:first-child { position: sticky; left: 0; background: var(--bg); }
   th:first-child { z-index: 3; }
-  td:first-child { z-index: 1; font-weight: 600; }
   th button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 38px; padding: 0 10px; font-size: 0.9rem; }
   th.number button { justify-content: flex-end; }
   th button:hover { background: var(--hover); }
   th span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grip { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
-  td { padding: 8px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); vertical-align: top; white-space: pre-wrap; }
-  td:last-child { border-right: 0; }
-  td.number { text-align: right; }
   .empty { padding: 40px; color: var(--text-sub); text-align: center; }
   @media (pointer: coarse) {
     th button { min-height: 44px; }

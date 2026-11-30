@@ -18,6 +18,9 @@
     columns: 'M4 5h16v14H4zM9.3 5v14M14.7 5v14',
     up: 'M12 19V5.5M6.5 11L12 5.5l5.5 5.5',
     down: 'M12 5v13.5M6.5 13l5.5 5.5l5.5-5.5',
+    plus: 'M12 5v14M5 12h14',
+    camera: 'M4 8h3.5L9 5.5h6L16.5 8H20v11H4zM12 10a3.3 3.3 0 1 0 0 6.6a3.3 3.3 0 0 0 0-6.6',
+    image: 'M4 5h16v14H4zM4 16l4.5-4.5l4 4l3-3L20 17M15.5 8.5h.01',
     edit: 'M5 19l.8-4L16 4.8L19.2 8L9 18.2z',
   };
   export type IconName = keyof typeof PATHS;
