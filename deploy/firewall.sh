@@ -36,8 +36,7 @@ RULES
 # docker 는 DOCKER-USER 가 이미 있으면 내용을 그대로 둔다. 그래서 docker 보다 먼저 만들어도 된다
 iptables -n -L DOCKER-USER >/dev/null 2>&1 || iptables -N DOCKER-USER
 iptables -C DOCKER-USER -i $BRIDGE -j $OUT 2>/dev/null || iptables -I DOCKER-USER 1 -i $BRIDGE -j $OUT
-# firewalld 를 다시 읽으면 docker 가 브리지마다 ACCEPT 를 DOCKER-USER 위에 둔다. 그래서 FORWARD 맨 앞에도 건다.
-# 앞에 먼저 넣고 밀려난 것을 지워 막히지 않는 틈이 없게 한다
+# FORWARD 맨 앞에 한 줄만 둔다
 HOOK="-A FORWARD -i $BRIDGE -j $OUT"
 if [[ "$(iptables -S FORWARD | sed -n 2p)" != "$HOOK" ]]; then
   iptables -I FORWARD 1 -i $BRIDGE -j $OUT
