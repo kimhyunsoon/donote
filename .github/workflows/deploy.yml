@@ -1,9 +1,10 @@
-name: check
+name: deploy
 
 on:
   push:
     branches: [main]
 
+# 검사를 모두 통과해야 서버를 부른다. 다시 빌드할 서비스는 서버의 deploy/deploy.sh 가 정한다
 jobs:
   backend:
     runs-on: ubuntu-latest
@@ -44,3 +45,17 @@ jobs:
         run: |
           pnpm install --frozen-lockfile
           pnpm build
+
+  deploy:
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: 서버 웹훅 호출
+        run: |
+          curl -fsS -X POST "$DEPLOY_URL" \
+            -H "X-Deploy-Key: $DEPLOY_KEY" \
+            -H "Content-Type: application/json" \
+            -d "{\"targets\":\"deploy\",\"sha\":\"${{ github.sha }}\"}"
+        env:
+          DEPLOY_URL: ${{ secrets.DEPLOY_URL }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}

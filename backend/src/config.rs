@@ -23,6 +23,10 @@ pub struct Config {
     pub work_dir: String,
     /// 작업 하나의 시간 제한(초)
     pub job_seconds: u64,
+    /// 문서를 백업할 git 저장소. 없으면 백업하지 않는다
+    pub backup_url: Option<String>,
+    /// 백업에 쓰는 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더
+    pub backup_ssh_dir: Option<String>,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -43,6 +47,8 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         job_seconds: c::env_nonempty("JOB_SECONDS")
             .and_then(|s| s.parse().ok())
             .unwrap_or(JOB_SECONDS),
+        backup_url: c::env_nonempty("BACKUP_URL"),
+        backup_ssh_dir: c::env_nonempty("BACKUP_SSH_DIR"),
         data_dir,
     }
 });

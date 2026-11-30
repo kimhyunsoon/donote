@@ -1,0 +1,80 @@
+name: donote
+
+# 80/443 과 TLS 는 공용 게이트웨이 caddy 가 맡는다 (dogroo 저장소의 gateway/)
+# container_name 은 gateway/Caddyfile 이 참조하므로 바꾸지 않는다
+services:
+  backend:
+    build: ../backend
+    container_name: donote-backend
+    restart: unless-stopped
+    env_file:
+      - /etc/donote/backend.env
+    environment:
+      DATA_DIR: /data
+      WORK_DIR: /work
+      AGENT_URL: http://donote-agent:4448
+      BACKUP_SSH_DIR: /backup
+    # 사본을 실행기의 사용자에게 넘기고 실행기가 쓴 것을 지우므로 root 이고 CHOWN 과 DAC_OVERRIDE 가 필요하다
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - /root/workspace/donote-data:/data
+      # 실행기와 같은 절대 경로로 봐야 한다
+      - /root/workspace/donote-work:/work
+      - /etc/donote/backup:/backup:ro
+    # 나가는 길이 실행기 네트워크일 수 있고, 거기서는 사설 대역의 DNS 에 닿지 못한다
+    dns: [1.1.1.1, 8.8.8.8]
+    expose:
+      - "4446"
+    networks:
+      - gateway
+      - agent
+
+  # claude 를 실행한다. 문서 원본과 DB, 게이트웨이 네트워크에 닿지 않는다
+  agent:
+    build:
+      context: ../backend
+      target: agent
+    container_name: donote-agent
+    restart: unless-stopped
+    env_file:
+      - /etc/donote/agent.env
+    environment:
+      WORK_DIR: /work
+      TZ: Asia/Seoul
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 2g
+    memswap_limit: 2g
+    pids_limit: 256
+    stop_grace_period: 20s
+    volumes:
+      - /root/workspace/donote-work:/work
+      - /root/workspace/donote-claude:/claude
+    dns: [1.1.1.1, 8.8.8.8]
+    expose:
+      - "4448"
+    networks:
+      - agent
+
+  frontend:
+    build: ../frontend
+    container_name: donote-frontend
+    restart: unless-stopped
+    expose:
+      - "80"
+    networks:
+      - gateway
+
+networks:
+  gateway:
+    external: true
+  # firewall.sh 가 이 브리지 이름으로 막는다
+  agent:
+    driver_opts:
+      com.docker.network.bridge.name: br-donote

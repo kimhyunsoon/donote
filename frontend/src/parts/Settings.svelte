@@ -3,6 +3,7 @@
   import { logout } from '../lib/auth';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
+  import BackupStatus from './BackupStatus.svelte';
   import ClaudeStatus from './ClaudeStatus.svelte';
   import ThemePicker from './ThemePicker.svelte';
   import UnusedFiles from './UnusedFiles.svelte';
@@ -25,6 +26,7 @@
   <button class="btn-line" onclick={() => void leave()}>로그아웃</button>
 </div>
 <ClaudeStatus />
+<BackupStatus />
 <UnusedFiles />
 
 <style>

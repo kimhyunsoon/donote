@@ -54,4 +54,10 @@ CREATE TABLE IF NOT EXISTS job_events (
   UNIQUE (job_id, seq)
 );
 
+-- 마지막으로 성공한 문서 백업 (한 줄)
+CREATE TABLE IF NOT EXISTS backup (
+  id    INTEGER PRIMARY KEY CHECK (id = 1),
+  ok_at TEXT NOT NULL
+);
+
 -- sessions 테이블은 core/session.rs 의 init_store 가 만든다 (sid/sess/expires)

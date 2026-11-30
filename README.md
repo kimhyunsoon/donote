@@ -42,6 +42,30 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 | `JOB_SECONDS` | backend | 600 |
 | `DONOTE_MODEL` | 실행기 | `sonnet` |
 | `CLAUDE_BIN`, `RULES_FILE` | 실행기 | `claude`, `/app/rules.md` |
+| `BACKUP_URL` | backend | 없음. 없으면 백업하지 않는다 |
+| `BACKUP_SSH_DIR` | backend | 없음. 백업용 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더 |
+
+## 백업
+
+문서 저장소의 main 을 하루 한 번(한국 시간 4시 뒤) `BACKUP_URL` 로 push 한다. 실패하면 한 시간마다 다시 하고, 상대를 덮어쓰지 않는다. 쓰기 잠금을 잡지 않으므로 push 중에도 문서를 쓸 수 있다. 마지막 성공 시각은 설정 화면에 보인다. 올린 파일과 DB 는 여기에 들어가지 않는다.
+
+## 배포
+
+push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다시 빌드한다. 처음 셋업은 `docs/server-setup.sh`, 도메인과 웹훅은 dogroo 저장소의 `gateway/` 에 있다.
+
+| 서비스 | 네트워크 | 붙이는 폴더 |
+|---|---|---|
+| backend | gateway, 실행기용 | 데이터(`/data`), 문서 사본(`/work`), 백업 열쇠(`/backup`) |
+| agent | 실행기용 | 문서 사본(`/work`), claude 로그인과 대화(`/claude`) |
+| frontend | gateway | 없음 |
+
+실행기 네트워크(브리지 `br-donote`)에서는 사설 대역과 서버로 가는 연결을 `deploy/firewall.sh` 가 막는다. WebFetch 가 내부 주소에도 연결하기 때문이다. `donote-firewall` 유닛이 docker 보다 먼저 실행하고 타이머가 1분마다 다시 확인한다.
+
+로그인은 서버의 `deploy/` 에서 한다.
+
+```sh
+docker compose run --rm -it --entrypoint claude agent auth login
+```
 
 ## 화면
 

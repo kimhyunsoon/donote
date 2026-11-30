@@ -1,0 +1,12 @@
+[Unit]
+Description=donote agent network firewall
+# 컨테이너가 뜨기 전에 막는다
+After=firewalld.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/donote-firewall
+
+[Install]
+WantedBy=multi-user.target

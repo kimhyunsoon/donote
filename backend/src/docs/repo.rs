@@ -77,7 +77,7 @@ impl Repo {
     }
 
     // 사용자와 시스템의 git 설정, 훅, 환경변수가 문서 커밋에 섞이지 않게 한다
-    fn command(&self, args: &[&str]) -> Command {
+    pub fn command(&self, args: &[&str]) -> Command {
         let mut c = Command::new("git");
         c.current_dir(&self.dir)
             .env_clear()
