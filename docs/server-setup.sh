@@ -21,7 +21,7 @@ DOMAIN="donote.sudosoon.org"
 # agent 이미지의 node 사용자
 AGENT_UID=1000
 # https://docs.github.com/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
-GITHUB_HOST_KEY="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SDG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+GITHUB_HOST_KEY="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
 step() { printf '\n\033[1;32m==> %s\033[0m\n' "$1"; }
 secret() { head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n'; }
