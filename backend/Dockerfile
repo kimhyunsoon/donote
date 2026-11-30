@@ -24,6 +24,8 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && npm install -g @anthropic-ai/claude-code@2.1.332 \
   && npm cache clean --force
+# docs/server-setup.sh 의 AGENT_UID 와 같은 번호
+RUN groupmod -g 10001 node && usermod -u 10001 node
 ENV DISABLE_AUTOUPDATER=1 CLAUDE_CONFIG_DIR=/claude HOME=/claude LC_ALL=C.UTF-8
 WORKDIR /app
 COPY --from=builder /app/target/release/donote-agent /app/donote-agent

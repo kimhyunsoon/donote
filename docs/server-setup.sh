@@ -18,8 +18,8 @@ WORK_DIR="/root/workspace/donote-work"
 CLAUDE_DIR="/root/workspace/donote-claude"
 BACKUP_DIR="/etc/donote/backup"
 DOMAIN="donote.sudosoon.org"
-# agent 이미지의 node 사용자
-AGENT_UID=1000
+# agent 이미지의 node 사용자. backend/Dockerfile 과 같은 번호
+AGENT_UID=10001
 # https://docs.github.com/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints
 GITHUB_HOST_KEY="github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
 
@@ -43,6 +43,8 @@ else
 fi
 
 step "2/7 폴더"
+! getent passwd "$AGENT_UID" >/dev/null && ! getent group "$AGENT_UID" >/dev/null \
+  || { echo "    서버에 번호가 $AGENT_UID 인 계정이나 그룹이 있습니다. backend/Dockerfile 과 AGENT_UID 를 함께 바꾸세요"; exit 1; }
 install -d -m700 -o root -g root "$DATA_DIR"
 install -d -m755 -o "$AGENT_UID" -g "$AGENT_UID" "$WORK_DIR"
 install -d -m700 -o "$AGENT_UID" -g "$AGENT_UID" "$CLAUDE_DIR"
