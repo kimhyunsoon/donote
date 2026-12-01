@@ -11,6 +11,7 @@
   import PageEditor from '../edit/PageEditor.svelte';
   import BlockView from './BlockView.svelte';
   import SaveState from './SaveState.svelte';
+  import TableClashes from './TableClashes.svelte';
 
   const page = $derived(pages.page);
   const editor = $derived(pages.editor);
@@ -60,7 +61,8 @@
             {#if conflict}
               <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
             {:else}
-              <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} />
+              {#if b.t === 'table'}<TableClashes {editor} table={b.table} />{/if}
+              <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} oncell={(at, on) => editor.setCell(at, on)} />
             {/if}
           </div>
         {/each}

@@ -2,7 +2,7 @@
   import { dateLabel } from '../lib/dates';
   import { isImage } from '../lib/files';
   import { own, type Block, type Page } from '../lib/page';
-  import { viewport } from '../stores/viewport.svelte';
+  import type { CellAt } from '../lib/table';
   import CheckBox from '../ui/CheckBox.svelte';
   import Icon from '../ui/Icon.svelte';
   import CheckMark from './CheckMark.svelte';
@@ -11,8 +11,7 @@
   import Pieces from './Pieces.svelte';
   import Thumb from './Thumb.svelte';
   import UploadRow from './UploadRow.svelte';
-  import TableCards from './TableCards.svelte';
-  import TableView from './TableView.svelte';
+  import TableMobile from './TableMobile.svelte';
 
   interface Props {
     page: Page;
@@ -21,8 +20,10 @@
     number: number;
     /** 체크박스를 누를 수 있을 때 */
     oncheck?: () => void;
+    /** 표의 상태를 누를 수 있을 때 */
+    oncell?: (at: CellAt, on: boolean) => void;
   }
-  let { page, block, number, oncheck }: Props = $props();
+  let { page, block, number, oncheck, oncell }: Props = $props();
 
   // 읽지 못한 이미지는 파일로 보인다
   let failed = $state<string | null>(null);
@@ -65,10 +66,8 @@
   <div class="blk table">
     {#if !table}
       <p class="sub">형식이 맞지 않아 열 수 없는 표예요</p>
-    {:else if viewport.desktop}
-      <TableView {page} {table} />
     {:else}
-      <TableCards {page} {table} />
+      <TableMobile {page} {block} {table} oncheck={oncell} />
     {/if}
   </div>
 {:else}
