@@ -11,10 +11,10 @@ export type Op =
 /** 새 하위 페이지의 이름 */
 export type Births = ReadonlyMap<string, { title: string; icon: string | null }>;
 
-const byId = (list: readonly Block[]): Map<string, Block> => new Map(list.map((b) => [b.id, b]));
+export const byId = <T extends { id: string }>(list: readonly T[]): Map<string, T> => new Map(list.map((b) => [b.id, b]));
 
 /** 순서를 지킨 채 그대로 둘 수 있는 가장 많은 것 */
-function longest(order: readonly number[]): Set<number> {
+export function longest(order: readonly number[]): Set<number> {
   const tails: number[] = [];
   const back: number[] = [];
   order.forEach((v, i) => {
@@ -106,16 +106,16 @@ function mixFiles(was: Block, my: Block, now: Block): Block | null {
   return as === 'thumb' && w !== undefined ? { ...rest, as, w } : { ...rest, as };
 }
 
-const ids = (list: readonly Block[]): string[] => list.map((x) => x.id);
+export const ids = (list: readonly { id: string }[]): string[] => list.map((x) => x.id);
 
-/** 둘 다 가진 블럭의 순서가 다른지 */
-function reordered(a: readonly Block[], b: readonly Block[]): boolean {
+/** 둘 다 가진 것의 순서가 다른지 */
+export function reordered(a: readonly { id: string }[], b: readonly { id: string }[]): boolean {
   const [inA, inB] = [byId(a), byId(b)];
   return ids(a).filter((id) => inB.has(id)).join(' ') !== ids(b).filter((id) => inA.has(id)).join(' ');
 }
 
 /** main 의 순서에 other 에만 있는 것을 끼운다 */
-function weave(main: string[], other: readonly string[], wanted: ReadonlySet<string>): string[] {
+export function weave(main: string[], other: readonly string[], wanted: ReadonlySet<string>): string[] {
   const out = [...main];
   const has = new Set(main);
   other.forEach((id, i) => {
@@ -214,7 +214,7 @@ export function merge(
 }
 
 /** 이 순서로 다시 놓는다. 순서에 없는 것은 원래 이웃 곁에 둔다 */
-function arrange(list: readonly Block[], order: readonly string[]): Block[] {
+export function arrange<T extends { id: string }>(list: readonly T[], order: readonly string[]): T[] {
   const all = byId(list);
   const main = order.filter((id) => all.has(id));
   return weave(main, ids(list), new Set(all.keys())).flatMap((id) => all.get(id) ?? []);

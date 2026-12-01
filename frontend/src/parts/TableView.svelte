@@ -42,7 +42,7 @@
       <tfoot>
         <tr>
           {#each table.cols as c, i (c.id)}
-            {#if c.t === 'money'}<td class="r">{money(sumOf(table, c))}</td>{:else}<td class="sub">{i === 0 ? '합계' : ''}</td>{/if}
+            {#if c.t === 'money'}<td class="r">{money(sumOf(table.rows, c))}</td>{:else}<td class="sub">{i === 0 ? '합계' : ''}</td>{/if}
           {/each}
         </tr>
       </tfoot>

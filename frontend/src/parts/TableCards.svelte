@@ -51,7 +51,7 @@
 </ul>
 {#if table.rows.length > 0}
   {#each amounts as c (c.id)}
-    <p class="sum"><span class="sub">{amounts.length > 1 ? `${labelOf(c)} 합계` : '합계'}</span><span class="num">{money(sumOf(table, c))}</span></p>
+    <p class="sum"><span class="sub">{amounts.length > 1 ? `${labelOf(c)} 합계` : '합계'}</span><span class="num">{money(sumOf(table.rows, c))}</span></p>
   {/each}
 {/if}
 

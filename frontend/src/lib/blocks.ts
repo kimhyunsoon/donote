@@ -13,7 +13,7 @@ export type Shape =
 
 const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
 
-export function newId(prefix: 'b' | 'p' | 'u'): string {
+export function newId(prefix: 'b' | 'p' | 'u' | 'r' | 'c' | 'k'): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return `${prefix}_${Array.from(bytes, (b) => CHARS[b % 36]).join('')}`;
 }

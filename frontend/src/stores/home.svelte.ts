@@ -8,7 +8,7 @@ export interface Preview extends PageName {
   at: string | null;
   blocks: Block[];
   /** 앞의 몇 행과 금액 열의 합계 */
-  tables: Record<string, (Table & { sums: Record<string, number> }) | null>;
+  tables: Record<string, (Omit<Table, 'rev'> & { sums: Record<string, number> }) | null>;
 }
 
 interface Data {

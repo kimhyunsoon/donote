@@ -22,7 +22,7 @@ class Pages {
   /** 지금 페이지의 이름과 위치 */
   get page(): Page | null {
     const e = this.editor;
-    return e ? { ...e.page, title: e.title.trim(), icon: e.icon } : this.#broken;
+    return e ? { ...e.page, title: e.title.trim(), icon: e.icon, tables: { ...e.page.tables, ...e.tables } } : this.#broken;
   }
 
   async open(id: string): Promise<void> {

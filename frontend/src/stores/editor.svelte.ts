@@ -2,10 +2,14 @@ import { ApiError, api } from '../lib/api';
 import {
   allowsBreaks, blank, fileBlock, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
 } from '../lib/blocks';
+import { autoName, type ColumnType } from '../lib/columns';
 import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
+import type { Kind } from '../lib/kinds';
 import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
-import type { Block, FileBlock, Page, PageName, Piece } from '../lib/page';
+import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, splice, tidy } from '../lib/pieces';
+import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
+import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
 import { network } from './network.svelte';
 import { toast } from './toast.svelte';
 import { uploads } from './uploads.svelte';
@@ -13,6 +17,7 @@ import { uploads } from './uploads.svelte';
 const TYPING = 400;
 /** 한 번에 보내는 연산 */
 const MAX_OPS = 200;
+const MAX_BYTES = 900_000;
 const MAX_TITLE = 200;
 const RETRIES = [1000, 2000, 4000, 8000, 15000];
 /** 이 안에 이어 쓴 글자는 한 번에 되돌린다 */
@@ -23,6 +28,8 @@ const MAX_MERGES = 5;
 export interface Caret {
   id: string;
   at: number;
+  /** 표 블럭의 칸 */
+  cell?: { row: string; col: string };
 }
 
 export interface Span {
@@ -33,8 +40,11 @@ export interface Span {
 /** 고친 뒤 커서를 둘 자리. title 은 제목이다 */
 export type Target = Caret | 'title' | null;
 
+export type Tables = Readonly<Record<string, Table>>;
+
 interface Step {
   blocks: Block[];
+  tables: Tables;
   caret: Caret | null;
 }
 
@@ -47,10 +57,65 @@ interface Saved {
   rev: string;
   head: string;
   revs: Record<string, string>;
+  /** 저장하기 전과 뒤의 표 */
+  tables: Record<string, { was: string | null; rev: string }>;
 }
+
+type AnyOp = Op | TableOp | Record<string, unknown>;
+
+const tableOps = (ops: readonly AnyOp[]): TableOp[] => ops.filter((o): o is TableOp => 'table' in o);
+
+/** 한 번에 보낼 만큼 */
+function batch(ops: readonly AnyOp[]): AnyOp[] {
+  const out: AnyOp[] = [];
+  let bytes = 0;
+  for (const o of ops.slice(0, MAX_OPS)) {
+    bytes += new TextEncoder().encode(JSON.stringify(o)).length;
+    if (out.length > 0 && bytes > MAX_BYTES) break;
+    out.push(o);
+  }
+  return out;
+}
+
+const readable = (page: Page): Record<string, Table> => Object.fromEntries(Object.entries(page.tables).filter((e): e is [string, Table] => e[1] !== null));
 
 /** saving 은 보내는 중, failed 는 다시 보낼 것, rejected 는 서버가 받지 않은 것, gone 은 지워진 페이지 */
 export type SaveState = 'idle' | 'saving' | 'failed' | 'rejected' | 'gone';
+
+const NO_TABLE: Table = { rev: '', cols: [], rows: [] };
+
+interface PulledTables {
+  saved: Tables;
+  mine: Tables;
+  clashes: ReadonlyMap<string, Clashes>;
+  changed: Set<string>;
+  late: { at: CellAt; noRow: boolean; noCol: boolean } | null;
+  owed: boolean;
+  lost: boolean;
+}
+
+/** 바뀐 것이 없으면 같은 것을 준다 */
+function mapTables(tables: Tables, change: (t: Table, id: string) => Table): Tables {
+  let touched = false;
+  const out = Object.fromEntries(
+    Object.entries(tables).map(([id, t]) => {
+      const next = change(t, id);
+      touched ||= next !== t;
+      return [id, next];
+    }),
+  );
+  return touched ? out : tables;
+}
+
+/** 이것 다음으로 옮긴 목록. 바뀌지 않으면 undefined */
+function placed<T extends { id: string }>(list: readonly T[], id: string, after: string | null): T[] | undefined {
+  const item = list.find((x) => x.id === id);
+  if (!item || after === id || (after !== null && !list.some((x) => x.id === after))) return undefined;
+  const rest = list.filter((x) => x.id !== id);
+  const i = after === null ? 0 : rest.findIndex((x) => x.id === after) + 1;
+  const out = [...rest.slice(0, i), item, ...rest.slice(i)];
+  return out.some((x, n) => x !== list[n]) ? out : undefined;
+}
 
 /** 페이지 하나의 편집. 화면의 글과 저장된 글을 견줘 다른 것만 보낸다 */
 export class Editor {
@@ -61,6 +126,9 @@ export class Editor {
   icon = $state<string | null>(null);
   blocks = $state.raw<Block[]>([]);
   conflicts = $state.raw<ReadonlyMap<string, Conflict>>(new Map());
+  tables = $state.raw<Tables>({});
+  /** 표마다 다른 곳과 어긋난 것 */
+  clashes = $state.raw<ReadonlyMap<string, Clashes>>(new Map());
   /** 제목을 다른 곳에서 다르게 바꿨으면 저장된 제목 */
   titleConflict = $state<string | null>(null);
   state = $state<SaveState>('idle');
@@ -68,21 +136,27 @@ export class Editor {
   caret: Caret | null = null;
   /** 지금 커서를 두고 쓰는 블럭 */
   writing: string | null = null;
+  /** 지금 고치는 칸 */
+  writingCell: CellAt | null = null;
   /** 떠날 때 커밋할 것이 있는지 */
   touched = false;
   /** 다른 곳의 변경을 넣기 전에 부르고, 돌려준 것을 넣은 뒤에 부른다 */
   around: (() => () => void) | null = null;
 
   #saved: Block[] = [];
+  #savedTables: Tables = {};
   #head: Head & { rev: string } = { title: '', icon: null, rev: '' };
   /** 마지막으로 본 페이지 전체의 해시 */
   #rev = '';
   #sentTitle: string | null = null;
   /** 조합 중인 블럭. 제목이면 title */
   #held: string | null = null;
+  #heldCell: CellAt | null = null;
   /** 조합이 끝나면 받을 변경이 있는 블럭. 제목이면 title */
   #late: string | null = null;
   #lateGone = false;
+  /** 조합이 끝나면 받을 변경이 있는 칸 */
+  #lateCell: { at: CellAt; noRow: boolean; noCol: boolean } | null = null;
   /** 조합이 끝나면 다시 읽을지 */
   #owed = false;
   /** 저장한 뒤에 다시 읽을지 */
@@ -92,6 +166,7 @@ export class Editor {
   #arrived = new Map<string, StoredFile>();
   /** 저장됐는지 모른 채 보낸 블럭의 내용 */
   #sent = new Map<string, Set<string>>();
+  #sentCells = new Map<string, Map<string, Set<string>>>();
   #undo: Step[] = [];
   #redo: Step[] = [];
   #group = { id: '', at: 0 };
@@ -114,12 +189,14 @@ export class Editor {
     this.title = page.title;
     this.icon = page.icon;
     this.blocks = page.blocks ?? [];
+    this.tables = this.#savedTables;
   }
 
   #adopt(page: Page): void {
     this.page = page;
     this.#rev = page.rev;
     this.#saved = page.blocks ?? [];
+    this.#savedTables = readable(page);
     this.#head = { title: page.title, icon: page.icon, rev: page.head ?? '' };
   }
 
@@ -138,22 +215,27 @@ export class Editor {
     return this.blocks.findIndex((b) => b.id === id);
   }
 
-  #commit(blocks: Block[], typing = ''): void {
+  #commit(blocks: Block[], typing = '', tables: Tables = this.tables): void {
     const now = Date.now();
     const joined = typing !== '' && this.#group.id === typing && now - this.#group.at < TYPING_GROUP;
     if (!joined) {
-      this.#undo.push({ blocks: this.blocks, caret: this.caret });
+      this.#undo.push({ blocks: this.blocks, tables: this.tables, caret: this.caret });
       if (this.#undo.length > HISTORY) this.#undo.shift();
     }
     this.#redo = [];
     this.#group = { id: typing, at: now };
-    this.#put(blocks);
+    this.#put(blocks, tables);
     this.#changed(typing === '' ? 0 : TYPING);
   }
 
-  #put(blocks: Block[]): void {
-    this.blocks = blocks;
-    uploads.follow(this, new Set(blocks.flatMap(upsOf)));
+  #put(blocks: Block[], tables: Tables = this.tables): void {
+    // 일시 열이 없는 표는 표로 보인다
+    this.blocks = blocks.map((b) => {
+      const t = b.t === 'table' && b.view === 'calendar' ? own(tables, b.table) : undefined;
+      return t && !t.cols.some((c) => c.t === 'datetime') ? ({ ...b, view: 'table' } as Block) : b;
+    });
+    this.tables = tables;
+    uploads.follow(this, new Set([...blocks.flatMap(upsOf), ...Object.values(tables).flatMap(upsIn)]));
   }
 
   #replace(id: string, ...put: Block[]): Block[] {
@@ -162,7 +244,14 @@ export class Editor {
 
   /** 되돌릴 모양을 모두 고친다 */
   #past(change: (blocks: Block[]) => Block[]): void {
-    const each = (s: Step): Step => ({ ...s, blocks: change(s.blocks) });
+    this.#pastSteps((s) => ({ ...s, blocks: change(s.blocks) }));
+  }
+
+  #pastTables(change: (t: Table, id: string) => Table): void {
+    this.#pastSteps((s) => ({ ...s, tables: mapTables(s.tables, change) }));
+  }
+
+  #pastSteps(each: (s: Step) => Step): void {
     this.#undo = this.#undo.map(each);
     this.#redo = this.#redo.map(each);
   }
@@ -435,16 +524,180 @@ export class Editor {
     if (b?.as === 'thumb' && b.w !== w) this.#commit(this.#replace(id, { ...b, w }));
   }
 
+  // 표
+
+  #table(id: string): Table | undefined {
+    return own(this.tables, id);
+  }
+
+  #edit(id: string, next: Table, typing = ''): void {
+    if (next !== this.#table(id)) this.#commit(this.blocks, typing, { ...this.tables, [id]: next });
+  }
+
+  /** 아직 고르지 않은 칸은 고칠 수 없다 */
+  clashed(at: CellAt): boolean {
+    const open = this.clashes.get(at.table);
+    if (!open) return false;
+    return open.has(`cell ${at.row} ${at.col}`) || open.has(`row ${at.row}`) || open.has(`col ${at.col}`);
+  }
+
+  /** typing 은 이어 쓰는 글이라 한 번에 되돌린다 */
+  setCell(at: CellAt, v: CellValue | undefined, typing = false): void {
+    const t = this.#table(at.table);
+    const row = t?.rows.find((r) => r.id === at.row);
+    const col = t?.cols.find((c) => c.id === at.col);
+    if (!t || !row || !col || !fits(col, v) || this.clashed(at)) return;
+    const old = own(row, at.col);
+    const next = Array.isArray(v) ? tidy(v) : v;
+    if (cellKey(old) === cellKey(next) && cellUps(old).join() === cellUps(next).join()) return;
+    if (typing) this.writingCell = at;
+    this.#edit(at.table, setCell(t, at.row, at.col, next), typing ? `${at.table} ${at.row} ${at.col}` : '');
+  }
+
+  /** 이 행 다음에 넣는다. null 이면 맨 앞 */
+  addRow(table: string, after: string | null, cells: Omit<Row, 'id'> = {}): string | null {
+    const t = this.#table(table);
+    if (!t) return null;
+    const row = { id: newId('r'), ...cells } as Row;
+    const i = after === null ? 0 : t.rows.findIndex((r) => r.id === after) + 1;
+    this.#edit(table, { ...t, rows: [...t.rows.slice(0, i), row, ...t.rows.slice(i)] });
+    return row.id;
+  }
+
+  removeRow(table: string, id: string): void {
+    const t = this.#table(table);
+    if (!t) return;
+    this.#unclash(table, (c) => (c.what === 'row' || c.what === 'cell') && c.row === id);
+    this.#edit(table, { ...t, rows: t.rows.filter((r) => r.id !== id) });
+  }
+
+  /** 이 행 다음으로 옮긴다. null 이면 맨 앞 */
+  placeRow(table: string, id: string, after: string | null): void {
+    const t = this.#table(table);
+    const rows = t && placed(t.rows, id, after);
+    if (t && rows) this.#edit(table, { ...t, rows });
+  }
+
+  addCol(table: string, after: string | null, type: ColumnType): string | null {
+    const t = this.#table(table);
+    if (!t) return null;
+    const col: Column = { id: newId('c'), t: type, name: autoName(type, t.cols.map((c) => c.name)) };
+    if (type === 'kind') col.kinds = [];
+    const i = after === null ? 0 : t.cols.findIndex((c) => c.id === after) + 1;
+    this.#edit(table, { ...t, cols: [...t.cols.slice(0, i), col, ...t.cols.slice(i)] });
+    return col.id;
+  }
+
+  /** 마지막 열은 지우지 않는다 */
+  removeCol(table: string, id: string): void {
+    const t = this.#table(table);
+    if (!t || t.cols.length < 2) return;
+    this.#unclash(table, (c) => c.what !== 'row' && c.col === id);
+    this.#edit(table, { ...t, cols: t.cols.filter((c) => c.id !== id), rows: t.rows.map((r) => withCell(r, id, undefined)) });
+  }
+
+  placeCol(table: string, id: string, after: string | null): void {
+    const t = this.#table(table);
+    const cols = t && placed(t.cols, id, after);
+    if (t && cols) this.#edit(table, { ...t, cols });
+  }
+
+  /** 자동 이름과 같으면 별칭을 지운다 */
+  renameCol(table: string, id: string, alias: string): void {
+    const t = this.#table(table);
+    const col = t?.cols.find((c) => c.id === id);
+    if (!t || !col) return;
+    const { alias: _, ...rest } = col;
+    const name = clean(alias).replace(/\s+/g, ' ').trim();
+    const next: Column = name === '' || name === col.name ? rest : { ...rest, alias: name };
+    if (next.alias !== col.alias) this.#edit(table, { ...t, cols: t.cols.map((c) => (c.id === id ? next : c)) });
+  }
+
+  /** 목록에서 빠진 구분을 쓰던 칸은 비운다 */
+  setKinds(table: string, id: string, kinds: Kind[]): void {
+    const t = this.#table(table);
+    const col = t?.cols.find((c) => c.id === id);
+    if (!t || !col) return;
+    const next = { ...col, kinds };
+    this.#unclash(table, (c) => c.what === 'kind' && c.col === id && !kinds.some((k) => k.id === c.kind));
+    const rows = t.rows.map((r) => (fits(next, own(r, id)) ? r : withCell(r, id, undefined)));
+    this.#edit(table, { ...t, cols: t.cols.map((c) => (c.id === id ? next : c)), rows });
+  }
+
+  /** 새 구분을 만들어 그 칸에 넣는다 */
+  addKind(at: CellAt, kind: Kind): void {
+    const t = this.#table(at.table);
+    const col = t?.cols.find((c) => c.id === at.col);
+    if (!t || !col || this.clashed(at)) return;
+    const cols = t.cols.map((c) => (c.id === at.col ? { ...c, kinds: [...(c.kinds ?? []), kind] } : c));
+    this.#edit(at.table, setCell({ ...t, cols }, at.row, at.col, kind.id));
+  }
+
+  setView(id: string, view: TableBlock['view']): void {
+    const b = this.get(id);
+    if (b?.t === 'table' && b.view !== view) this.#commit(this.#replace(id, { ...b, view }));
+  }
+
+  /** 내용 칸에 조각을 넣고 그 뒤의 자리를 준다 */
+  #insertCell(cell: CellAt, at: number, put: readonly Piece[]): number {
+    const t = this.#table(cell.table);
+    if (!t || this.clashed(cell)) return at;
+    const c = piecesOf(cellOf(t, cell.row, cell.col));
+    const to = Math.min(at, lengthOf(c));
+    this.#edit(cell.table, setCell(t, cell.row, cell.col, splice(c, to, to, put)));
+    return to + put.length;
+  }
+
+  attachCell(cell: CellAt, at: number, files: readonly File[]): number {
+    if (this.clashed(cell)) return at;
+    return this.#insertCell(cell, at, files.map((f): Piece => ({ up: uploads.make(this, f).id })));
+  }
+
+  addCellFile(cell: CellAt, at: number, file: StoredFile): number {
+    this.#knowFile(file);
+    return this.#insertCell(cell, at, [{ file: file.id }]);
+  }
+
+  addCellRef(cell: CellAt, at: number, name: PageName): number {
+    this.know(name);
+    return this.#insertCell(cell, at, [{ page: name.id }]);
+  }
+
+  #unclash(table: string, done: (c: Clash) => boolean): void {
+    const open = this.clashes.get(table);
+    if (!open) return;
+    const rest = new Map([...open].filter(([, c]) => !done(c)));
+    const all = new Map(this.clashes);
+    if (rest.size > 0) all.set(table, rest);
+    else all.delete(table);
+    this.clashes = all;
+  }
+
+  /** 어긋난 것에서 어느 쪽을 쓸지 */
+  resolveClash(table: string, c: Clash, which: 'mine' | 'saved'): void {
+    const t = this.#table(table);
+    this.#unclash(table, (x) => clashKey(x) === clashKey(c));
+    if (!t) return;
+    const saved = own(this.#savedTables, table);
+    const next = tidyTable(settleClash(t, c, which), saved);
+    this.#put(this.blocks, { ...this.tables, [table]: next });
+    // 되돌려도 고른 것은 바뀌지 않는다
+    this.#pastTables((past, id) => (id === table ? tidyTable(pinTable(past, next, [c]), saved) : past));
+    this.#changed(0);
+  }
+
   /** 이 블럭들에 올리는 중인 것이 있는지 */
   uploading(ids: readonly string[]): boolean {
-    return this.blocks.some((b) => ids.includes(b.id) && upsOf(b).length > 0);
+    return this.blocks.some((b) => ids.includes(b.id) && (upsOf(b).length > 0 || (b.t === 'table' && upsIn(this.#table(b.table) ?? NO_TABLE).length > 0)));
   }
 
   /** 다 올렸다 */
   uploaded(up: string, file: StoredFile): void {
     const at = this.blocks.find((b) => upsOf(b).includes(up));
+    const cell = this.#heldCell;
+    const inCell = cell !== null && cellUps(cellOf(this.#table(cell.table) ?? NO_TABLE, cell.row, cell.col)).includes(up);
     // 조합 중인 글은 다시 그리면 조합이 끊긴다
-    if (at && at.id === this.#held) this.#arrived.set(up, file);
+    if (inCell || (at && at.id === this.#held)) this.#arrived.set(up, file);
     else this.#land(up, file);
   }
 
@@ -452,9 +705,11 @@ export class Editor {
     this.#arrived.delete(up);
     const after = this.around?.();
     this.#knowFile(file);
+    const inTable = (t: Table): Table => mapContent(t, (c) => (cellUps(c).includes(up) ? c.map((p): Piece => (typeof p !== 'string' && 'up' in p && p.up === up ? { file: file.id } : p)) : c));
     this.#past((blocks) => landed(blocks, up, file.id, file));
+    this.#pastTables(inTable);
     uploads.forget(up);
-    this.#put(landed(this.blocks, up, file.id, file));
+    this.#put(landed(this.blocks, up, file.id, file), mapTables(this.tables, inTable));
     after?.();
     this.#changed(0);
     if (uploads.open(this).length === 0) this.#onlanded();
@@ -470,11 +725,18 @@ export class Editor {
         const c = b.c.filter((p) => typeof p === 'string' || !('file' in p) || !gone.includes(p.file));
         return [c.length === b.c.length ? b : ({ ...b, c: tidy(c) } as Block)];
       });
+    const inTable = (t: Table): Table =>
+      mapContent(t, (c) => {
+        const kept = c.filter((p) => typeof p === 'string' || !('file' in p) || !gone.includes(p.file));
+        return kept.length === c.length ? c : tidy(kept);
+      });
     const next = without(this.blocks);
-    if (next.length === this.blocks.length && next.every((b, i) => b === this.blocks[i])) return false;
+    const tables = mapTables(this.tables, inTable);
+    if (tables === this.tables && next.length === this.blocks.length && next.every((b, i) => b === this.blocks[i])) return false;
     const after = this.around?.();
     this.#past(without);
-    this.#put(next);
+    this.#pastTables(inTable);
+    this.#put(next, tables);
     after?.();
     toast.show('그사이 지워진 파일이 있어서 빼고 저장했어요');
     return true;
@@ -514,11 +776,17 @@ export class Editor {
       if (!step) return null;
       // 고르지 않은 충돌은 그대로 둔다
       const blocks = this.conflicts.size > 0 ? pin(step.blocks, this.blocks, new Set(this.conflicts.keys())) : step.blocks;
+      const tables = mapTables(this.tables, (now, id) => {
+        const past = own(step.tables, id);
+        if (!past || past === now) return now;
+        const next = tidyTable(pinTable(past, now, this.clashes.get(id)?.values() ?? []), own(this.#savedTables, id));
+        return sameTable(next, now) ? now : next;
+      });
       // 다른 곳의 변경을 얹으니 달라질 것이 없다
-      if (sameBlocks(blocks, this.blocks)) continue;
-      to.push({ blocks: this.blocks, caret: this.caret });
+      if (tables === this.tables && sameBlocks(blocks, this.blocks)) continue;
+      to.push({ blocks: this.blocks, tables: this.tables, caret: this.caret });
       this.#group = { id: '', at: 0 };
-      this.#put(blocks);
+      this.#put(blocks, tables);
       this.#changed(0);
       const { caret } = step;
       return caret && this.get(caret.id) ? caret : null;
@@ -558,7 +826,7 @@ export class Editor {
 
   /** 내 것과 저장된 것 가운데 아직 정하지 못한 것이나 올리는 중인 것이 있는지 */
   get #undecided(): boolean {
-    return this.conflicts.size > 0 || this.titleConflict !== null || this.#late !== null || uploads.open(this).length > 0;
+    return this.conflicts.size > 0 || this.clashes.size > 0 || this.titleConflict !== null || this.#late !== null || this.#lateCell !== null || uploads.open(this).length > 0;
   }
 
   /** 페이지 이름이 이 페이지에 보이는지 */
@@ -566,19 +834,39 @@ export class Editor {
     return Object.hasOwn(this.page.pages, page) || this.page.path.some((p) => p.id === page);
   }
 
-  /** 글을 조합하는 동안 그 블럭은 다시 읽어도 바꾸지 않는다 */
-  hold(id: string): void {
+  /** 글을 조합하는 동안 그 블럭과 칸은 다시 읽어도 바꾸지 않는다 */
+  hold(id: string, cell: CellAt | null = null): void {
     this.#held = id;
+    this.#heldCell = cell;
   }
 
   release(id: string): void {
     if (this.#held !== id) return;
     this.#held = null;
+    this.#heldCell = null;
     for (const [up, file] of [...this.#arrived]) this.#land(up, file);
     if (this.#owed) void this.refresh().catch(() => undefined);
   }
 
-  #ops(): (Op | Record<string, unknown>)[] {
+  #tableOps(): TableOp[] {
+    return Object.entries(this.#savedTables).flatMap(([id, saved]) => {
+      const mine = this.#table(id);
+      if (!mine || mine === saved) return [];
+      const skip: Clash[] = [...(this.clashes.get(id)?.values() ?? [])];
+      let from = saved;
+      const late = this.#lateCell?.at.table === id ? this.#lateCell : null;
+      if (late) {
+        const { row, col } = late.at;
+        // 조합하는 동안 다른 곳에서 지운 행과 열의 곁에는 놓을 수 없다
+        const gone: Clash[] = [...(late.noRow ? [{ what: 'row', row } as const] : []), ...(late.noCol ? [{ what: 'col', col } as const] : [])];
+        from = undecided(from, from, gone);
+        skip.push(...gone, { what: 'cell', row, col, saved: undefined });
+      }
+      return diffTable(id, from, undecided(mine, saved, skip));
+    });
+  }
+
+  #ops(): AnyOp[] {
     // 조합하는 동안 다른 곳에서 지운 블럭의 곁에는 놓을 수 없다
     const there = (list: readonly Block[]): readonly Block[] => (this.#lateGone ? list.filter((b) => b.id !== this.#late) : list);
     const saved = new Map(this.#saved.map((b) => [b.id, b]));
@@ -587,7 +875,7 @@ export class Editor {
       if (b.t === 'upload') return [];
       return this.conflicts.has(b.id) || b.id === this.#late ? (saved.get(b.id) ?? []) : [b];
     });
-    const ops: (Op | Record<string, unknown>)[] = diff(there(this.#saved), there(mine), this.#births);
+    const ops: AnyOp[] = [...this.#tableOps(), ...diff(there(this.#saved), there(mine), this.#births)];
     if (this.#late === 'title') return ops;
     const title = this.titleConflict === null ? this.title.trim() : this.#head.title;
     if (title !== this.#head.title || this.icon !== this.#head.icon) {
@@ -596,8 +884,23 @@ export class Editor {
     return ops;
   }
 
-  #remember(ops: readonly (Op | Record<string, unknown>)[]): void {
+  #remember(ops: readonly AnyOp[]): void {
+    for (const o of tableOps(ops)) {
+      const all = this.#sentCells.get(o.table) ?? new Map<string, Set<string>>();
+      this.#sentCells.set(o.table, all);
+      const add = (key: string, v: CellValue | null | undefined): void => void all.set(key, (all.get(key) ?? new Set()).add(cellKey(v ?? undefined)));
+      if (o.op === 'cell') add(`${o.row} ${o.col}`, o.value);
+      else if (o.op === 'row_insert') {
+        const { id, ...cells } = o.row;
+        add(id, null);
+        for (const [col, v] of Object.entries(cells)) add(`${id} ${col}`, v as CellValue);
+      } else if (o.op === 'col_insert') {
+        add(o.col.id, null);
+        for (const [row, v] of Object.entries(o.cells)) add(`${row} ${o.col.id}`, v);
+      }
+    }
     for (const o of ops) {
+      if (!('op' in o)) continue;
       if (o.op === 'head') this.#sentTitle = o.title as string;
       if (o.op !== 'insert' && o.op !== 'set') continue;
       const b = o.block as unknown as Block;
@@ -651,7 +954,7 @@ export class Editor {
   async #save(): Promise<boolean> {
     if (this.#closed || this.state === 'gone') return false;
     for (let merges = 0; ; ) {
-      const ops = this.#ops().slice(0, MAX_OPS);
+      const ops = batch(this.#ops());
       if (ops.length === 0) {
         if (this.state !== 'rejected') this.state = 'idle';
         this.#tries = 0;
@@ -664,16 +967,18 @@ export class Editor {
         const res = await api<Saved>(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops }) });
         this.#tries = 0;
         if (network.down) void network.check();
-        const named = ops.find((o) => o.op === 'head') as (Head & Record<string, unknown>) | undefined;
+        const named = ops.find((o) => 'op' in o && o.op === 'head') as (Head & Record<string, unknown>) | undefined;
         const before = this.#head.rev;
         if (named) this.#head = { title: named.title, icon: named.icon, rev: res.head };
         this.#rev = res.rev;
-        this.#saved = applied(this.#saved, ops.filter((o) => o.op !== 'head') as Op[], res.revs);
+        this.#saved = applied(this.#saved, ops.filter((o) => !('table' in o) && 'op' in o && o.op !== 'head') as Op[], res.revs);
+        const mixed = this.#applyTables(tableOps(ops), res.tables);
         this.#sent.clear();
+        this.#sentCells.clear();
         this.#sentTitle = null;
         for (const [id] of births) if (this.#saved.some((b) => b.t === 'page' && b.page === id)) this.#births.delete(id);
         if (named || births.length > 0) this.#onnames();
-        const theirs = (!named && res.head !== before) || Object.keys(res.revs).length !== this.#saved.length || this.#saved.some((b) => res.revs[b.id] !== b.rev);
+        const theirs = mixed || (!named && res.head !== before) || Object.keys(res.revs).length !== this.#saved.length || this.#saved.some((b) => res.revs[b.id] !== b.rev);
         if (theirs) await this.#pull();
         if (this.#timer !== undefined) {
           // 보내는 동안 더 쓴 글은 멈추면 보낸다
@@ -690,6 +995,18 @@ export class Editor {
         return this.#fail(e);
       }
     }
+  }
+
+  /** 저장한 표의 연산을 얹는다. 그사이 다른 곳의 변경이 섞였으면 true */
+  #applyTables(ops: readonly TableOp[], revs: Saved['tables']): boolean {
+    let mixed = false;
+    this.#savedTables = mapTables(this.#savedTables, (t, id) => {
+      const got = own(revs, id);
+      const mine = ops.filter((o) => o.table === id);
+      if (!got || got.was !== t.rev) mixed = true;
+      return mine.length > 0 ? appliedTable(t, mine, got && got.was === t.rev ? got.rev : '') : t;
+    });
+    return mixed;
   }
 
   #fail(e: ApiError): false {
@@ -726,11 +1043,15 @@ export class Editor {
       this.lose();
       return false;
     }
+    const away = await this.#sendAway(page);
+    // 여기부터는 기다리지 않는다. 그사이 쓴 글을 덮지 않는다
     const base = this.#saved;
     const held = this.#held;
     const got = held === null || held === 'title' ? null : withhold(base, page.blocks, held, this.#sent.get(held));
     const saved = got?.blocks ?? page.blocks;
     const merged = merge(base, this.blocks, saved, this.conflicts, this.#sent, this.writing);
+    const before = this.#savedTables;
+    const tables = this.#pullTables(page);
     const was = this.#head;
     const after = this.around?.();
     // 아직 저장하지 않은 글이 가리키는 이름도 남긴다
@@ -738,13 +1059,75 @@ export class Editor {
     this.#late = got?.late ? held : null;
     this.#lateGone = got?.gone ?? false;
     this.#owed = (got?.late ?? false) || (got?.moved ?? false);
+    this.#savedTables = tables.saved;
+    this.#lateCell = tables.late;
+    this.#owed ||= tables.owed;
     // 되돌려도 다른 곳의 변경은 남게 한다
     if (merged.changed) this.#past((past) => rebase(base, past, saved));
-    this.#put(merged.blocks);
+    this.#pastSteps((s) => ({
+      ...s,
+      tables: mapTables(tables.saved, (now, id) => {
+        const [was, past] = [own(before, id), own(s.tables, id)];
+        return !was || !past ? now : tables.changed.has(id) ? rebaseTable(was, past, now) : past;
+      }),
+    }));
     this.conflicts = merged.conflicts;
+    this.clashes = tables.clashes;
+    this.#put(merged.blocks, tables.mine);
+    if (tables.lost || !away) toast.show('다른 기기에서 지우거나 바꾼 것이라 넣지 못한 것이 있어요');
     this.#retitle(page, was);
     after?.();
     return true;
+  }
+
+  #pullTables(page: Page): PulledTables {
+    const out: PulledTables = { saved: {}, mine: {}, clashes: new Map(), changed: new Set(), late: null, owed: false, lost: false };
+    const saved: Record<string, Table> = {};
+    const mine: Record<string, Table> = {};
+    const clashes = new Map<string, Clashes>();
+    for (const [id, got] of Object.entries(readable(page))) {
+      const [base, my] = [own(this.#savedTables, id), this.#table(id)];
+      const open = this.clashes.get(id) ?? new Map<string, Clash>();
+      if (!base || !my) {
+        saved[id] = mine[id] = got;
+        continue;
+      }
+      let now = got;
+      const cell = this.#heldCell?.table === id ? this.#heldCell : null;
+      if (cell) {
+        const w = withholdCell(base, got, cell, this.#sentCells.get(id)?.get(`${cell.row} ${cell.col}`));
+        if (w.late) out.late = { at: cell, noRow: w.noRow, noCol: w.noCol };
+        out.owed ||= w.late || w.moved;
+        // 받지 않은 것이 있으면 저장된 표와 다르다
+        now = w.late || w.moved ? { ...w.table, rev: '' } : w.table;
+      }
+      saved[id] = now;
+      if (base.rev === now.rev && now.rev !== '') {
+        mine[id] = my;
+        if (open.size > 0) clashes.set(id, open);
+        continue;
+      }
+      const writing = this.writingCell?.table === id ? this.writingCell : null;
+      const m = mergeTable(base, my, now, open, this.#sentCells.get(id) ?? new Map(), writing);
+      mine[id] = m.table;
+      if (m.clashes.size > 0) clashes.set(id, m.clashes);
+      if (m.changed) out.changed.add(id);
+      out.lost ||= m.lost;
+    }
+    return { ...out, saved, mine, clashes };
+  }
+
+  /** 이 페이지에 없는 표에 남은 것을 보낸다. 옮겨진 표는 받는다. 지워진 표라 보내지 못하면 false */
+  async #sendAway(page: Page): Promise<boolean> {
+    const ops = this.#tableOps().filter((o) => !Object.hasOwn(page.tables, o.table));
+    if (ops.length === 0) return true;
+    try {
+      await api(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops: batch(ops) }) });
+      return ops.length <= MAX_OPS;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) return false;
+      throw e;
+    }
   }
 
   #retitle(page: Page, was: Head & { rev: string }): void {
@@ -794,8 +1177,12 @@ export class Editor {
 
   #gone(ids: readonly string[]): void {
     this.touched = true;
+    const gone = this.blocks.flatMap((b) => (b.t === 'table' && ids.includes(b.id) ? [b.table] : []));
+    const rest = (tables: Tables): Tables => Object.fromEntries(Object.entries(tables).filter(([id]) => !gone.includes(id)));
     this.#saved = this.#saved.filter((b) => !ids.includes(b.id));
-    this.#put(this.blocks.filter((b) => !ids.includes(b.id)));
+    this.#savedTables = rest(this.#savedTables);
+    this.#put(this.blocks.filter((b) => !ids.includes(b.id)), rest(this.tables));
+    this.clashes = new Map([...this.clashes].filter(([id]) => !gone.includes(id)));
     this.conflicts = new Map([...this.conflicts].filter(([k]) => !ids.includes(k)));
     this.#forget();
     this.#onnames();
@@ -810,7 +1197,7 @@ export class Editor {
 
   /** 화면이 사라진다. 답을 기다리지 않고 보낸다 */
   hide(): void {
-    const ops = this.#ops().slice(0, MAX_OPS);
+    const ops = batch(this.#ops());
     const post = (path: string, body?: string): void => {
       void api(`/api/pages/${this.id}/${path}`, { method: 'POST', body, keepalive: true }).catch(() => undefined);
     };

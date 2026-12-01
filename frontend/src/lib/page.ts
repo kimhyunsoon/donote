@@ -41,6 +41,8 @@ export interface Row {
 }
 
 export interface Table {
+  /** 내용 해시 */
+  rev: string;
   cols: Column[];
   rows: Row[];
 }
@@ -113,8 +115,8 @@ export function money(n: number): string {
   return n.toLocaleString('ko-KR');
 }
 
-export function sumOf(t: Table, c: Column): number {
-  return t.rows.reduce((sum, r) => {
+export function sumOf(rows: readonly Row[], c: Column): number {
+  return rows.reduce((sum, r) => {
     const v = own(r, c.id);
     return typeof v === 'number' ? sum + v : sum;
   }, 0);

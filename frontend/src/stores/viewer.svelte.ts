@@ -1,32 +1,36 @@
 import { isImage, type FileMeta } from '../lib/files';
 import { own, piecesOf, type Block, type Page, type Piece } from '../lib/page';
+import { shownRows } from '../lib/table-view';
+import type { Tables } from './editor.svelte';
 import { pages } from './pages.svelte';
+import { tableLooks } from './table-looks.svelte';
 
 export interface Photo {
-  /** 블럭과 파일과 그 안에서 몇 번째인지. 자리를 옮겨도 같다 */
+  /** 블럭이나 칸, 파일, 그 안에서 몇 번째인지. 자리를 옮겨도 같다 */
   key: string;
   file: string;
   meta: FileMeta;
 }
 
-function photosIn(b: Block, page: Page): Photo[] {
-  const ids: string[] = [];
-  const read = (list: readonly Piece[]): void => {
-    for (const p of list) if (typeof p !== 'string' && 'file' in p) ids.push(p.file);
-  };
-  if (b.t === 'file') ids.push(b.file);
-  else if (b.t === 'table') {
-    const t = own(page.tables, b.table);
-    for (const r of t?.rows ?? []) for (const c of t?.cols ?? []) if (c.t === 'content') read(piecesOf(own(r, c.id)));
-  } else if ('c' in b) read(b.c);
+const filesIn = (list: readonly Piece[]): string[] => list.flatMap((p) => (typeof p !== 'string' && 'file' in p ? [p.file] : []));
+
+function photosOf(place: string, ids: readonly string[], page: Page): Photo[] {
   const seen = new Map<string, number>();
   return ids.flatMap((file) => {
     const meta = own(page.files, file);
     if (!meta || !isImage(meta)) return [];
     const n = seen.get(file) ?? 0;
     seen.set(file, n + 1);
-    return [{ key: `${b.id}:${file}:${n}`, file, meta }];
+    return [{ key: `${place}:${file}:${n}`, file, meta }];
   });
+}
+
+function photosIn(b: Block, page: Page, tables: Tables): Photo[] {
+  if (b.t === 'file') return photosOf(b.id, [b.file], page);
+  if (b.t !== 'table') return 'c' in b ? photosOf(b.id, filesIn(b.c), page) : [];
+  const t = own(tables, b.table);
+  const rows = t ? shownRows(t, tableLooks.get(b.table), page) : [];
+  return rows.flatMap((r) => (t?.cols ?? []).flatMap((c) => (c.t === 'content' ? photosOf(`${b.id} ${r.id} ${c.id}`, filesIn(piecesOf(own(r, c.id))), page) : [])));
 }
 
 class Viewer {
@@ -37,7 +41,7 @@ class Viewer {
   readonly photos = $derived.by((): Photo[] => {
     const e = pages.editor;
     if (!e) return [];
-    return e.blocks.flatMap((b) => (e.conflicts.has(b.id) ? [] : photosIn(b, e.page)));
+    return e.blocks.flatMap((b) => (e.conflicts.has(b.id) ? [] : photosIn(b, e.page, e.tables)));
   });
 
   open(key: string): boolean {
@@ -51,8 +55,10 @@ class Viewer {
     const row = el.closest<HTMLElement>('[data-block]');
     const file = el.dataset.file;
     if (!row || file === undefined) return false;
-    const same = [...row.querySelectorAll<HTMLElement>('[data-file]')].filter((x) => x.dataset.file === file);
-    return this.open(`${row.dataset.block}:${file}:${same.indexOf(el)}`);
+    const cell = el.closest<HTMLElement>('[data-cell]');
+    const same = [...(cell ?? row).querySelectorAll<HTMLElement>('[data-file]')].filter((x) => x.dataset.file === file);
+    const place = cell ? `${row.dataset.block} ${cell.dataset.cell}` : row.dataset.block;
+    return this.open(`${place}:${file}:${same.indexOf(el)}`);
   }
 
   close(): void {
