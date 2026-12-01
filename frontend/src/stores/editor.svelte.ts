@@ -1,0 +1,569 @@
+import { ApiError, api } from '../lib/api';
+import {
+  allowsBreaks, blank, isEmpty, isWritten, keyOf, newId, nextShape, ownsDocument, reshape, type Shape, type Written,
+} from '../lib/blocks';
+import { applied, diff, merge, type Conflict, type Op } from '../lib/merge';
+import type { Block, Page, PageName, Piece } from '../lib/page';
+import { clean, lengthOf, oneLine, slice, tidy } from '../lib/pieces';
+import { network } from './network.svelte';
+
+const TYPING = 400;
+/** 한 번에 보내는 연산 */
+const MAX_OPS = 200;
+const MAX_TITLE = 200;
+const RETRIES = [1000, 2000, 4000, 8000, 15000];
+/** 이 안에 이어 쓴 글자는 한 번에 되돌린다 */
+const TYPING_GROUP = 1000;
+const HISTORY = 200;
+const MAX_MERGES = 5;
+
+export interface Caret {
+  id: string;
+  at: number;
+}
+
+export interface Span {
+  from: number;
+  to: number;
+}
+
+/** 고친 뒤 커서를 둘 자리. title 은 제목이다 */
+export type Target = Caret | 'title' | null;
+
+interface Step {
+  blocks: Block[];
+  caret: Caret | null;
+}
+
+interface Head {
+  title: string;
+  icon: string | null;
+}
+
+interface Saved {
+  head: string;
+  revs: Record<string, string>;
+}
+
+/** saving 은 보내는 중, failed 는 다시 보낼 것, rejected 는 서버가 받지 않은 것, gone 은 지워진 페이지 */
+export type SaveState = 'idle' | 'saving' | 'failed' | 'rejected' | 'gone';
+
+/** 페이지 하나의 편집. 화면의 글과 저장된 글을 견줘 다른 것만 보낸다 */
+export class Editor {
+  readonly id: string;
+  /** 이름들과 표 같은 블럭 밖의 것 */
+  page = $state.raw<Page>(undefined as unknown as Page);
+  title = $state('');
+  icon = $state<string | null>(null);
+  blocks = $state.raw<Block[]>([]);
+  conflicts = $state.raw<ReadonlyMap<string, Conflict>>(new Map());
+  /** 제목을 다른 곳에서 다르게 바꿨으면 저장된 제목 */
+  titleConflict = $state<string | null>(null);
+  state = $state<SaveState>('idle');
+  /** 마지막으로 글을 쓰던 자리 */
+  caret: Caret | null = null;
+  /** 떠날 때 커밋할 것이 있는지 */
+  touched = false;
+
+  #saved: Block[] = [];
+  #head: Head & { rev: string } = { title: '', icon: null, rev: '' };
+  #sentTitle: string | null = null;
+  #births = new Map<string, Head>();
+  /** 저장됐는지 모른 채 보낸 블럭의 내용 */
+  #sent = new Map<string, Set<string>>();
+  #undo: Step[] = [];
+  #redo: Step[] = [];
+  #group = { id: '', at: 0 };
+  /** 미뤄 둔 저장 */
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #tries = 0;
+  #queue: Promise<unknown> = Promise.resolve();
+  #closed = false;
+  #onnames: () => void;
+
+  constructor(page: Page, onnames: () => void) {
+    this.id = page.id;
+    this.#onnames = onnames;
+    this.#adopt(page);
+    this.title = page.title;
+    this.icon = page.icon;
+    this.blocks = page.blocks ?? [];
+  }
+
+  #adopt(page: Page): void {
+    this.page = page;
+    this.#saved = page.blocks ?? [];
+    this.#head = { title: page.title, icon: page.icon, rev: page.head ?? '' };
+  }
+
+  // 편집
+
+  get(id: string): Block | undefined {
+    return this.blocks.find((b) => b.id === id);
+  }
+
+  #written(id: string): Written | undefined {
+    const b = this.get(id);
+    return isWritten(b) && !this.conflicts.has(id) ? b : undefined;
+  }
+
+  #at(id: string): number {
+    return this.blocks.findIndex((b) => b.id === id);
+  }
+
+  #commit(blocks: Block[], typing = ''): void {
+    const now = Date.now();
+    const joined = typing !== '' && this.#group.id === typing && now - this.#group.at < TYPING_GROUP;
+    if (!joined) {
+      this.#undo.push({ blocks: this.blocks, caret: this.caret });
+      if (this.#undo.length > HISTORY) this.#undo.shift();
+    }
+    this.#redo = [];
+    this.#group = { id: typing, at: now };
+    this.blocks = blocks;
+    this.#changed(typing === '' ? 0 : TYPING);
+  }
+
+  #replace(id: string, ...put: Block[]): Block[] {
+    return this.blocks.flatMap((b) => (b.id === id ? put : [b]));
+  }
+
+  #forget(): void {
+    this.#undo = [];
+    this.#redo = [];
+    this.#group = { id: '', at: 0 };
+  }
+
+  write(id: string, c: Piece[]): void {
+    const b = this.#written(id);
+    if (b) this.#commit(this.#replace(id, { ...b, c: tidy(c) } as Block), id);
+  }
+
+  toggle(id: string): void {
+    const b = this.#written(id);
+    if (b?.t === 'check') this.#commit(this.#replace(id, { ...b, on: !b.on }));
+  }
+
+  convert(id: string, shape: Shape): void {
+    const b = this.#written(id);
+    if (b) this.#commit(this.#replace(id, reshape(b, shape)));
+  }
+
+  /** 자동 변환. 앞에 쓴 표시를 지우고 종류를 바꾼다 */
+  convertFrom(id: string, mark: number, shape: Shape): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    this.#commit(this.#replace(id, reshape({ ...b, c: slice(b.c, mark) } as Written, shape)));
+    return { id, at: 0 };
+  }
+
+  enter(id: string, at: Span): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    if (isEmpty(b) && (b.t === 'check' || b.t === 'bullet' || b.t === 'number')) {
+      this.convert(id, { t: 'text' });
+      return { id, at: 0 };
+    }
+    const left = slice(b.c, 0, at.from);
+    const right = slice(b.c, at.to);
+    if (at.from === 0 && right.length > 0) {
+      // 맨 앞에서는 위에 빈 블럭을 넣는다
+      const up = blank(nextShape(b));
+      this.#commit(this.#replace(id, up, { ...b, c: right } as Block));
+      return { id, at: 0 };
+    }
+    const next = blank(nextShape(b), right);
+    this.#commit(this.#replace(id, { ...b, c: left } as Block, next));
+    return { id: next.id, at: 0 };
+  }
+
+  /** 앞에서 지우기. 커서를 글 칸이 아닌 블럭에 두어야 하면 그 블럭을 준다 */
+  back(id: string): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    if (b.t !== 'text') {
+      this.convert(id, { t: 'text' });
+      return { id, at: 0 };
+    }
+    const i = this.#at(id);
+    const prev = this.blocks[i - 1];
+    if (!prev) {
+      if (isEmpty(b) && this.blocks.length > 1) this.#commit(this.#replace(id));
+      return 'title';
+    }
+    if (!isWritten(prev) || this.conflicts.has(prev.id)) {
+      if (isEmpty(b)) this.#commit(this.#replace(id));
+      return { id: prev.id, at: -1 };
+    }
+    return this.#join(prev, b);
+  }
+
+  /** 끝에서 지우기. 다음 블럭을 이어 붙인다 */
+  forward(id: string): Target {
+    const b = this.#written(id);
+    const next = this.blocks[this.#at(id) + 1];
+    if (!b || !next || this.conflicts.has(next.id)) return null;
+    if (!isWritten(next)) return { id: next.id, at: 0 };
+    return this.#join(b, next);
+  }
+
+  #join(a: Written, b: Written): Target {
+    const at = lengthOf(a.c);
+    const c = tidy([...a.c, ...(allowsBreaks(a.t) ? b.c : oneLine(b.c))]);
+    this.#commit(this.blocks.flatMap((x) => (x.id === a.id ? [{ ...a, c } as Block] : x.id === b.id ? [] : [x])));
+    return { id: a.id, at };
+  }
+
+  /** 여러 줄은 줄마다 블럭이 된다 */
+  paste(id: string, text: string, at: Span): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    const lines = clean(text).replace(/\n+$/, '').split('\n');
+    const left = slice(b.c, 0, at.from);
+    const right = slice(b.c, at.to);
+    if (lines.length === 1) {
+      this.#commit(this.#replace(id, { ...b, c: tidy([...left, lines[0] ?? '', ...right]) } as Block));
+      return { id, at: at.from + (lines[0] ?? '').length };
+    }
+    const made = lines.slice(1).map((line) => blank(nextShape(b), tidy([line])));
+    const last = made.at(-1) as Written;
+    const end = lengthOf(last.c);
+    last.c = tidy([...last.c, ...right]);
+    this.#commit(this.#replace(id, { ...b, c: tidy([...left, lines[0] ?? '']) } as Block, ...made));
+    return { id: last.id, at: end };
+  }
+
+  /** 이 블럭 다음에 넣는다. null 이면 맨 앞 */
+  insert(after: string | null, block: Block): Target {
+    const i = after === null ? 0 : this.#at(after) + 1;
+    this.#commit([...this.blocks.slice(0, i), block, ...this.blocks.slice(i)]);
+    return { id: block.id, at: 0 };
+  }
+
+  /** 글을 쓸 빈 블럭. 그 자리에 이미 있으면 그것을 쓴다 */
+  blankAfter(after: string | null): Target {
+    const next = this.blocks[after === null ? 0 : this.#at(after) + 1];
+    if (next && isWritten(next) && next.t === 'text' && isEmpty(next)) return { id: next.id, at: 0 };
+    return this.insert(after, blank());
+  }
+
+  /** 한 칸 옮긴다 */
+  step(id: string, by: -1 | 1): void {
+    const i = this.#at(id);
+    const b = this.blocks[i];
+    if (!b || !this.blocks[i + by]) return;
+    const rest = this.blocks.filter((x) => x.id !== id);
+    this.#commit([...rest.slice(0, i + by), b, ...rest.slice(i + by)]);
+  }
+
+  /** 이 블럭 다음으로 옮긴다. null 이면 맨 앞 */
+  place(id: string, after: string | null): void {
+    const b = this.get(id);
+    if (!b || after === id) return;
+    const rest = this.blocks.filter((x) => x.id !== id);
+    const i = after === null ? 0 : rest.findIndex((x) => x.id === after) + 1;
+    const next = [...rest.slice(0, i), b, ...rest.slice(i)];
+    if (next.some((x, n) => x !== this.blocks[n])) this.#commit(next);
+  }
+
+  /** 하위 페이지와 표는 지우지 않는다 */
+  remove(id: string): Target {
+    const i = this.#at(id);
+    const b = this.blocks[i];
+    if (!b || ownsDocument(b)) return null;
+    const near = this.blocks[i - 1] ?? this.blocks[i + 1];
+    this.#drop(id);
+    return near ? { id: near.id, at: -1 } : 'title';
+  }
+
+  #drop(id: string): void {
+    this.conflicts = new Map([...this.conflicts].filter(([k]) => k !== id));
+    this.#commit(this.#replace(id));
+  }
+
+  /** 글이 있으면 다음에, 비었으면 그 자리에 하위 페이지를 만든다 */
+  addChild(id: string, name: PageName): void {
+    const b = this.get(id);
+    const child: Block = { id: newId('b'), rev: '', t: 'page', page: name.id };
+    this.#births.set(name.id, { title: name.title, icon: name.icon });
+    this.know(name);
+    const swap = isWritten(b) && isEmpty(b);
+    this.#commit(this.#replace(id, ...(b && !swap ? [b, child] : [child])));
+    this.#forget();
+  }
+
+  /** 비었으면 페이지 참조 블럭이 되고, 글이 있으면 글 사이에 넣는다 */
+  addRef(id: string, at: number, name: PageName): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    this.know(name);
+    if (isEmpty(b)) {
+      const ref: Block = { id: b.id, rev: b.rev, t: 'pageref', page: name.id };
+      const next = this.blocks[this.#at(id) + 1];
+      const tail = next && isWritten(next) ? [] : [blank()];
+      this.#commit(this.#replace(id, ref, ...tail));
+      return { id: next && tail.length === 0 ? next.id : (tail[0] as Block).id, at: 0 };
+    }
+    const c = tidy([...slice(b.c, 0, at), { page: name.id }, ...slice(b.c, at)]);
+    this.#commit(this.#replace(id, { ...b, c } as Block));
+    return { id, at: at + 1 };
+  }
+
+  /** 새 하위 페이지가 저장됐는지 */
+  born(page: string): boolean {
+    return !this.#births.has(page);
+  }
+
+  know(name: PageName): void {
+    this.page = { ...this.page, pages: { ...this.page.pages, [name.id]: name } };
+  }
+
+  setTitle(title: string): void {
+    const line = oneLine([clean(title)])[0] as string;
+    this.title = [...line].slice(0, MAX_TITLE).join('');
+    this.#changed(TYPING);
+  }
+
+  setIcon(icon: string): void {
+    this.icon = icon;
+    this.#changed(0);
+  }
+
+  undo(): Target {
+    return this.#travel(this.#undo, this.#redo);
+  }
+
+  redo(): Target {
+    return this.#travel(this.#redo, this.#undo);
+  }
+
+  #travel(from: Step[], to: Step[]): Target {
+    const step = from.pop();
+    if (!step) return null;
+    to.push({ blocks: this.blocks, caret: this.caret });
+    this.#group = { id: '', at: 0 };
+    this.blocks = step.blocks;
+    this.#changed(0);
+    const { caret } = step;
+    return caret && this.get(caret.id) ? caret : null;
+  }
+
+  /** 충돌에서 어느 쪽을 쓸지 */
+  resolve(id: string, which: 'mine' | 'saved'): Target {
+    const c = this.conflicts.get(id);
+    const b = this.get(id);
+    this.conflicts = new Map([...this.conflicts].filter(([k]) => k !== id));
+    if (!c || !b) return null;
+    let to: Block | null = b;
+    // 지워진 블럭의 id 는 다른 곳에 남아 있을 수 있다
+    if (which === 'mine') to = c.saved ? b : { ...b, id: newId('b'), rev: '' };
+    else to = c.saved;
+    this.blocks = this.#replace(id, ...(to ? [to] : []));
+    this.#forget();
+    this.#changed(0);
+    return to ? { id: to.id, at: -1 } : null;
+  }
+
+  resolveTitle(which: 'mine' | 'saved'): void {
+    if (which === 'saved') this.title = this.titleConflict ?? this.title;
+    this.titleConflict = null;
+    this.#changed(0);
+  }
+
+  // 저장
+
+  /** 아직 저장하지 못한 것이 있는지 */
+  get dirty(): boolean {
+    return this.#ops().length > 0 || this.conflicts.size > 0 || this.titleConflict !== null;
+  }
+
+  #ops(): (Op | Record<string, unknown>)[] {
+    const saved = new Map(this.#saved.map((b) => [b.id, b]));
+    // 고르지 않은 충돌은 보내지 않는다
+    const mine = this.blocks.flatMap((b) => (this.conflicts.has(b.id) ? (saved.get(b.id) ?? []) : [b]));
+    const ops: (Op | Record<string, unknown>)[] = diff(this.#saved, mine, this.#births);
+    const title = this.titleConflict === null ? this.title.trim() : this.#head.title;
+    if (title !== this.#head.title || this.icon !== this.#head.icon) {
+      ops.unshift({ op: 'head', rev: this.#head.rev, title, icon: this.icon });
+    }
+    return ops;
+  }
+
+  #remember(ops: readonly (Op | Record<string, unknown>)[]): void {
+    for (const o of ops) {
+      if (o.op === 'head') this.#sentTitle = o.title as string;
+      if (o.op !== 'insert' && o.op !== 'set') continue;
+      const b = o.block as unknown as Block;
+      this.#sent.set(b.id, (this.#sent.get(b.id) ?? new Set()).add(keyOf(b)));
+    }
+  }
+
+  #changed(wait: number): void {
+    this.touched = true;
+    if (this.state === 'rejected') this.state = 'idle';
+    if (this.state === 'gone') return;
+    // 글자를 쓰는 중에 미룬 것보다 이른 저장은 앞당긴다
+    if (this.#tries > 0 && this.state === 'failed') return;
+    this.#later(wait);
+  }
+
+  #later(wait: number): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.flush(), wait);
+  }
+
+  /** 한 번에 하나씩 */
+  #lock<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.#queue.then(run);
+    this.#queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** 모두 저장했으면 true */
+  flush(): Promise<boolean> {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    return this.#lock(() => this.#save());
+  }
+
+  async #save(): Promise<boolean> {
+    if (this.#closed || this.state === 'gone') return false;
+    for (let merges = 0; ; ) {
+      const ops = this.#ops().slice(0, MAX_OPS);
+      if (ops.length === 0) {
+        if (this.state !== 'rejected') this.state = 'idle';
+        this.#tries = 0;
+        return this.conflicts.size === 0 && this.titleConflict === null;
+      }
+      this.state = 'saving';
+      const births = [...this.#births];
+      this.#remember(ops);
+      try {
+        const res = await api<Saved>(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops }) });
+        this.#tries = 0;
+        const named = ops.find((o) => o.op === 'head') as (Head & Record<string, unknown>) | undefined;
+        const before = this.#head.rev;
+        if (named) this.#head = { title: named.title, icon: named.icon, rev: res.head };
+        this.#saved = applied(this.#saved, ops.filter((o) => o.op !== 'head') as Op[], res.revs);
+        this.#sent.clear();
+        this.#sentTitle = null;
+        for (const [id] of births) if (this.#saved.some((b) => b.t === 'page' && b.page === id)) this.#births.delete(id);
+        if (named || births.length > 0) this.#onnames();
+        const theirs = (!named && res.head !== before) || Object.keys(res.revs).length !== this.#saved.length || this.#saved.some((b) => res.revs[b.id] !== b.rev);
+        if (theirs) await this.#pull();
+        if (this.#timer !== undefined) {
+          // 보내는 동안 더 쓴 글은 멈추면 보낸다
+          this.state = 'idle';
+          return false;
+        }
+      } catch (e) {
+        if (!(e instanceof ApiError)) throw e;
+        if (e.status === 409 && merges++ < MAX_MERGES) {
+          const pulled = await this.#pull().catch(() => false);
+          if (pulled) continue;
+        }
+        return this.#fail(e);
+      }
+    }
+  }
+
+  #fail(e: ApiError): false {
+    if (e.status === 404) this.state = 'gone';
+    else if (e.status === 400 || e.status === 413 || e.status === 422) this.state = 'rejected';
+    else {
+      this.state = 'failed';
+      if (e.status === 0 || e.status >= 500) void network.check();
+      if (e.status !== 401) {
+        this.#later(RETRIES[Math.min(this.#tries, RETRIES.length - 1)] as number);
+        this.#tries += 1;
+      }
+    }
+    return false;
+  }
+
+  /** 저장된 것을 다시 읽어 합친다 */
+  refresh(): Promise<void> {
+    return this.#lock(async () => {
+      if (!this.#closed) await this.#pull();
+    });
+  }
+
+  async #pull(): Promise<boolean> {
+    const page = await api<Page>(`/api/pages/${this.id}`);
+    if (page.blocks === null) {
+      this.state = 'gone';
+      return false;
+    }
+    const merged = merge(this.#saved, this.blocks, page.blocks, this.conflicts, this.#sent);
+    const was = this.#head;
+    // 아직 저장하지 않은 글이 가리키는 이름도 남긴다
+    this.#adopt({ ...page, pages: { ...this.page.pages, ...page.pages } });
+    // 다른 곳의 변경까지 되돌리지 않게 한다
+    if (merged.changed) this.#forget();
+    this.blocks = merged.blocks;
+    this.conflicts = merged.conflicts;
+    const title = this.title.trim();
+    const theirs = page.title !== was.title && page.title !== this.#sentTitle;
+    if (title === page.title) this.titleConflict = null;
+    else if (title === was.title) this.title = page.title;
+    else if (theirs || this.titleConflict !== null) this.titleConflict = page.title;
+    if (this.icon === was.icon) this.icon = page.icon;
+    return true;
+  }
+
+  // 페이지 밖으로
+
+  /** 다른 페이지로 옮긴다. 옮기지 못하면 ApiError */
+  async send(id: string, to: string): Promise<boolean> {
+    if (!(await this.flush()) && this.#ops().length > 0) return false;
+    return this.#lock(async () => {
+      await api<Saved>(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops: [{ op: 'send', id, to }] }) });
+      this.#gone(id);
+      return true;
+    });
+  }
+
+  /** 하위 페이지나 표를 블럭과 함께 지운다. 지우지 못하면 ApiError */
+  async destroy(id: string): Promise<boolean> {
+    if (!(await this.flush()) && this.#ops().length > 0) return false;
+    return this.#lock(async () => {
+      const b = this.#saved.find((x) => x.id === id);
+      if (b?.t === 'page') await api(`/api/pages/${b.page}`, { method: 'DELETE' });
+      else if (b) await api(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops: [{ op: 'remove', id, rev: b.rev }] }) });
+      this.#gone(id);
+      return true;
+    });
+  }
+
+  #gone(id: string): void {
+    this.touched = true;
+    this.#saved = this.#saved.filter((b) => b.id !== id);
+    this.blocks = this.blocks.filter((b) => b.id !== id);
+    this.#forget();
+    this.#onnames();
+  }
+
+  /** 연결이 돌아오면 이어서 보낸다 */
+  resume(): void {
+    this.#tries = 0;
+    if (this.state === 'failed' || this.#ops().length > 0) void this.flush();
+  }
+
+  /** 화면이 사라진다. 답을 기다리지 않고 보낸다 */
+  hide(): void {
+    const ops = this.#ops().slice(0, MAX_OPS);
+    const post = (path: string, body?: string): void => {
+      void api(`/api/pages/${this.id}/${path}`, { method: 'POST', body, keepalive: true }).catch(() => undefined);
+    };
+    if (ops.length > 0 && this.state !== 'gone') {
+      this.#remember(ops);
+      post('ops', JSON.stringify({ ops }));
+    }
+    if (this.touched) post('leave');
+  }
+
+  close(): void {
+    this.#closed = true;
+    clearTimeout(this.#timer);
+  }
+}

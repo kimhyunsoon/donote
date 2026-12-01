@@ -7,7 +7,7 @@
     mine: string;
     /** 지금 저장되어 있는 글. 지워졌으면 null */
     saved: string | null;
-    savedAt: string;
+    savedAt: string | null;
     onpick: (which: 'mine' | 'saved') => void;
   }
   let { mine, saved, savedAt, onpick }: Props = $props();
@@ -22,7 +22,7 @@
       <Button variant="primary" onclick={() => onpick('mine')}>{saved === null ? '내 글 남기기' : '내 글 쓰기'}</Button>
     </div>
     <div class="side">
-      <div class="lab num">저장된 글<span>{dateLabel(savedAt)}</span></div>
+      <div class="lab num">저장된 글{#if savedAt}<span>{dateLabel(savedAt)}</span>{/if}</div>
       <div class="text" class:gone={saved === null}>{saved ?? '지워졌어요'}</div>
       <Button onclick={() => onpick('saved')}>{saved === null ? '지운 채로 두기' : '저장된 글 쓰기'}</Button>
     </div>

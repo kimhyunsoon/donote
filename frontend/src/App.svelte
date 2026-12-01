@@ -18,7 +18,7 @@
 
   // 연결이 돌아오면 끊긴 동안 못 한 로그인 확인을 이어서 한다
   $effect(() => {
-    if (network.online && untrack(() => session.state) === 'unreachable') void checkSession();
+    if (!network.down && untrack(() => session.state) === 'unreachable') void checkSession();
   });
 
   // load 가 읽는 값까지 따라가면 불러올 때마다 다시 불러온다
@@ -28,7 +28,8 @@
 
   $effect(() => {
     const view = router.current;
-    if (session.state === 'in' && view.name === 'page') untrack(() => void pages.open(view.id));
+    if (session.state !== 'in') return;
+    untrack(() => (view.name === 'page' ? void pages.open(view.id) : pages.leave()));
   });
 
   // 문서가 바뀌면 보이던 것도 새 내용으로 바꾼다
@@ -42,14 +43,24 @@
     if (!first) untrack(() => void pages.refresh());
   });
 
+  // 끊긴 동안 보내지 못한 글을 이어서 보낸다
+  $effect(() => {
+    if (!network.down && session.state === 'in') untrack(() => pages.resume());
+  });
+
+  function onbeforeunload(e: BeforeUnloadEvent): void {
+    if (pages.dirty) e.preventDefault();
+  }
+
   function onvisibilitychange(): void {
     if (document.visibilityState === 'visible' && session.state === 'in') void library.load();
   }
 
-  const blocked = $derived(!network.online || session.state === 'unreachable');
+  const blocked = $derived(network.down || session.state === 'unreachable');
 </script>
 
 <svelte:document {onvisibilitychange} />
+<svelte:window {onbeforeunload} onpagehide={() => pages.hide()} />
 
 <!-- 연결이 없는 동안에도 쓰던 글이 남게 화면은 그대로 두고 덮는다 -->
 <div inert={blocked}>

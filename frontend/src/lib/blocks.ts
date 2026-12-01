@@ -1,0 +1,74 @@
+import type { Block, TextBlock } from './page';
+import { lengthOf, oneLine, tidy } from './pieces';
+
+/** 글을 고칠 수 있는 블럭 */
+export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' }>;
+
+/** 블럭의 종류와 종류에 딸린 값 */
+export type Shape =
+  | { t: 'text' | 'bullet' | 'number' }
+  | { t: 'heading'; level: 1 | 2 | 3 }
+  | { t: 'check'; on: boolean };
+
+const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
+
+export function newId(prefix: 'b' | 'p'): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(12));
+  return `${prefix}_${Array.from(bytes, (b) => CHARS[b % 36]).join('')}`;
+}
+
+export function isWritten(b: Block | null | undefined): b is Written {
+  return !!b && 'c' in b && b.t !== 'remind';
+}
+
+/** 다른 문서를 가진 블럭. 편집만으로는 지우지 않는다 */
+export function ownsDocument(b: Block): boolean {
+  return b.t === 'page' || b.t === 'table';
+}
+
+/** 줄바꿈을 저장할 수 있는 종류 */
+export function allowsBreaks(t: Block['t']): boolean {
+  return t === 'text' || t === 'bullet' || t === 'number';
+}
+
+export function isEmpty(b: Written): boolean {
+  return lengthOf(b.c) === 0;
+}
+
+export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = []): Written {
+  return { id: newId('b'), rev: '', ...shape, c } as Written;
+}
+
+export function reshape(b: Written, shape: Shape): Written {
+  const c = allowsBreaks(shape.t) ? b.c : oneLine(b.c);
+  return { id: b.id, rev: b.rev, ...shape, c } as Written;
+}
+
+/** 이어서 쓰는 블럭의 모양. 제목 다음은 텍스트다 */
+export function nextShape(b: Written): Shape {
+  if (b.t === 'check') return { t: 'check', on: false };
+  return { t: b.t === 'heading' ? 'text' : b.t };
+}
+
+/** 저장하는 값만 */
+export function bare(b: Block): Record<string, unknown> {
+  const { rev: _, ...rest } = b;
+  return 'c' in rest ? { ...rest, c: tidy(rest.c) } : rest;
+}
+
+const FIELDS = ['t', 'level', 'on', 'at', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
+
+/** 글을 뺀 값 */
+export function shapeKey(b: Block): string {
+  const m = b as unknown as Record<string, unknown>;
+  return JSON.stringify(FIELDS.map((f) => m[f] ?? null));
+}
+
+export function textKey(b: Block): string {
+  return 'c' in b ? JSON.stringify(tidy(b.c)) : '';
+}
+
+/** 같은 내용이면 같은 글자 */
+export function keyOf(b: Block): string {
+  return shapeKey(b) + textKey(b);
+}

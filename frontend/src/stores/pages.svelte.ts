@@ -1,20 +1,70 @@
 import { ApiError, api } from '../lib/api';
-import type { Page } from '../lib/page';
+import { newId } from '../lib/blocks';
+import type { Page, PageName } from '../lib/page';
+import { randomIcon } from '../icons';
+import { Editor } from './editor.svelte';
+import { library } from './library.svelte';
 
-// 연 페이지는 틀 바깥에 둔다. 틀이 바뀌어도 다시 불러오지 않는다
+// 연 페이지는 틀 바깥에 둔다. 틀이 바뀌어도 다시 불러오지 않고, 보내지 못한 글도 남는다
 class Pages {
   id = $state<string | null>(null);
   state = $state<'idle' | 'loading' | 'ready' | 'missing' | 'error'>('idle');
   error = $state('');
-  page = $state.raw<Page | null>(null);
+  /** 지금 페이지의 편집. 열 수 없는 페이지면 null */
+  editor = $state.raw<Editor | null>(null);
+  /** 방금 만든 페이지. 열리면 제목에 커서를 둔다 */
+  fresh: string | null = null;
+  #broken = $state.raw<Page | null>(null);
+  #kept = new Map<string, Editor>();
+  #leaving: Promise<unknown> = Promise.resolve();
   #seq = 0;
+
+  /** 지금 페이지의 이름과 위치 */
+  get page(): Page | null {
+    const e = this.editor;
+    return e ? { ...e.page, title: e.title.trim(), icon: e.icon } : this.#broken;
+  }
 
   async open(id: string): Promise<void> {
     if (this.id === id && this.state !== 'error') return;
+    this.leave();
     this.id = id;
-    this.page = null;
-    this.state = 'loading';
+    const kept = this.#kept.get(id);
+    this.editor = kept ?? null;
+    this.state = kept ? 'ready' : 'loading';
     await this.#fetch(id);
+  }
+
+  /** 보던 페이지를 떠난다. 남은 글을 보내고 커밋하게 한다 */
+  leave(): void {
+    const e = this.editor;
+    this.#seq += 1;
+    this.id = null;
+    this.editor = null;
+    this.#broken = null;
+    this.state = 'idle';
+    if (!e) return;
+    this.#leaving = Promise.all([this.#leaving, this.#close(e)]);
+  }
+
+  async #close(e: Editor): Promise<void> {
+    const done = await e.flush();
+    if (e.touched) {
+      e.touched = false;
+      await api(`/api/pages/${e.id}/leave`, { method: 'POST' }).catch(() => (e.touched = true));
+    }
+    // 다시 열었거나 보내지 못한 글이 있으면 둔다
+    if (done && this.editor !== e && this.#kept.get(e.id) === e) this.#forget(e.id);
+  }
+
+  #forget(id: string): void {
+    this.#kept.get(id)?.close();
+    this.#kept.delete(id);
+  }
+
+  /** 떠난 페이지의 저장이 끝날 때까지 */
+  settled(): Promise<unknown> {
+    return this.#leaving;
   }
 
   /** 보이던 내용을 둔 채 다시 불러온다 */
@@ -31,16 +81,28 @@ class Pages {
     const seq = ++this.#seq;
     const late = (): boolean => this.id !== id || this.#seq !== seq;
     try {
+      if (this.editor) {
+        await this.editor.refresh();
+        return;
+      }
       const page = await api<Page>(`/api/pages/${encodeURIComponent(id)}`);
       // 그사이 다른 페이지를 열었거나 다시 불러왔으면 늦게 온 응답은 버린다
       if (late()) return;
-      this.page = page;
+      if (page.blocks === null) this.#broken = page;
+      else {
+        this.editor = new Editor(page, () => void library.load());
+        this.#kept.set(id, this.editor);
+      }
       this.state = 'ready';
     } catch (e) {
       if (late()) return;
       if (e instanceof ApiError && e.status === 404) {
-        this.page = null;
-        this.state = 'missing';
+        if (this.editor?.dirty) this.editor.state = 'gone';
+        else {
+          this.#forget(id);
+          this.editor = null;
+          this.state = 'missing';
+        }
         return;
       }
       this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요';
@@ -48,10 +110,58 @@ class Pages {
     }
   }
 
+  /** 맨 위에 새 페이지를 만든다. 만들지 못하면 ApiError */
+  async create(): Promise<PageName> {
+    const name: PageName = { id: newId('p'), title: '', icon: randomIcon() };
+    await api('/api/pages', { method: 'POST', body: JSON.stringify(name) });
+    void library.load();
+    this.fresh = name.id;
+    return name;
+  }
+
+  /** 페이지를 지운다. 지우지 못하면 ApiError */
+  async destroy(id: string): Promise<void> {
+    await this.#kept.get(id)?.flush();
+    await api(`/api/pages/${id}`, { method: 'DELETE' });
+    this.drop(id);
+    void library.load();
+  }
+
+  /** 지워진 페이지의 편집을 버린다 */
+  drop(id: string): void {
+    if (this.id === id) {
+      this.#seq += 1;
+      this.id = null;
+      this.editor = null;
+      this.state = 'idle';
+    }
+    this.#forget(id);
+  }
+
+  get dirty(): boolean {
+    return [...this.#kept.values()].some((e) => e.dirty);
+  }
+
+  /** 모두 저장했으면 true */
+  async flush(): Promise<boolean> {
+    const done = await Promise.all([...this.#kept.values()].map((e) => e.flush()));
+    return done.every(Boolean);
+  }
+
+  resume(): void {
+    for (const e of this.#kept.values()) e.resume();
+  }
+
+  hide(): void {
+    for (const e of this.#kept.values()) e.hide();
+  }
+
   clear(): void {
     this.#seq += 1;
+    for (const id of [...this.#kept.keys()]) this.#forget(id);
     this.id = null;
-    this.page = null;
+    this.editor = null;
+    this.#broken = null;
     this.state = 'idle';
   }
 }

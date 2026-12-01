@@ -27,11 +27,14 @@ export async function login(username: string, password: string): Promise<void> {
   session.enter(me.username);
 }
 
-export async function logout(): Promise<void> {
+/** 저장하지 못한 글이 있으면 로그아웃하지 않고 false */
+export async function logout(): Promise<boolean> {
+  if (!(await pages.flush())) return false;
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
   library.clear();
   pages.clear();
   search.clear();
   router.reset();
+  return true;
 }

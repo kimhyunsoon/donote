@@ -49,7 +49,7 @@
 
   async function leave(): Promise<void> {
     try {
-      await logout();
+      if (!(await logout())) toast.show('아직 저장하지 못한 글이 있어 로그아웃하지 않았어요');
     } catch (e) {
       toast.show(e instanceof ApiError ? e.message : '로그아웃하지 못했어요');
     }

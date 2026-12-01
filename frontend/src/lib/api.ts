@@ -7,17 +7,19 @@ export class ApiError extends Error {
     message: string,
     /** 서버가 준 오류 이름. 화면에 내지 않는다 */
     readonly code = '',
+    /** 서버가 준 나머지 값 */
+    readonly body: Readonly<Record<string, unknown>> = {},
   ) {
     super(message);
   }
 }
 
-async function codeOf(res: Response): Promise<string> {
+async function bodyOf(res: Response): Promise<Record<string, unknown>> {
   try {
     const body: unknown = await res.json();
-    return typeof body === 'object' && body !== null && 'error' in body ? String(body.error) : '';
+    return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
   } catch {
-    return '';
+    return {};
   }
 }
 
@@ -38,7 +40,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 401 && path !== '/api/auth/login') session.expire();
   if (!res.ok) {
-    throw new ApiError(res.status, '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요', await codeOf(res));
+    const body = await bodyOf(res);
+    throw new ApiError(res.status, '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요', String(body.error ?? ''), body);
   }
   return (await res.json()) as T;
 }

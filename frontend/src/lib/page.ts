@@ -52,6 +52,11 @@ export interface PageName {
 
 export interface Page extends PageName {
   rev: string;
+  /** 마지막으로 고친 한국 시각 */
+  at: string | null;
+  /** 제목과 아이콘의 해시. 열 수 없는 페이지에는 없다 */
+  head?: string;
+  parent?: string | null;
   /** 홈에서 부모까지 */
   path: PageName[];
   /** 형식이 어긋나 열 수 없는 페이지는 null 이다 */

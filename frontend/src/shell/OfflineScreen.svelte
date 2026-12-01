@@ -1,6 +1,7 @@
 <script lang="ts">
   import { checkSession } from '../lib/auth';
   import { network } from '../stores/network.svelte';
+  import { session } from '../stores/session.svelte';
   import Offline from '../ui/Offline.svelte';
 
   let busy = $state(false);
@@ -8,7 +9,7 @@
   async function retry(): Promise<void> {
     busy = true;
     await network.check();
-    if (network.online) await checkSession();
+    if (!network.down && session.state === 'unreachable') await checkSession();
     busy = false;
   }
 </script>
