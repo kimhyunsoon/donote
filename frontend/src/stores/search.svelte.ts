@@ -1,5 +1,5 @@
 import { ApiError, api } from '../lib/api';
-import type { SearchHit } from '../lib/doc';
+import type { SearchHit } from '../lib/page';
 
 const WAIT = 180;
 

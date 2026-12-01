@@ -78,6 +78,3 @@
 .cal > .o { color: var(--sub); }
 .cal .now { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--on); font-weight: 600; }
 .ev { display: block; border-radius: var(--rc); padding: 1px 6px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-/* 기존 문서 화면이 쓰는 버튼 */
-.btn-line { border: 1px solid var(--line); border-radius: var(--r); min-height: var(--tap); padding: 0 16px; font-weight: 500; }

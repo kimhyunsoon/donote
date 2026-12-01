@@ -1,12 +1,11 @@
 <script lang="ts">
-  import { iconOf, labelOf, type TreeNode } from '../lib/tree';
-  import Icon from '../parts/Icon.svelte';
+  import { iconOf, titleOf, type PageNode } from '../lib/page';
   import { library } from '../stores/library.svelte';
   import { href } from '../stores/route.svelte';
   import Button from '../ui/Button.svelte';
+  import Icon from '../ui/Icon.svelte';
 
-  /** null 이면 없는 곳 */
-  let { nodes }: { nodes: TreeNode[] | null } = $props();
+  let { nodes }: { nodes: readonly PageNode[] } = $props();
 </script>
 
 {#if library.state === 'error'}
@@ -14,16 +13,14 @@
     <p>{library.error}</p>
     <Button onclick={() => void library.load()}>다시 시도</Button>
   </div>
-{:else if library.state === 'ready' && nodes === null}
-  <p class="note">페이지를 찾을 수 없어요</p>
-{:else if library.state === 'ready' && nodes?.length === 0}
+{:else if library.state === 'ready' && nodes.length === 0}
   <p class="note">아직 페이지가 없어요</p>
 {:else}
   <ul>
-    {#each nodes ?? [] as n (n.path)}
+    {#each nodes as n (n.id)}
       <li>
-        <a href={href(n.type === 'folder' ? { name: 'folder', path: n.path } : { name: 'doc', path: n.path })}>
-          <Icon name={iconOf(n)} size={26} /><span>{labelOf(n)}</span>
+        <a href={href({ name: 'page', id: n.id })}>
+          <Icon name={iconOf(n)} size={26} /><span>{n.broken ? '열 수 없는 페이지' : titleOf(n)}</span>
         </a>
       </li>
     {/each}

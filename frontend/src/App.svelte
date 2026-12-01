@@ -5,9 +5,9 @@
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './shell/Login.svelte';
   import OfflineScreen from './shell/OfflineScreen.svelte';
-  import { docs } from './stores/docs.svelte';
   import { library } from './stores/library.svelte';
   import { network } from './stores/network.svelte';
+  import { pages } from './stores/pages.svelte';
   import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
   import { viewport } from './stores/viewport.svelte';
@@ -28,18 +28,18 @@
 
   $effect(() => {
     const view = router.current;
-    if (session.state === 'in' && view.name === 'doc') untrack(() => void docs.open(view.path));
+    if (session.state === 'in' && view.name === 'page') untrack(() => void pages.open(view.id));
   });
 
-  // 커밋이 바뀌면 보이던 것도 새 내용으로 바꾼다
-  let seen: string | null | undefined;
+  // 문서가 바뀌면 보이던 것도 새 내용으로 바꾼다
+  let seen: string | undefined;
   $effect(() => {
     if (library.state !== 'ready') return;
-    const { commit } = library.tree;
-    if (commit === seen) return;
+    const { rev } = library.tree;
+    if (rev === seen) return;
     const first = seen === undefined;
-    seen = commit;
-    if (!first) untrack(() => void docs.refresh());
+    seen = rev;
+    if (!first) untrack(() => void pages.refresh());
   });
 
   function onvisibilitychange(): void {

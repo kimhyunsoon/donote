@@ -1,32 +1,34 @@
 <script lang="ts">
-  import { fileUrl, opensInline, sizeLabel, type FileMeta } from '../lib/doc';
-  import Icon from './Icon.svelte';
+  import { fileUrl, isImage, opensInline, sizeLabel, type FileMeta } from '../lib/files';
+  import Icon from '../ui/Icon.svelte';
 
   interface Props {
     id: string;
     file: FileMeta | undefined;
-    /** 링크 안에 있으면 따로 열지 않는다 */
-    linked?: boolean;
+    /** 한 줄을 차지하는 파일 블럭 */
+    block?: boolean;
   }
-  let { id, file, linked = false }: Props = $props();
+  let { id, file, block = false }: Props = $props();
+
+  const icon = $derived(!block ? 'paperclip' : !file ? 'file' : isImage(file) ? 'image' : file.mime === 'application/pdf' ? 'file-pdf' : 'file');
 </script>
 
 {#snippet body()}
-  <Icon name="file" size={15} />
+  <Icon name={icon} size={block ? 20 : 15} />
   <span class="name">{file?.name ?? '없는 파일'}</span>
   {#if file}<span class="size">{sizeLabel(file.size)}</span>{/if}
 {/snippet}
 
-{#if !file || linked}
-  <span class="file">{@render body()}</span>
+{#if !file}
+  <span class="file" class:chip={block}>{@render body()}</span>
 {:else if opensInline(file)}
-  <a class="file" href={fileUrl(id)} target="_blank" rel="noopener noreferrer">{@render body()}</a>
+  <a class="file" class:chip={block} href={fileUrl(id)} target="_blank" rel="noopener noreferrer">{@render body()}</a>
 {:else}
-  <a class="file" href={fileUrl(id)} download={file.name}>{@render body()}</a>
+  <a class="file" class:chip={block} href={fileUrl(id)} download={file.name}>{@render body()}</a>
 {/if}
 
 <style>
-  .file {
+  .file:not(.chip) {
     display: inline-flex;
     align-items: center;
     gap: 6px;

@@ -77,11 +77,6 @@ export function dayNum(day: string): number {
   return parts(day).d;
 }
 
-export function dayLabel(day: string): string {
-  const { m, d } = parts(day);
-  return `${m}월 ${d}일 ${WEEKDAYS[weekdayOf(day)]}요일`;
-}
-
 export function monthLabel(v: Month): string {
   return `${pad(v.y % 100)}년${pad(v.m)}월`;
 }
@@ -111,18 +106,4 @@ export function addMinutes(at: string, n: number): string {
   const days = Math.floor(total / 1440);
   const rest = total - days * 1440;
   return `${addDays(dayOf(at), days)}T${pad(Math.floor(rest / 60))}:${pad(rest % 60)}`;
-}
-
-function shortDay(day: string): string {
-  const { m, d } = parts(day);
-  return `${m}월 ${d}일(${WEEKDAYS[weekdayOf(day)]})`;
-}
-
-/** 일정의 때 */
-export function spanLabel(start: string, end: string | undefined): string {
-  const a = [shortDay(dayOf(start)), timeOf(start)].filter(Boolean).join(' ');
-  if (end === undefined || end === start) return a;
-  const sameDay = dayOf(start) === dayOf(end);
-  const b = [sameDay ? null : shortDay(dayOf(end)), timeOf(end)].filter(Boolean).join(' ');
-  return `${a} ~ ${b}`;
 }

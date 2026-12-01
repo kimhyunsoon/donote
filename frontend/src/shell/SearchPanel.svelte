@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { iconOf } from '../lib/tree';
-  import Icon from '../parts/Icon.svelte';
+  import { iconOf, titleOf } from '../lib/page';
   import { href } from '../stores/route.svelte';
   import { search } from '../stores/search.svelte';
   import { viewport } from '../stores/viewport.svelte';
+  import Icon from '../ui/Icon.svelte';
   import TextField from '../ui/TextField.svelte';
 
   /** 결과를 골랐을 때 */
@@ -56,12 +56,12 @@
   <p class="note">{search.error || '찾는 페이지가 없어요'}</p>
 {:else if hits.length > 0}
   <ul bind:this={list}>
-    {#each hits as h, i (h.path)}
+    {#each hits as h, i (h.id)}
       <li>
-        <a class:on={i === active} href={href({ name: 'doc', path: h.path })} onpointermove={() => (wanted = i)} onclick={onpick}>
-          <Icon name={iconOf({ type: 'doc', kind: h.kind })} />
+        <a class:on={i === active} href={href({ name: 'page', id: h.id })} onpointermove={() => (wanted = i)} onclick={onpick}>
+          <Icon name={iconOf(h)} />
           <span class="grow">
-            <span class="title">{h.title}</span>
+            <span class="title">{titleOf(h)}</span>
             {#if h.snippet}<span class="snippet">{h.snippet}</span>{/if}
           </span>
         </a>
@@ -75,7 +75,7 @@
   ul { max-height: min(52vh, 480px); margin-top: 8px; overflow-y: auto; }
   a { display: flex; gap: 12px; min-height: var(--tap); padding: 8px 12px; border-radius: var(--r); }
   .on { background: var(--sel); }
-  a > :global(svg) { margin-top: 2px; }
+  a > :global(.ic) { margin-top: 2px; }
   .title { display: block; }
   .snippet { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-small); line-height: 1.5; color: var(--sub); }
 </style>

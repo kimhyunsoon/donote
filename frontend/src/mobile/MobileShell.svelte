@@ -2,8 +2,7 @@
   import { onMount } from 'svelte';
   import { edgeSwipe } from '../lib/edge-swipe';
   import { trackVisualViewport } from '../lib/visual-viewport';
-  import DocContent from '../parts/DocContent.svelte';
-  import Markdown from '../parts/Markdown.svelte';
+  import PageView from '../parts/PageView.svelte';
   import { crumbsOf } from '../shell/crumbs';
   import PageList from '../shell/PageList.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
@@ -15,10 +14,8 @@
   import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
   import PromptBar from '../ui/PromptBar.svelte';
-  import CalendarDoc from './CalendarDoc.svelte';
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
-  import TableCards from './TableCards.svelte';
 
   onMount(() => {
     const stops = [edgeSwipe(), trackVisualViewport()];
@@ -29,7 +26,6 @@
   let open: Sheet | undefined = $state();
 
   const view = $derived(router.current);
-  const node = $derived(view.name === 'folder' ? library.find(view.path) : null);
 </script>
 
 <div class="shell" inert={sheets.count > 0}>
@@ -48,15 +44,8 @@
   <main>
     {#if view.name === 'settings'}
       <Settings />
-    {:else if view.name === 'doc'}
-      <DocContent>
-        {#snippet md(doc)}<Markdown {doc} />{/snippet}
-        {#snippet table(doc)}<TableCards {doc} />{/snippet}
-        {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
-      </DocContent>
-    {:else if view.name === 'folder'}
-      {#if node?.type === 'folder'}<h1 class="disp">{node.name}</h1>{/if}
-      <PageList nodes={node?.type === 'folder' ? node.children : null} />
+    {:else if view.name === 'page'}
+      <PageView />
     {:else}
       <PageList nodes={library.tree.nodes} />
     {/if}
@@ -97,6 +86,5 @@
     overscroll-behavior: contain;
     padding: 6px max(var(--gutter), env(safe-area-inset-right)) 32px max(var(--gutter), env(safe-area-inset-left));
   }
-  h1 { font-size: var(--fs-title); margin-bottom: 12px; }
   .ask { flex-shrink: 0; padding: 8px max(16px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 </style>

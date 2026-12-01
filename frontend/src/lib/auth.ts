@@ -1,7 +1,5 @@
-import { clearCalendars } from '../stores/calendar.svelte';
-import { docs } from '../stores/docs.svelte';
-import { edits } from '../stores/edits.svelte';
 import { library } from '../stores/library.svelte';
+import { pages } from '../stores/pages.svelte';
 import { router } from '../stores/route.svelte';
 import { search } from '../stores/search.svelte';
 import { session } from '../stores/session.svelte';
@@ -32,10 +30,8 @@ export async function login(username: string, password: string): Promise<void> {
 export async function logout(): Promise<void> {
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
-  edits.clear();
   library.clear();
-  docs.clear();
-  clearCalendars();
+  pages.clear();
   search.clear();
   router.reset();
 }

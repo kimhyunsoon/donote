@@ -1,25 +1,11 @@
 <script lang="ts">
-  /** 누르는 칸 안에 있으면 상태는 바깥이 알린다 */
-  let { checked, decorative = false }: { checked: boolean; decorative?: boolean } = $props();
+  let { checked, label }: { checked: boolean; label: string } = $props();
 </script>
 
-<span class="box" class:checked role={decorative ? undefined : 'img'} aria-hidden={decorative} aria-label={decorative ? undefined : checked ? '완료' : '아직'}>
-  {#if checked}
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.4l3 3l6-6.6" /></svg>
-  {/if}
-</span>
+<span class="box" class:on={checked} role="img" aria-label={label}></span>
 
 <style>
-  .box {
-    display: inline-grid;
-    place-items: center;
-    width: 17px;
-    height: 17px;
-    flex-shrink: 0;
-    border: 1.5px solid var(--sub);
-    border-radius: 4px;
-    vertical-align: -3px;
-  }
-  .checked { background: var(--acc); border-color: var(--acc); }
-  svg { width: 14px; height: 14px; fill: none; stroke: var(--on); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .box { display: grid; place-items: center; width: 20px; height: 20px; flex-shrink: 0; border: 1.5px solid var(--sub); border-radius: var(--rc); }
+  .on { background: var(--acc); border-color: transparent; }
+  .on::after { content: ''; width: 5px; height: 10px; border: solid var(--on); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
 </style>

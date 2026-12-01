@@ -1,6 +1,6 @@
 import { toast } from '../stores/toast.svelte';
 import { ApiError, api } from './api';
-import type { FileMeta } from './doc';
+import type { FileMeta } from './files';
 
 const MAX_SIZE = 20 * 1024 * 1024;
 

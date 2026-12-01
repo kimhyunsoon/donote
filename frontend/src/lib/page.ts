@@ -1,0 +1,130 @@
+import { PAGE_ICONS, type PageIcon } from '../icons';
+import type { ColumnType } from './columns';
+import type { FileMeta } from './files';
+import type { Kind } from './kinds';
+
+/** 글 조각 */
+export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string };
+
+interface Base {
+  id: string;
+  /** 내용 해시 */
+  rev: string;
+}
+
+export type TextBlock = Base & { t: 'text' | 'bullet' | 'number'; c: Piece[] };
+export type HeadingBlock = Base & { t: 'heading'; level: 1 | 2 | 3; c: Piece[] };
+export type CheckBlock = Base & { t: 'check'; on: boolean; c: Piece[] };
+export type RemindBlock = Base & { t: 'remind'; at: string; c: Piece[] };
+export type PageBlock = Base & { t: 'page'; page: string };
+export type PageRefBlock = Base & { t: 'pageref'; page: string };
+export type FileBlock = Base & { t: 'file'; file: string; as: 'thumb' | 'file'; w?: number };
+export type TableBlock = Base & { t: 'table'; view: 'table' | 'calendar'; table: string };
+export type Block = TextBlock | HeadingBlock | CheckBlock | RemindBlock | PageBlock | PageRefBlock | FileBlock | TableBlock;
+
+export interface Column {
+  id: string;
+  t: ColumnType;
+  /** 자동 이름 */
+  name: string;
+  alias?: string;
+  kinds?: Kind[];
+}
+
+export type CellValue = string | number | boolean | Piece[];
+
+export interface Row {
+  id: string;
+  [col: string]: CellValue;
+}
+
+export interface Table {
+  cols: Column[];
+  rows: Row[];
+}
+
+/** 이름만 보이는 페이지 */
+export interface PageName {
+  id: string;
+  title: string;
+  icon: string | null;
+}
+
+export interface Page extends PageName {
+  rev: string;
+  /** 홈에서 부모까지 */
+  path: PageName[];
+  /** 형식이 어긋나 열 수 없는 페이지는 null 이다 */
+  blocks: Block[] | null;
+  tables: Record<string, Table | null>;
+  pages: Record<string, PageName>;
+  files: Record<string, FileMeta>;
+  users: Record<string, string>;
+}
+
+export interface PageNode extends PageName {
+  broken: boolean;
+  children: PageNode[];
+}
+
+export interface Tree {
+  rev: string;
+  nodes: PageNode[];
+}
+
+export interface SearchHit extends PageName {
+  snippet: string | null;
+}
+
+export function titleOf(p: Pick<PageName, 'title'>): string {
+  return p.title || '제목 없음';
+}
+
+/** 앱에 없는 아이콘이면 기본 모양 */
+export function iconOf(p: Pick<PageName, 'icon'>): PageIcon | 'file' {
+  return p.icon !== null && Object.hasOwn(PAGE_ICONS, p.icon) ? (p.icon as PageIcon) : 'file';
+}
+
+export function labelOf(c: Column): string {
+  return c.alias ?? c.name;
+}
+
+/** 상속된 이름을 값으로 읽지 않는다 */
+export function own<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.hasOwn(map, key) ? map[key] : undefined;
+}
+
+export function piecesOf(v: CellValue | undefined): Piece[] {
+  return Array.isArray(v) ? v : [];
+}
+
+export function kindOf(c: Column, v: CellValue | undefined): Kind | undefined {
+  return c.kinds?.find((k) => k.id === v);
+}
+
+export function money(n: number): string {
+  return n.toLocaleString('ko-KR');
+}
+
+export function sumOf(t: Table, c: Column): number {
+  return t.rows.reduce((sum, r) => {
+    const v = own(r, c.id);
+    return typeof v === 'number' ? sum + v : sum;
+  }, 0);
+}
+
+/** 이어진 번호 목록 안에서 몇 번째인지. 번호 목록이 아니면 0 */
+export function numbersOf(blocks: readonly Block[]): number[] {
+  let n = 0;
+  return blocks.map((b) => (n = b.t === 'number' ? n + 1 : 0));
+}
+
+/** 홈에서 이 페이지까지. 없으면 빈 목록 */
+export function trail(nodes: readonly PageNode[], id: string): PageNode[] {
+  for (const n of nodes) {
+    if (n.id === id) return [n];
+    const rest = trail(n.children, id);
+    if (rest.length > 0) return [n, ...rest];
+  }
+  return [];
+}

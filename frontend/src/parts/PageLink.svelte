@@ -1,0 +1,30 @@
+<script lang="ts">
+  import { iconOf, titleOf, type PageName } from '../lib/page';
+  import { href } from '../stores/route.svelte';
+  import Icon from '../ui/Icon.svelte';
+
+  interface Props {
+    page: PageName | undefined;
+    /** 글 사이에 놓는 크기 */
+    inline?: boolean;
+  }
+  let { page, inline = false }: Props = $props();
+</script>
+
+{#if page}
+  <a class:inline href={href({ name: 'page', id: page.id })}><Icon name={iconOf(page)} size={inline ? 16 : 20} /><span class="pageref">{titleOf(page)}</span></a>
+{:else}
+  <span class="sub">없는 페이지</span>
+{/if}
+
+<style>
+  a { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; }
+  .pageref { min-width: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .inline { gap: 5px; padding: 0 2px; vertical-align: bottom; }
+  @media (hover: hover) {
+    a:hover .pageref { border-color: var(--ink); }
+  }
+  @media (pointer: coarse), (max-width: 1023.98px) {
+    a:not(.inline) { min-height: 34px; }
+  }
+</style>
