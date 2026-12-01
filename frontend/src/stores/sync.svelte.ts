@@ -1,5 +1,7 @@
 import { library } from './library.svelte';
+import { notices } from './notices.svelte';
 import { pages } from './pages.svelte';
+import { requests } from './requests.svelte';
 import { router } from './route.svelte';
 
 /** 한꺼번에 온 알림은 모아서 한 번만 읽는다 */
@@ -61,6 +63,7 @@ class Sync {
       const jobs: Promise<unknown>[] = [];
       // 홈은 목록이 바뀌면 앞부분도 다시 읽는다
       if (all || named.size > 0 || router.current.name === 'home') jobs.push(library.load());
+      if (all) jobs.push(notices.load(true), requests.load());
       for (const id of pages.ids()) {
         if (all || [...named].some((n) => pages.mentions(id, n))) jobs.push(pages.reload(id));
         else if (changed.has(id)) jobs.push(pages.reload(id, changed.get(id)));

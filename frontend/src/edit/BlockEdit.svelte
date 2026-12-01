@@ -1,13 +1,21 @@
 <script lang="ts">
-  import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
+  import { tick, untrack } from 'svelte';
+  import { allowsBreaks, isEmpty, isWritten, plainOf } from '../lib/blocks';
+  import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
+  import { noteOf } from '../lib/job';
   import type { Block, FileBlock, Page, Piece } from '../lib/page';
   import BlockView from '../parts/BlockView.svelte';
+  import Pieces from '../parts/Pieces.svelte';
   import UploadRow from '../parts/UploadRow.svelte';
   import type { Conflict } from '../lib/merge';
   import type { Caret, Editor } from '../stores/editor.svelte';
+  import { lit } from '../stores/lit.svelte';
+  import { requests } from '../stores/requests.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import RequestBox from '../ui/RequestBox.svelte';
   import type { Span } from './dom';
   import FileEdit from './FileEdit.svelte';
   import Line from './Line.svelte';
@@ -39,6 +47,10 @@
     onfocus: () => void;
     onblur: () => void;
     oncompose: (on: boolean) => void;
+    /** 리마인더를 눌렀다. at 이 null 이면 블럭의 것 */
+    onremind: (at: number | null, el: HTMLElement) => void;
+    /** 이 글을 요청한다 */
+    onask: () => void;
     /** 글 칸이 아닌 블럭과 손잡이에서 누른 키 */
     onblockkey: (e: KeyboardEvent, where: 'block' | 'grip') => void;
     ongrip: (e: PointerEvent) => void;
@@ -49,7 +61,7 @@
     onresolve: (which: 'mine' | 'saved') => void;
   }
   let {
-    editor, page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onblockkey, ongrip, onleave, onundo, onresolve,
+    editor, page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -63,7 +75,33 @@
   let grip: HTMLElement | undefined = $state();
 
   const label = $derived(block.t === 'heading' ? (TITLES[block.level - 1] as string) : NAMES[block.t]);
-  const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : label);
+  const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : block.t === 'remind' ? '알릴 내용' : label);
+
+  // 처리하는 동안에는 글 대신 진행을 보인다
+  const job = $derived(requests.of(block.id));
+  const asking = $derived(requests.busy(block.id));
+  const writable = $derived(isWritten(block) && !asking);
+  const askable = $derived(current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
+
+  // 글이 돌아오면 이어서 쓸 수 있게 한다
+  let was = false;
+  $effect.pre(() => {
+    const on = asking;
+    untrack(() => {
+      if (was && !on && document.activeElement === root) void tick().then(() => line?.focus(-1));
+      was = on;
+    });
+  });
+
+  function cancelKey(e: KeyboardEvent): boolean {
+    if (!job || e.isComposing) return false;
+    const copy = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c' && getSelection()?.isCollapsed !== false;
+    if (e.key !== 'Escape' && !copy) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    void requests.cancel(job.id);
+    return true;
+  }
 
   export function focus(at: number, cell?: Caret['cell']): void {
     if (line) line.focus(at);
@@ -94,14 +132,17 @@
   class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''}"
   class:moving
   class:picked
-  class:still={!isWritten(block)}
+  class:lit={lit.blocks.has(block.id)}
+  class:still={!writable}
+  class:asking
   class:thumbed={block.t === 'file' && block.as === 'thumb'}
   data-block={block.id}
   bind:this={root}
   role="group"
-  tabindex={isWritten(block) ? undefined : -1}
+  tabindex={writable ? undefined : -1}
   aria-label={label}
   onkeydown={(e) => {
+    if (cancelKey(e)) return;
     // 안의 버튼에 서서도 되돌릴 수 있다
     if (e.target === root || (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && (e.target as Element).closest('button, a'))) onblockkey(e, 'block');
   }}
@@ -119,11 +160,20 @@
   ></button>
   {#if conflict}
     <ConflictChoice mine={plainOf(block) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={onresolve} />
+  {:else if isWritten(block) && asking}
+    <RequestBox note={job ? noteOf(job) : '보내는 중'} value={null} stopping={!job || requests.stopping(job.id)} oncancel={() => job && void requests.cancel(job.id)}><Pieces {page} pieces={block.c} /></RequestBox>
   {:else if isWritten(block)}
+    {#if askable}
+      <button type="button" class="ask" tabindex="-1" aria-label="AI 에게 요청" title="AI 에게 요청 (Ctrl Enter)" onmousedown={(e) => e.preventDefault()} onclick={onask}></button>
+    {/if}
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} /></span>
       {:else if block.t === 'bullet' || block.t === 'number'}<span class="num">{block.t === 'bullet' ? '-' : `${number}.`}</span>{/if}
-      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfiles} {onfocus} {onblur} {oncompose} /></div>
+      {#if block.t === 'remind'}
+        <span class="mark"><Icon name="bell-ringing" /></span>
+        <button type="button" class="when num" aria-haspopup="menu" aria-label="{dateLabel(block.at)} 리마인더 바꾸기" onclick={(e) => onremind(null, e.currentTarget)}>{dateLabel(block.at)}</button>
+      {/if}
+      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfiles} {onfocus} {onblur} {oncompose} onremind={(at, _, el) => onremind(at, el)} /></div>
     </div>
   {:else if block.t === 'file'}
     <FileEdit {page} {block} {onshow} {onresize} />
@@ -144,6 +194,18 @@
   .blk.upload > .grip { top: calc(50% - 10px); }
   /* 높은 사진에서는 위쪽에 둔다 */
   .blk.file > .grip { top: min(50% - 10px, 16px); }
+  .blk.asking { padding: 5px 0; }
+  .blk.asking > .grip { top: 22px; }
+  .blk.still.asking:focus::before { content: none; }
+  .ask { position: absolute; right: -44px; top: 4px; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); opacity: 0.55; animation: ask var(--t) var(--ease); transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  .ask::after { content: ''; width: 7px; height: 7px; border: solid var(--ink); border-width: 1.6px 1.6px 0 0; transform: translateY(1.5px) rotate(-45deg); }
+  .ask::before { content: ''; position: absolute; inset: -5px; }
+  .ask:active { transform: scale(0.9); }
+  @keyframes ask { from { opacity: 0; transform: translateX(-6px); } }
+  @media (hover: hover) {
+    .ask:hover { opacity: 1; background: var(--acc); border-color: transparent; }
+    .ask:hover::after { border-color: var(--on); }
+  }
   .blk:focus { outline: none; }
   .blk.still:focus::before, .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
   /* 사진은 둘레의 선으로 보인다 */
@@ -158,6 +220,11 @@
   .moving { opacity: 0.4; }
   .row { display: flex; align-items: flex-start; gap: 10px; }
   .bullet .row, .number .row { gap: 8px; }
+  .when { flex-shrink: 0; min-height: 1.65em; margin: 0 -6px; padding: 0 6px; border-radius: var(--rc); transition: background var(--t-fast) var(--ease); }
+  .remind :global(.line) { color: var(--sub); }
+  @media (hover: hover) {
+    .when:hover { background: var(--sel); }
+  }
   .mark { display: grid; place-items: center; height: 1.65em; flex-shrink: 0; }
   .heading :global(.line) { min-height: 1.3em; }
   .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity 0.1s; }

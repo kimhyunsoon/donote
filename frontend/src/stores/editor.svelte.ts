@@ -1,15 +1,16 @@
 import { ApiError, api } from '../lib/api';
 import {
-  allowsBreaks, blank, fileBlock, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
+  allowsBreaks, blank, fileBlock, isBlank, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
 } from '../lib/blocks';
 import { autoName, type ColumnType } from '../lib/columns';
 import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
 import type { Kind } from '../lib/kinds';
 import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
 import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
-import { clean, lengthOf, oneLine, slice, splice, tidy } from '../lib/pieces';
+import { clean, lengthOf, oneLine, slice, splice, swapRemind, tidy } from '../lib/pieces';
 import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
 import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
+import { locks } from './locks.svelte';
 import { network } from './network.svelte';
 import { toast } from './toast.svelte';
 import { uploads } from './uploads.svelte';
@@ -208,7 +209,7 @@ export class Editor {
 
   #written(id: string): Written | undefined {
     const b = this.get(id);
-    return isWritten(b) && !this.conflicts.has(id) ? b : undefined;
+    return isWritten(b) && !this.conflicts.has(id) && !locks.ids.has(id) ? b : undefined;
   }
 
   #at(id: string): number {
@@ -321,7 +322,7 @@ export class Editor {
       if (isEmpty(b) && this.blocks.length > 1) this.#commit(this.#replace(id));
       return 'title';
     }
-    if (!isWritten(prev) || this.conflicts.has(prev.id)) {
+    if (!this.#written(prev.id) || !isWritten(prev)) {
       if (isEmpty(b)) this.#commit(this.#replace(id));
       return { id: prev.id, at: -1 };
     }
@@ -333,7 +334,7 @@ export class Editor {
     const b = this.#written(id);
     const next = this.blocks[this.#at(id) + 1];
     if (!b || !next || this.conflicts.has(next.id)) return null;
-    if (!isWritten(next)) return { id: next.id, at: 0 };
+    if (!isWritten(next) || !this.#written(next.id)) return { id: next.id, at: 0 };
     return this.#join(b, next);
   }
 
@@ -373,7 +374,7 @@ export class Editor {
   /** 글을 쓸 빈 블럭. 그 자리에 이미 있으면 그것을 쓴다 */
   blankAfter(after: string | null): Target {
     const next = this.blocks[after === null ? 0 : this.#at(after) + 1];
-    if (next && isWritten(next) && next.t === 'text' && isEmpty(next)) return { id: next.id, at: 0 };
+    if (next && this.#written(next.id)?.t === 'text' && isBlank(next)) return { id: next.id, at: 0 };
     return this.insert(after, blank());
   }
 
@@ -425,7 +426,7 @@ export class Editor {
       files: join(names.files, this.page.files),
       users: join(names.users, this.page.users),
     };
-    this.#commit(this.#replace(id, ...(isEmpty(b) ? [] : [b]), ...blocks));
+    this.#commit(this.#replace(id, ...(isBlank(b) ? [] : [b]), ...blocks));
     const last = blocks.at(-1);
     return last ? { id: last.id, at: -1 } : null;
   }
@@ -436,7 +437,7 @@ export class Editor {
     const child: Block = { id: newId('b'), rev: '', t: 'page', page: name.id };
     this.#births.set(name.id, { title: name.title, icon: name.icon });
     this.know(name);
-    const swap = isWritten(b) && isEmpty(b);
+    const swap = isBlank(b);
     this.#commit(this.#replace(id, ...(b && !swap ? [b, child] : [child])));
     this.#forget();
   }
@@ -446,7 +447,7 @@ export class Editor {
     const b = this.#written(id);
     if (!b) return null;
     this.know(name);
-    if (isEmpty(b)) {
+    if (isBlank(b)) {
       const ref: Block = { id: b.id, rev: b.rev, t: 'pageref', page: name.id };
       const next = this.blocks[this.#at(id) + 1];
       const tail = next && isWritten(next) ? [] : [blank()];
@@ -456,6 +457,41 @@ export class Editor {
     const c = tidy([...slice(b.c, 0, at), { page: name.id }, ...slice(b.c, at)]);
     this.#commit(this.#replace(id, { ...b, c } as Block));
     return { id, at: at + 1 };
+  }
+
+  // 리마인더와 멘션
+
+  /** 비었으면 리마인더 블럭이 되고, 글이 있으면 글 사이에 넣는다 */
+  addRemind(id: string, at: number, when: string): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    if (isBlank(b)) {
+      this.convert(id, { t: 'remind', at: when });
+      return { id, at: 0 };
+    }
+    this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, [{ remind: when }]) } as Block));
+    return { id, at: at + 1 };
+  }
+
+  /** 리마인더 블럭의 때. null 이면 글만 남긴다 */
+  setRemind(id: string, when: string | null): Target {
+    const b = this.#written(id);
+    if (b?.t !== 'remind') return null;
+    if (b.at !== when) this.convert(id, when === null ? { t: 'text' } : { t: 'remind', at: when });
+    return { id, at: -1 };
+  }
+
+  /** 글 사이의 리마인더. null 이면 뺀다 */
+  setRemindAt(id: string, at: number, when: string | null): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    const next = swapRemind(b.c, at, when);
+    if (next) this.#commit(this.#replace(id, { ...b, c: next } as Block));
+    return { id, at: when === null ? at : at + 1 };
+  }
+
+  knowUser(id: number, name: string): void {
+    this.page = { ...this.page, users: { ...this.page.users, [id]: name } };
   }
 
   // 파일
@@ -480,7 +516,7 @@ export class Editor {
     const b = this.#written(id);
     if (!b) return null;
     this.#knowFile(file);
-    if (isEmpty(b)) return this.#drop(id, [fileBlock(newId('b'), file.id, file)], true);
+    if (isBlank(b)) return this.#drop(id, [fileBlock(newId('b'), file.id, file)], true);
     this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, [{ file: file.id }]) } as Block));
     return { id, at: at + 1 };
   }
@@ -488,14 +524,14 @@ export class Editor {
   #drop(after: string | null, made: readonly Block[], swap: boolean): Target {
     const i = after === null ? -1 : this.#at(after);
     const b = this.blocks[i];
-    if (!swap || !isWritten(b) || !isEmpty(b) || this.conflicts.has(b.id)) {
+    if (!swap || !b || !isBlank(b) || this.conflicts.has(b.id)) {
       this.#commit([...this.blocks.slice(0, i + 1), ...made, ...this.blocks.slice(i + 1)]);
       const last = made.at(-1);
       return last ? { id: last.id, at: 0 } : null;
     }
     // 이어서 쓸 자리를 남긴다
     const next = this.blocks[i + 1];
-    const tail = isWritten(next) && isEmpty(next) && !this.conflicts.has(next.id) ? [] : [blank()];
+    const tail = next && isBlank(next) && !this.conflicts.has(next.id) ? [] : [blank()];
     this.#commit(this.#replace(b.id, ...made, ...tail));
     return { id: (tail[0] ?? (next as Block)).id, at: 0 };
   }
@@ -663,6 +699,19 @@ export class Editor {
     return this.#insertCell(cell, at, [{ page: name.id }]);
   }
 
+  addCellRemind(cell: CellAt, at: number, when: string): number {
+    return this.#insertCell(cell, at, [{ remind: when }]);
+  }
+
+  /** 칸의 글 사이의 리마인더. null 이면 뺀다 */
+  setCellRemind(cell: CellAt, at: number, when: string | null): number {
+    const t = this.#table(cell.table);
+    if (!t || this.clashed(cell)) return at;
+    const next = swapRemind(piecesOf(cellOf(t, cell.row, cell.col)), at, when);
+    if (next) this.#edit(cell.table, setCell(t, cell.row, cell.col, next));
+    return when === null ? at : at + 1;
+  }
+
   #unclash(table: string, done: (c: Clash) => boolean): void {
     const open = this.clashes.get(table);
     if (!open) return;
@@ -774,8 +823,9 @@ export class Editor {
     for (;;) {
       const step = from.pop();
       if (!step) return null;
-      // 고르지 않은 충돌은 그대로 둔다
-      const blocks = this.conflicts.size > 0 ? pin(step.blocks, this.blocks, new Set(this.conflicts.keys())) : step.blocks;
+      // 고르지 않은 충돌과 요청을 처리하는 블럭은 그대로 둔다
+      const keep = new Set([...this.conflicts.keys(), ...[...locks.ids].filter((id) => this.get(id))]);
+      const blocks = keep.size > 0 ? pin(step.blocks, this.blocks, keep) : step.blocks;
       const tables = mapTables(this.tables, (now, id) => {
         const past = own(step.tables, id);
         if (!past || past === now) return now;
@@ -818,6 +868,12 @@ export class Editor {
   }
 
   // 저장
+
+  /** 이 블럭의 글이 모두 저장됐으면 그 해시 */
+  savedRev(id: string): string | null {
+    const [saved, mine] = [this.#saved.find((b) => b.id === id), this.get(id)];
+    return saved && mine && keyOf(saved) === keyOf(mine) ? saved.rev : null;
+  }
 
   /** 아직 저장하지 못한 것이 있는지 */
   get dirty(): boolean {

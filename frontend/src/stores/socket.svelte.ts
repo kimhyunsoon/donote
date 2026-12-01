@@ -1,6 +1,8 @@
 import { ApiError, api } from '../lib/api';
 import { TAB } from '../lib/tab';
 import { network } from './network.svelte';
+import { notices } from './notices.svelte';
+import { requests } from './requests.svelte';
 import { session } from './session.svelte';
 import { sync, type Notice } from './sync.svelte';
 
@@ -93,8 +95,10 @@ class Socket {
       // 끊긴 동안 놓친 것
       sync.all();
     }
-    const got = JSON.parse(text) as Partial<Notice>;
+    const got = JSON.parse(text) as Partial<Notice> & { notice?: number; job?: number };
     if (got.page !== undefined) sync.notice(got as Notice);
+    else if (got.notice !== undefined) void notices.load(true);
+    else if (got.job !== undefined) void requests.told(got.job);
   }
 
   async #lost(code: number): Promise<void> {

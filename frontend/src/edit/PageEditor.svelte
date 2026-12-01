@@ -2,22 +2,24 @@
   import { onMount, tick, untrack } from 'svelte';
   import { randomIcon, PAGE_ICONS, type PageIcon } from '../icons';
   import { ApiError } from '../lib/api';
-  import { isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
-  import { WRITE_ITEMS } from '../lib/block-menu';
+  import { isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
+  import { BLOCK_ITEMS } from '../lib/block-menu';
   import { fileUrl, isImage, opensInline, saveFile, type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
   import { filterItems, type MenuItem } from '../lib/menu';
-  import { iconOf, numbersOf, own, titleOf, type Block, type PageName } from '../lib/page';
+  import { iconOf, numbersOf, own, titleOf, type Block, type PageName, type Piece } from '../lib/page';
   import { keepPlace } from '../lib/keep-place';
-  import { follow, lengthOf, splice, textOf } from '../lib/pieces';
+  import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import { pickFiles } from '../lib/upload';
   import { confirm } from '../stores/confirm.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
   import { network } from '../stores/network.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { requests } from '../stores/requests.svelte';
   import { router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
+  import { users } from '../stores/users.svelte';
   import { viewer } from '../stores/viewer.svelte';
   import BlockMenu from '../ui/BlockMenu.svelte';
   import Button from '../ui/Button.svelte';
@@ -26,6 +28,7 @@
   import IconPicker from '../ui/IconPicker.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import ReminderMenu from '../ui/ReminderMenu.svelte';
   import * as clipboard from './clipboard';
   import BlockEdit from './BlockEdit.svelte';
   import * as dom from './dom';
@@ -43,7 +46,9 @@
 
   interface Slash {
     id: string;
-    /** '/' 의 자리 */
+    /** '/' 는 넣을 것, '@' 는 부를 사용자 */
+    mark: '/' | '@';
+    /** 표시의 자리 */
     at: number;
     query: string;
   }
@@ -66,7 +71,7 @@
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file'; id: string; at: number } | null>(null);
+  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
   /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
@@ -85,7 +90,8 @@
     const [a, b] = [ids.indexOf(range.anchor), ids.indexOf(range.head)];
     return a < 0 || b < 0 ? [] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
   });
-  const items = $derived(slash ? filterItems(WRITE_ITEMS, slash.query) : []);
+  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
+  const items = $derived(slash ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
 
   onMount(() => {
@@ -130,7 +136,7 @@
       const b = editor.get(id);
       return isWritten(b) && !editor.conflicts.has(id) ? textOf(b.c) : null;
     };
-    const typing = slash?.id ?? (open?.what === 'ref' || open?.what === 'file' ? open.id : null);
+    const typing = slash?.id ?? (open !== null && 'at' in open ? open.id : null);
     const typed = typing === null ? null : textIn(typing);
     const at = document.activeElement;
     const row = at instanceof HTMLElement && body?.contains(at) ? at.closest<HTMLElement>('[data-block]') : null;
@@ -144,9 +150,11 @@
       const shift = (n: number): number | null => (typed === null || now === null ? null : follow(typed, now, n));
       if (slash) {
         const to = shift(slash.at);
-        slash = to !== null && now?.[to] === '/' ? { ...slash, at: to } : null;
+        slash = to !== null && now?.[to] === slash.mark ? { ...slash, at: to } : null;
       }
-      if (open?.what === 'ref' || open?.what === 'file') {
+      if (open?.what === 'when' && open.at === null) {
+        if (editor.get(open.id)?.t !== 'remind') open = null;
+      } else if (open !== null && 'at' in open && open.at !== null) {
         const to = shift(open.at);
         open = to === null ? null : { ...open, at: to };
       } else if (open?.what === 'block' || open?.what === 'send') {
@@ -373,7 +381,7 @@
     } else if (e.key === 'Escape') {
       done(() => rows[b.id]?.focusGrip());
     } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
+      done(() => void askAi(b.id));
     } else if (!plain || !caret) {
       return;
     } else if (e.key === 'ArrowLeft' && at.to === 0) {
@@ -430,8 +438,10 @@
     const now = editor.get(b.id);
     if (!isWritten(now)) return;
     const text = textOf(now.c);
-    if (text[at - 1] === '/' && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
-      slash = { id: b.id, at: at - 1, query: '' };
+    const mark = text[at - 1];
+    if ((mark === '/' || mark === '@') && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
+      slash = { id: b.id, mark, at: at - 1, query: '' };
+      if (mark === '@') void users.load();
       return;
     }
     if (now.t !== 'text') return;
@@ -446,9 +456,9 @@
     const now = editor.get(b.id);
     const typed = isWritten(now) ? textOf(now.c).slice(slash.at, at) : '';
     const query = typed.slice(1);
-    const lost = !typed.startsWith('/') || query.includes('\n') || query.startsWith(' ');
+    const lost = !typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ');
     // 찾는 것이 없는데 계속 쓰면 그냥 글이다
-    if (lost || (query.endsWith(' ') && filterItems(WRITE_ITEMS, query).length === 0)) slash = null;
+    if (lost || (query.endsWith(' ') && filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, query).length === 0)) slash = null;
     else if (query !== slash.query) slash = { ...slash, query };
   }
 
@@ -457,15 +467,65 @@
     const b = s && editor.get(s.id);
     slash = null;
     if (!s || !isWritten(b)) return;
+    if (s.mark === '@') return mention(s, b.c, what);
     editor.write(b.id, splice(b.c, s.at, s.at + 1 + s.query.length));
     const shape = SHAPES[what];
     if (shape) {
       editor.convert(b.id, shape);
       void go({ id: b.id, at: s.at });
     } else if (what === 'pageref') open = { what: 'ref', id: b.id, at: s.at };
+    else if (what === 'remind') open = { what: 'remind', id: b.id, at: s.at };
     else if (what === 'page') void addPage(b.id);
     else if (what === 'fileref') open = { what: 'file', id: b.id, at: s.at };
     else if (what === 'upload') void chooseFiles(b.id, s.at);
+  }
+
+  // 요청
+
+  async function askAi(id: string): Promise<void> {
+    const b = editor.get(id);
+    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone') return;
+    slash = null;
+    const sent = requests.sendBlock(editor, id);
+    void go({ id, at: 0 });
+    const why = await sent;
+    if (why !== '') {
+      toast.show(why, 6000);
+      if (document.activeElement === document.body) void go({ id, at: -1 });
+    }
+  }
+
+  /** 초점을 둔 곳이 없을 때의 Esc 는 하나뿐인 요청을 멈춘다 */
+  function onwindowkey(e: KeyboardEvent): void {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.target !== document.body || document.querySelector('dialog[open], .pop[role=dialog]')) return;
+    const here = requests.active.filter((j) => j.block !== null && requests.isMine(j.id) && editor.get(j.block));
+    const [only] = here;
+    if (here.length === 1 && only) void requests.cancel(only.id);
+  }
+
+  // 멘션과 리마인더
+
+  function mention(s: Slash, c: readonly Piece[], what: string): void {
+    const u = users.list.find((x) => String(x.id) === what);
+    if (!u) return;
+    editor.knowUser(u.id, u.username);
+    editor.write(s.id, splice(c, s.at, s.at + 1 + s.query.length, [{ user: u.id }, ' ']));
+    void go({ id: s.id, at: s.at + 2 });
+  }
+
+  function remindOf(id: string, at: number | null): string | undefined {
+    const b = editor.get(id);
+    if (!isWritten(b)) return undefined;
+    if (at === null) return b.t === 'remind' ? b.at : undefined;
+    const [p] = slice(b.c, at, at + 1);
+    return p !== undefined && typeof p !== 'string' && 'remind' in p ? p.remind : undefined;
+  }
+
+  function pickRemind(when: string | null): void {
+    const o = open;
+    open = null;
+    if (o?.what === 'remind' && when !== null) void go(editor.addRemind(o.id, o.at, when));
+    else if (o?.what === 'when') void go(o.at === null ? editor.setRemind(o.id, when) : editor.setRemindAt(o.id, o.at, when));
   }
 
   // 파일
@@ -481,7 +541,7 @@
     const now = text();
     const to = now === null ? at : follow(before, now, at);
     if (files.length === 0) void go({ id, at: to });
-    else if (now === null || now === '') void go(editor.attach(now === null ? (editor.blocks.at(-1)?.id ?? null) : id, files));
+    else if (now === null || isBlank(editor.get(id))) void go(editor.attach(now === null ? (editor.blocks.at(-1)?.id ?? null) : id, files));
     else void go(editor.attachText(id, to, files));
   }
 
@@ -544,7 +604,7 @@
     if (e.defaultPrevented || !body || !takes(e)) return;
     e.preventDefault();
     const only = editor.blocks[0];
-    const alone = editor.blocks.length === 1 && isWritten(only) && lengthOf(only.c) === 0;
+    const alone = editor.blocks.length === 1 && only !== undefined && isBlank(only);
     const { after } = placeAt(body, e.clientY);
     const files = accept(incoming(e.dataTransfer));
     if (files.length > 0) void go(alone ? editor.attach(only.id, files) : editor.attach(after, files, false));
@@ -559,9 +619,10 @@
     else saveFile(b.file, meta.name);
   }
 
-  /** 파일 블럭의 메뉴에만 있는 것 */
+  /** 그 종류의 블럭에만 있는 메뉴 */
   function fileItems(ids: readonly string[]): MenuItem[] {
     const b = ids.length === 1 ? editor.get(ids[0] as string) : undefined;
+    if (b?.t === 'remind') return [{ id: 'when', label: '때 바꾸기', icon: 'bell-ringing' }];
     const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
     if (b?.t !== 'file' || !meta) return [];
     const out: MenuItem[] = [];
@@ -601,7 +662,7 @@
   function closeRef(): void {
     const o = open;
     open = null;
-    if (o?.what === 'ref' || o?.what === 'file') void go({ id: o.id, at: o.at });
+    if (o !== null && 'at' in o && o.what !== 'when') void go({ id: o.id, at: o.at });
   }
 
   function paste(id: string, text: string, at: dom.Span): void {
@@ -642,7 +703,10 @@
     }
     open = null;
     if (what === 'remove') void remove(ids);
-    else if (what === 'open') openFile(id);
+    else if (what === 'when') {
+      const el = rows[id]?.element()?.querySelector<HTMLElement>('button.when');
+      if (el) open = { what: 'when', id, at: null, el };
+    } else if (what === 'open') openFile(id);
     else if (what === 'file' || what === 'thumb') editor.showAs(id, what);
     else if (what === 'save') {
       const b = editor.get(id);
@@ -678,8 +742,16 @@
     const list = editor.blocks.filter((b) => ids.includes(b.id));
     const last = list.at(-1);
     if (!last) return;
+    // 요청을 지우면 처리도 멈춘다
+    const stop = (): void => {
+      for (const b of list) {
+        const job = requests.of(b.id);
+        if (job) void requests.cancel(job.id);
+      }
+    };
     if (!list.some(ownsDocument)) {
       range = null;
+      stop();
       void go(editor.remove(ids));
       return;
     }
@@ -688,6 +760,7 @@
       else void go({ id: last.id, at: 0 });
       return;
     }
+    stop();
     try {
       if (!(await editor.destroy(ids))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
       else {
@@ -766,7 +839,7 @@
 
 <svelte:document oncopy={oncopy} oncut={oncopy} {onpaste} {ondragover} {ondragleave} {ondrop} />
 
-<svelte:window {onpointerdown} />
+<svelte:window {onpointerdown} onkeydown={onwindowkey} />
 
 <article>
   <div class="top">
@@ -825,6 +898,8 @@
         }}
         onblur={() => (self.writing = null)}
         oncompose={(on) => (on ? self.hold(b.id) : self.release(b.id))}
+        onremind={(at, el) => (open = open?.what === 'when' && open.el === el ? null : { what: 'when', id: b.id, at, el })}
+        onask={() => void askAi(b.id)}
         onblockkey={(e, where) => onblockkey(b, e, where)}
         ongrip={(e) => ongrip(b, e)}
         onleave={(by) => leaveTable(b, by)}
@@ -838,8 +913,9 @@
 </article>
 
 {#if slash && rows[slash.id]?.element()}
-  <Popover label="블럭 종류" anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={300} onclose={() => (slash = null)}>
-    <Menu bind:this={menu} label="블럭 종류" {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
+  {@const label = slash.mark === '/' ? '블럭 종류' : '부를 사용자'}
+  <Popover {label} anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={300} onclose={() => (slash = null)}>
+    <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
   </Popover>
 {:else if open?.what === 'icon' && iconEl}
   <Popover label="페이지 아이콘" anchor={iconEl} width={400} onclose={() => (open = null)}>
@@ -864,6 +940,16 @@
   <PagePicker label="옮길 페이지" anchor={rows[id]?.element() as HTMLElement} except={editor.id} without={inner} onpick={(p) => void send(ids, p)} onclose={() => (open = null)} />
 {:else if open?.what === 'ref' && rows[open.id]?.element()}
   <PagePicker label="참조할 페이지" anchor={rows[open.id]?.element() as HTMLElement} except={editor.id} onpick={pickRef} onclose={closeRef} />
+{:else if open?.what === 'remind' && rows[open.id]?.element()}
+  <Popover label="리마인더" anchor={rows[open.id]?.element() as HTMLElement} width={360} onclose={closeRef}>
+    <ReminderMenu focus onpick={pickRemind} onclose={closeRef} />
+  </Popover>
+{:else if open?.what === 'when' && remindOf(open.id, open.at) !== undefined}
+  {#key open.el}
+    <Popover label="리마인더" anchor={open.el} width={360} onclose={() => (open = null)}>
+      <ReminderMenu focus value={remindOf(open.id, open.at)} onpick={pickRemind} onremove={() => pickRemind(null)} onclose={() => (open = null)} />
+    </Popover>
+  {/key}
 {:else if open?.what === 'file' && rows[open.id]?.element()}
   <FilePicker anchor={rows[open.id]?.element() as HTMLElement} onpick={pickFile} onclose={closeRef} />
 {/if}
