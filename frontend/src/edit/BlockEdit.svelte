@@ -80,6 +80,7 @@
   class:moving
   class:picked
   class:still={!isWritten(block)}
+  class:thumbed={block.t === 'file' && block.as === 'thumb'}
   data-block={block.id}
   bind:this={root}
   role="group"
@@ -122,8 +123,13 @@
   .blk { border-radius: var(--rc); }
   .blk.still { padding: 0; }
   .blk.still > .grip { top: 9px; }
+  .blk.upload > .grip { top: calc(50% - 10px); }
+  /* 높은 사진에서는 위쪽에 둔다 */
+  .blk.file > .grip { top: min(50% - 10px, 16px); }
   .blk:focus { outline: none; }
   .blk.still:focus::before, .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
+  /* 사진은 둘레의 선으로 보인다 */
+  .blk.thumbed:not(.picked):focus::before { content: none; }
   .blk:focus-within { z-index: 1; }
   .h1 { margin-top: 26px; }
   .h2 { margin-top: 16px; }
