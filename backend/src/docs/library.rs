@@ -231,6 +231,20 @@ impl Snapshot {
         Some(home.page()?.title.clone())
     }
 
+    /// 이 문서들이 가리키지만 없는 파일
+    pub fn missing_files<'a>(
+        &self,
+        paths: impl Iterator<Item = &'a String>,
+        known: &Known,
+    ) -> Vec<String> {
+        let all: BTreeSet<String> = paths
+            .filter_map(|p| self.docs.get(p))
+            .flat_map(|d| d.files())
+            .filter(|f| !known.files.contains(f))
+            .collect();
+        all.into_iter().collect()
+    }
+
     pub fn uses_file(&self, id: &str) -> bool {
         self.docs.values().any(|d| d.points_to(id))
     }

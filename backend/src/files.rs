@@ -9,11 +9,13 @@ use crate::config::CONFIG;
 use crate::core::db::{self, DbError, Row};
 use crate::docs::library::Snapshot;
 use crate::docs::paths::nfc;
-use crate::{params, pending, store};
+use crate::{image_size, params, pending, store};
 
 pub const MAX_SIZE: usize = 20 * 1024 * 1024;
 const MAX_NAME: usize = 150;
 pub const UNKNOWN: &str = "application/octet-stream";
+/// 화면에 주는 것
+const SHOWN: &str = "id, name, mime, size, width, height";
 
 // RFC 5987 의 attr-char
 const PLAIN: &AsciiSet = &NON_ALPHANUMERIC
@@ -83,8 +85,9 @@ pub fn clean_name(raw: &str) -> String {
     name.chars().take(keep).collect::<String>() + ext
 }
 
-pub fn disposition(name: &str, mime: &str) -> String {
-    let how = if opens_inline(mime) {
+/// `save` 는 여는 종류라도 내려받게 한다
+pub fn disposition(name: &str, mime: &str, save: bool) -> String {
+    let how = if opens_inline(mime) && !save {
         "inline"
     } else {
         "attachment"
@@ -104,6 +107,26 @@ pub fn new_id() -> String {
         .collect()
 }
 
+/// 가로와 세로를 모르는 이미지를 모두 잰다
+pub fn measure_all() -> db::Result<()> {
+    let sql = "SELECT id FROM files WHERE width IS NULL AND mime LIKE 'image/%'";
+    let rows = db::all(&db::conn(), sql, &[])?;
+    for id in rows.iter().filter_map(|r| db::text(r, "id")) {
+        let Ok(data) = std::fs::read(dir().join(id)) else {
+            continue;
+        };
+        if let Some((w, h)) = image_size::of(&data) {
+            let sql = "UPDATE files SET width = ?, height = ? WHERE id = ?";
+            db::run(
+                &db::conn(),
+                sql,
+                params![i64::from(w), i64::from(h), id.to_string()],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub fn ids() -> db::Result<HashSet<String>> {
     let rows = db::all(&db::conn(), "SELECT id FROM files", &[])?;
     Ok(rows
@@ -114,14 +137,14 @@ pub fn ids() -> db::Result<HashSet<String>> {
 
 /// 나중에 올린 것부터
 pub fn all() -> db::Result<Vec<Row>> {
-    let sql = "SELECT id, name, mime, size FROM files ORDER BY created_at DESC, rowid DESC";
-    db::all(&db::conn(), sql, &[])
+    let sql = format!("SELECT {SHOWN} FROM files ORDER BY created_at DESC, rowid DESC");
+    db::all(&db::conn(), &sql, &[])
 }
 
 pub fn find(id: &str) -> db::Result<Option<Row>> {
     db::get(
         &db::conn(),
-        "SELECT id, name, mime, size FROM files WHERE id = ?",
+        &format!("SELECT {SHOWN} FROM files WHERE id = ?"),
         params![id],
     )
 }

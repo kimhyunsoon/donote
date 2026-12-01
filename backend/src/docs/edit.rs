@@ -17,6 +17,8 @@ pub enum Refused {
     Changed(Value),
     /// 다른 페이지가 참조하고 있다
     Referenced(Vec<Value>),
+    /// 없는 파일을 가리킨다
+    NoFile(Vec<String>),
     Bad(String),
 }
 

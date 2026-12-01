@@ -45,7 +45,12 @@ pub fn apply(
             Ok(c) => c,
             Err(r) => return Ok(Outcome::Refused(r)),
         };
+        let paths: Vec<String> = changes.iter().map(|c| c.0.clone()).collect();
         let next = now.with(changes);
+        let missing = next.missing_files(paths.iter(), &known);
+        if !missing.is_empty() {
+            return Ok(Outcome::Refused(Refused::NoFile(missing)));
+        }
         let problems = next.problems(&known);
         if !problems.is_empty() {
             return Ok(Outcome::Invalid(problems));
@@ -76,7 +81,7 @@ impl Outcome {
             Outcome::Refused(Refused::Missing) => 404,
             Outcome::Refused(Refused::Changed(_) | Refused::Referenced(_)) => 409,
             Outcome::Refused(Refused::Bad(_)) => 400,
-            Outcome::Invalid(_) => 422,
+            Outcome::Invalid(_) | Outcome::Refused(Refused::NoFile(_)) => 422,
             Outcome::Locked | Outcome::Busy => 503,
         }
     }
@@ -92,6 +97,9 @@ impl Outcome {
             }
             Outcome::Refused(Refused::Referenced(pages)) => {
                 json!({ "error": "referenced", "pages": pages })
+            }
+            Outcome::Refused(Refused::NoFile(files)) => {
+                json!({ "error": "missing_files", "files": files })
             }
             Outcome::Refused(Refused::Bad(_)) => json!({ "error": "invalid_request" }),
             Outcome::Invalid(_) => json!({ "error": "invalid_documents" }),

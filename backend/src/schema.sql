@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS files (
   name          TEXT NOT NULL,
   mime          TEXT NOT NULL,
   size          INTEGER NOT NULL,
+  width         INTEGER,                  -- 화면에 보이는 가로와 세로. 이미지가 아니거나 알 수 없으면 NULL
+  height        INTEGER,
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

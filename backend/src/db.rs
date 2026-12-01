@@ -15,5 +15,11 @@ pub fn migrate() -> Result<()> {
     if db::get(&c, sql, &[])?.is_none() {
         db::exec(&c, "ALTER TABLE pending ADD COLUMN at INTEGER")?;
     }
+    if !db::columns(&c, "files")?.iter().any(|n| n == "width") {
+        db::exec(
+            &c,
+            "ALTER TABLE files ADD COLUMN width INTEGER; ALTER TABLE files ADD COLUMN height INTEGER",
+        )?;
+    }
     Ok(())
 }

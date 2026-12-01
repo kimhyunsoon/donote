@@ -191,6 +191,7 @@ async fn pages_blocks_and_files() {
         ("POST", "/api/pages/p_a/leave"),
         ("GET", "/api/search?q=a"),
         ("POST", "/api/files"),
+        ("GET", "/api/files"),
         ("GET", "/api/files/unused"),
         ("GET", "/api/files/abc"),
         ("DELETE", "/api/files/abc"),
@@ -738,6 +739,58 @@ async fn files(c: &Client, dir: &std::path::Path) {
     assert_eq!(c.delete(&at(&pdf)).await.0, 200);
     flush();
 
+    // 빈 파일과 파일이 아닌 것은 받지 않는다
+    let before = c.get("/api/files").await["files"].as_array().unwrap().len();
+    let (status, v) = c.upload("빈 것.txt", b"").await;
+    assert_eq!((status, &v["error"]), (400, &json!("file_empty")));
+    let wrong =
+        b"--XX\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\nx\r\n--XX--\r\n".to_vec();
+    let kind = "multipart/form-data; boundary=XX";
+    let res = c.send("POST", "/api/files", kind, wrong).await;
+    assert_eq!(res.status(), 400);
+    // 다 오지 않은 본문
+    let cut = b"--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\n\r\nhalf"
+        .to_vec();
+    let res = c.send("POST", "/api/files", kind, cut).await;
+    assert!(res.status().is_client_error() || res.status().is_server_error());
+    let (status, _) = c.post("/api/files", json!({ "file": "x" })).await;
+    assert_eq!(status, 406);
+    let all = c.get("/api/files").await;
+    assert_eq!(all["files"].as_array().unwrap().len(), before);
+
+    // 이미지의 크기를 알려 준다. 모르면 null
+    let (_, sized) = c.upload("크기.gif", b"GIF89a\x10\0\x20\0").await;
+    assert_eq!(
+        (&sized["width"], &sized["height"]),
+        (&json!(16), &json!(32))
+    );
+    assert_eq!(png["width"], Value::Null);
+    let first = &c.get("/api/files").await["files"][0];
+    assert_eq!((&first["id"], &first["width"]), (&sized["id"], &json!(16)));
+    // 여는 종류도 받을 수 있다
+    let res = c
+        .send("GET", &format!("{}?save=1", at(&sized)), "", vec![])
+        .await;
+    let named = res.headers()["content-disposition"].to_str().unwrap();
+    assert!(named.starts_with("attachment;"), "{named}");
+    assert_eq!(res.headers()[header::CONTENT_TYPE], "image/gif");
+
+    file_blocks(c, &id(&sized)).await;
+
+    // 크기를 모르는 예전 이미지는 켤 때 잰다
+    let clear = "UPDATE files SET width = NULL, height = NULL";
+    donote_backend::core::db::exec(&donote_backend::core::db::conn(), clear).unwrap();
+    donote_backend::files::measure_all().unwrap();
+    let list = c.get("/api/files").await;
+    let one = list["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == sized["id"]);
+    assert_eq!(one.unwrap()["height"], 32);
+
+    flush();
+
     // 형식이 깨진 문서가 가리키는 파일도 지우지 않고, 저장도 하지 않는다
     let clean = head();
     let bad = store::repo().dir().join("pages/p_bad.jsonl");
@@ -748,6 +801,78 @@ async fn files(c: &Client, dir: &std::path::Path) {
     let put = json!([{ "op": "insert", "after": null, "block": text("b_y", "x") }]);
     assert_eq!(c.ops("p_box", put).await.0, 422);
     git(&["reset", "-q", "--hard", &clean]);
+}
+
+/// 여러 기기가 같은 파일 블럭을 고치거나 그사이 페이지와 파일이 사라진 경우
+async fn file_blocks(c: &Client, file: &str) {
+    let thumb = |w: i64| json!({ "id": "b_th", "t": "file", "file": file, "as": "thumb", "w": w });
+    let put = json!([{ "op": "insert", "after": null, "block": thumb(300) }]);
+    c.ok("p_box", put.clone()).await;
+    // 같은 것이 다시 와도 한 번만 들어간다
+    c.ok("p_box", put).await;
+    let rev = c.rev("p_box", "b_th").await;
+    let set = |rev: &Value, block: Value| json!([{ "op": "set", "rev": rev, "block": block }]);
+    c.ok("p_box", set(&rev, thumb(480))).await;
+    // 낡은 rev 로 고치면 지금 내용을 준다
+    let plain = json!({ "id": "b_th", "t": "file", "file": file, "as": "file" });
+    let (status, v) = c.ops("p_box", set(&rev, plain.clone())).await;
+    assert_eq!((status, &v["error"]), (409, &json!("changed")));
+    assert_eq!(v["blocks"]["b_th"]["w"], 480);
+    // 같은 값이면 낡은 rev 라도 된다
+    c.ok("p_box", set(&rev, thumb(480))).await;
+    let (status, _) = c
+        .ops(
+            "p_box",
+            json!([{ "op": "remove", "id": "b_th", "rev": rev }]),
+        )
+        .await;
+    assert_eq!(status, 409);
+    let now = c.rev("p_box", "b_th").await;
+    c.ok("p_box", set(&now, plain)).await;
+    assert_eq!(c.block("p_box", "b_th").await.get("w"), None);
+    let now = c.rev("p_box", "b_th").await;
+    for bad in [
+        json!({ "id": "b_th", "t": "file", "file": file, "as": "file", "w": 300 }),
+        thumb(47),
+        thumb(4001),
+        json!({ "id": "b_th", "t": "file", "file": file, "as": "thumb", "w": 300.5 }),
+        json!({ "id": "b_th", "t": "file", "file": file, "as": "big" }),
+        json!({ "id": "b_th", "t": "file", "file": "../x", "as": "file" }),
+        json!({ "id": "b_th", "t": "upload", "up": "u_1" }),
+        json!({ "id": "b_th", "t": "text", "c": [{ "up": "u_1" }] }),
+    ] {
+        assert_eq!(c.ops("p_box", set(&now, bad.clone())).await.0, 400, "{bad}");
+    }
+
+    // 없는 파일을 가리키면 어느 파일인지 알려 주고 아무것도 저장하지 않는다
+    let mixed = json!([
+        { "op": "insert", "after": null, "block": text("b_mix", "글") },
+        { "op": "insert", "after": null, "block": { "id": "b_no", "t": "file", "file": "gone1", "as": "file" } },
+        { "op": "insert", "after": null, "block": { "id": "b_no2", "t": "text", "c": [{ "file": "gone2" }] } },
+    ]);
+    let (status, v) = c.ops("p_box", mixed).await;
+    assert_eq!((status, &v["error"]), (422, &json!("missing_files")));
+    assert_eq!(v["files"], json!(["gone1", "gone2"]));
+    assert!(!c.order("p_box").await.contains(&"b_mix".to_string()));
+
+    // 올리는 동안 페이지가 지워지면 파일은 안 쓰는 파일로 남는다
+    let new = json!({ "id": "p_away", "title": "곧 지울 페이지" });
+    assert_eq!(c.post("/api/pages", new).await.0, 201);
+    let (_, up) = c.upload("늦은 것.gif", b"GIF89a\x01\0\x01\0").await;
+    assert_eq!(c.delete("/api/pages/p_away").await.0, 200);
+    let block = json!({ "id": "b_late", "t": "file", "file": up["id"], "as": "thumb" });
+    let put = json!([{ "op": "insert", "after": null, "block": block }]);
+    assert_eq!(c.ops("p_away", put).await.0, 404);
+    let unused = c.get("/api/files/unused").await;
+    assert_eq!(unused["files"][0]["id"], up["id"]);
+
+    // 올린 뒤 저장하기 전에 파일이 지워졌다
+    let at = format!("/api/files/{}", up["id"].as_str().unwrap());
+    assert_eq!(c.delete(&at).await.0, 200);
+    let block = json!({ "id": "b_late", "t": "file", "file": up["id"], "as": "thumb" });
+    let put = json!([{ "op": "insert", "after": null, "block": block }]);
+    let (status, v) = c.ops("p_box", put).await;
+    assert_eq!((status, &v["files"]), (422, &json!([up["id"]])));
 }
 
 async fn broken(c: &Client) {
