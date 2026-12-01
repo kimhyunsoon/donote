@@ -4,10 +4,9 @@
   import { trackVisualViewport } from '../lib/visual-viewport';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf } from '../shell/crumbs';
-  import PageList from '../shell/PageList.svelte';
+  import Home from '../shell/home/Home.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import Settings from '../shell/Settings.svelte';
-  import { library } from '../stores/library.svelte';
   import { href, router } from '../stores/route.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Button from '../ui/Button.svelte';
@@ -47,7 +46,7 @@
     {:else if view.name === 'page'}
       <PageView />
     {:else}
-      <PageList nodes={library.tree.nodes} />
+      <Home />
     {/if}
   </main>
 

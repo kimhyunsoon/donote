@@ -441,6 +441,7 @@ export class Editor {
       try {
         const res = await api<Saved>(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops }) });
         this.#tries = 0;
+        if (network.down) void network.check();
         const named = ops.find((o) => o.op === 'head') as (Head & Record<string, unknown>) | undefined;
         const before = this.#head.rev;
         if (named) this.#head = { title: named.title, icon: named.icon, rev: res.head };

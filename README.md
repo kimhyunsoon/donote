@@ -80,6 +80,10 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 
 폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀이 함께 쓰는 화면은 `shell/`, 부품은 `ui/`, 문서 조각은 `parts/` 에 있다.
 
+블럭 편집은 `edit/` 에 있고 1024px 이상에서만 한다(모바일은 열람과 체크박스). 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다.
+
+저장은 `stores/editor.svelte.ts` 가 화면의 블럭과 마지막으로 저장된 블럭을 견줘 다른 것만 연산으로 보낸다. 글자는 0.4초 멈추면 보낸다. 409 이면 페이지를 다시 읽어 블럭마다 합치고(`lib/merge.ts`), 같은 글을 다르게 바꿨을 때만 어느 쪽을 쓸지 고르게 한다. 보내지 못한 글은 페이지를 떠나도 메모리에 남고 연결되면 다시 보낸다.
+
 색과 글자 크기는 `styles/tokens.css` 에만 적는다. 구분 색의 번호는 문서에 저장되므로 순서를 바꾸지 않는다. 부품은 개발 서버의 http://localhost:4447/dev.html 에서 한꺼번에 본다(빌드에는 들어가지 않는다).
 
 아이콘은 Phosphor duotone(MIT), 글꼴은 IBM Plex Sans KR(OFL)이고 앱에 들어 있다. 라이선스는 `frontend/public/licenses` 에 있다.

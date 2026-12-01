@@ -315,7 +315,10 @@
     let yes: boolean;
     if (b.t === 'page') yes = await askPage(b.page, titleOf(editor.page.pages[b.page] ?? { title: '' }));
     else yes = await confirm.ask({ title: '이 표를 지울까요', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
-    if (!yes) return;
+    if (!yes) {
+      void go({ id: b.id, at: 0 });
+      return;
+    }
     try {
       if (!(await editor.destroy(b.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
       else if (b.t === 'page') pages.drop(b.page);

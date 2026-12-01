@@ -2,10 +2,9 @@
   import { ApiError } from '../lib/api';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf } from '../shell/crumbs';
-  import PageList from '../shell/PageList.svelte';
+  import Home from '../shell/home/Home.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import Settings from '../shell/Settings.svelte';
-  import { library } from '../stores/library.svelte';
   import { pages } from '../stores/pages.svelte';
   import { href, router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -89,8 +88,7 @@
     {:else if view.name === 'page'}
       <PageView />
     {:else}
-      <p class="sub cap-home">페이지</p>
-      <PageList nodes={library.tree.nodes} />
+      <Home />
     {/if}
   </main>
 </div>
@@ -109,15 +107,14 @@
 </div>
 
 <style>
-  .shell { position: fixed; inset: 0; overflow-y: auto; }
+  /* 쓰는 자리가 아래 막대에 가리지 않게 한다 */
+  .shell { position: fixed; inset: 0; overflow-y: auto; scroll-padding-bottom: 120px; }
   header { display: flex; align-items: center; gap: 38px; min-height: 92px; padding: 14px 40px 0; flex-shrink: 0; }
   header.home { padding: 29px var(--gutter) 0; min-height: 124px; align-items: flex-start; }
   .brand { display: flex; align-items: center; min-height: 44px; border-radius: var(--rc); }
   main { padding: 0 40px 120px; }
   .home, .page, .settings { padding: 0 var(--gutter) 140px; }
   .page, .settings { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; }
-  .home > :global(ul) { max-width: 560px; }
-  .cap-home { margin-bottom: 14px; }
   .dock { position: fixed; left: 0; right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
   .panel { width: min(var(--page), calc(100vw - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; animation: rise 0.14s ease-out; }

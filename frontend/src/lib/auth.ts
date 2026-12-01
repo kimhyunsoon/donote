@@ -1,3 +1,4 @@
+import { home } from '../stores/home.svelte';
 import { library } from '../stores/library.svelte';
 import { pages } from '../stores/pages.svelte';
 import { router } from '../stores/route.svelte';
@@ -32,6 +33,7 @@ export async function logout(): Promise<boolean> {
   if (!(await pages.flush())) return false;
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
+  home.clear();
   library.clear();
   pages.clear();
   search.clear();
