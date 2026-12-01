@@ -111,6 +111,11 @@ export function kindOf(c: Column, v: CellValue | undefined): Kind | undefined {
   return c.kinds?.find((k) => k.id === v);
 }
 
+/** 이 표의 모든 구분 */
+export function kindsIn(t: Table | undefined): Kind[] {
+  return (t?.cols ?? []).flatMap((c) => c.kinds ?? []);
+}
+
 export function money(n: number): string {
   return n.toLocaleString('ko-KR');
 }
