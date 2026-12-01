@@ -2,6 +2,7 @@ pub mod auth;
 pub mod backup;
 pub mod files;
 pub mod jobs;
+pub mod notices;
 pub mod pages;
 
 use serde_json::json;
@@ -17,6 +18,7 @@ pub fn build() -> Routes {
     backup::register(&mut r);
     pages::register(&mut r);
     jobs::register(&mut r);
+    notices::register(&mut r);
     r.enable_multipart();
     files::register(&mut r);
     r

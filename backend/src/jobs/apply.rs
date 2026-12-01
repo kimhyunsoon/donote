@@ -3,6 +3,7 @@ use crate::docs::check::{self, Docs, Files, Known};
 use crate::docs::merge;
 use crate::docs::repo::{Author, Error};
 use crate::jobs::table::{self, Job};
+use crate::notices::mentions::Change;
 use crate::store;
 
 pub type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -55,7 +56,13 @@ pub fn apply(job: &Job, base: Option<&str>, before: &Docs, result: &Docs) -> Res
                 return Ok(Applied::Conflict);
             }
         };
-        match writer.commit(now.commit.as_deref(), &docs, Author::Claude, &message) {
+        match writer.commit(
+            now.commit.as_deref(),
+            &docs,
+            Author::Claude,
+            &message,
+            Change::By(None),
+        ) {
             Ok(c) => return Ok(Applied::Saved(c)),
             Err(Error::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
@@ -121,7 +128,13 @@ pub fn revert(id: i64) -> Result<Reverted> {
                 });
             }
         };
-        match writer.commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
+        match writer.commit(
+            now.commit.as_deref(),
+            &docs,
+            Author::Manual,
+            &message,
+            Change::Back,
+        ) {
             Ok(_) => {
                 table::reverted(id)?;
                 return Ok(Reverted::Done);

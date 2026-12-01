@@ -9,3 +9,4 @@ pub mod multipart;
 pub mod password;
 pub mod session;
 pub mod static_files;
+pub mod webpush;

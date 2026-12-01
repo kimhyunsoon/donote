@@ -103,8 +103,9 @@ async fn save(
     change: impl Fn(&mut Draft) -> Result<(), Refused> + Send + 'static,
 ) -> HResult {
     let tab = req.header("x-tab").and_then(socket::tab_id);
+    let user = req.user_id();
     let (out, body) = blocking(move || {
-        let out = edits::apply(commit, tab.as_deref(), change)?;
+        let out = edits::apply(commit, tab.as_deref(), user, change)?;
         let mut body = out.body();
         if let Outcome::Saved(s) = &out
             && let Some(p) = s.after.page(&id)

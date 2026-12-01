@@ -10,6 +10,7 @@ pub mod edits;
 pub mod files;
 pub mod image_size;
 pub mod jobs;
+pub mod notices;
 pub mod pending;
 pub mod routes;
 pub mod server;

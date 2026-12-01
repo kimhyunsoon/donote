@@ -64,6 +64,64 @@ CREATE TABLE IF NOT EXISTS job_events (
   UNIQUE (job_id, seq)
 );
 
+-- 멘션과 리마인더 알림. place 는 블럭 id 이거나 '표 행 열' 이다
+CREATE TABLE IF NOT EXISTS notices (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  type       TEXT NOT NULL,               -- mention, remind
+  by_user    INTEGER,                     -- 부른 사용자. 리마인더거나 모르면 NULL
+  place      TEXT NOT NULL,
+  page       TEXT NOT NULL,               -- 알린 때의 페이지
+  title      TEXT NOT NULL,
+  text       TEXT NOT NULL,
+  at         TEXT NOT NULL,               -- 한국 시각. 리마인더는 정한 때
+  read_at    TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS notices_user ON notices (user_id, id);
+
+-- 이 자리에서 이 사용자를 부른 적이 있다. due(ms)가 있으면 아직 알리지 않았다
+CREATE TABLE IF NOT EXISTS mentions (
+  place   TEXT NOT NULL,
+  user_id INTEGER NOT NULL,
+  by_user INTEGER,
+  due     INTEGER,
+  until   INTEGER,                        -- 더 고쳐도 이때(ms)에는 알린다
+  PRIMARY KEY (place, user_id)
+);
+
+-- 알린 리마인더. 오래된 것은 지운다
+CREATE TABLE IF NOT EXISTS reminded (
+  place TEXT NOT NULL,
+  at    TEXT NOT NULL,
+  PRIMARY KEY (place, at)
+);
+
+-- 리마인더를 마지막으로 확인한 한국 시각 (한 줄)
+CREATE TABLE IF NOT EXISTS reminder_clock (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  at TEXT NOT NULL
+);
+
+-- 푸시를 받는 기기
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT NOT NULL,
+  auth       TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 보낼 푸시. 화면에서 이미 본 기기의 것은 뺀다
+CREATE TABLE IF NOT EXISTS pushes (
+  notice_id       INTEGER NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+  subscription_id INTEGER NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+  due             INTEGER NOT NULL,       -- ms
+  tries           INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (notice_id, subscription_id)
+);
+
 -- 마지막으로 성공한 문서 백업 (한 줄)
 CREATE TABLE IF NOT EXISTS backup (
   id    INTEGER PRIMARY KEY CHECK (id = 1),

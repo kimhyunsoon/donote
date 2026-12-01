@@ -40,6 +40,10 @@ enum Event {
         tab: Option<String>,
         texts: Vec<Utf8Bytes>,
     },
+    /// 이 사용자의 알림
+    Notice { user: i64, text: Utf8Bytes },
+    /// 요청의 상태나 하던 일이 바뀌었다
+    Job(Utf8Bytes),
     /// 끝난 세션이 있다
     Sessions,
 }
@@ -55,6 +59,17 @@ pub fn notify(tab: Option<&str>, notices: &[Notice]) {
     let texts = notices.iter().map(|n| n.text().into()).collect();
     let tab = tab.map(String::from);
     let _ = EVENTS.send(Arc::new(Event::Changed { tab, texts }));
+}
+
+/// 새 알림이나 읽은 알림. 0 은 모두
+pub fn notice(user: i64, id: i64) {
+    let text = json!({ "notice": id }).to_string().into();
+    let _ = EVENTS.send(Arc::new(Event::Notice { user, text }));
+}
+
+pub fn job(id: i64) {
+    let text = json!({ "job": id }).to_string().into();
+    let _ = EVENTS.send(Arc::new(Event::Job(text)));
 }
 
 /// 세션을 끝낸 뒤에 부른다
@@ -206,12 +221,13 @@ async fn run(
                 if !who.signed_in() {
                     return close(socket, SIGNED_OUT).await;
                 }
-                let Event::Changed { tab: from, texts } = event.as_ref() else {
-                    continue;
+                let texts = match event.as_ref() {
+                    Event::Changed { tab: from, .. } if from.is_some() && *from == tab => continue,
+                    Event::Changed { texts, .. } => texts.as_slice(),
+                    Event::Notice { user, .. } if *user != who.user => continue,
+                    Event::Notice { text, .. } | Event::Job(text) => std::slice::from_ref(text),
+                    Event::Sessions => continue,
                 };
-                if from.is_some() && *from == tab {
-                    continue;
-                }
                 for text in texts {
                     if !send(&mut socket, Message::Text(text.clone())).await {
                         return;
