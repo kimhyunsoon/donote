@@ -3,7 +3,7 @@
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
 
-  let { value, onpick }: { value: PageIcon; onpick: (icon: PageIcon) => void } = $props();
+  let { value, onpick }: { value: PageIcon | undefined; onpick: (icon: PageIcon) => void } = $props();
 
   const FEW = 16;
   const all = Object.keys(PAGE_ICONS) as PageIcon[];

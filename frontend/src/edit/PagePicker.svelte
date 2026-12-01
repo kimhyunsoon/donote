@@ -1,0 +1,57 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { filterItems, type MenuItem } from '../lib/menu';
+  import { iconOf, titleOf, type PageName, type PageNode } from '../lib/page';
+  import { library } from '../stores/library.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import Popover from '../ui/Popover.svelte';
+  import TextField from '../ui/TextField.svelte';
+
+  interface Props {
+    label: string;
+    anchor: HTMLElement;
+    /** 고를 수 없는 페이지. 그 안쪽 페이지도 고를 수 없다 */
+    without?: string;
+    /** 고를 수 없는 페이지 하나 */
+    except?: string;
+    onpick: (page: PageName) => void;
+    onclose: () => void;
+  }
+  let { label, anchor, without, except, onpick, onclose }: Props = $props();
+
+  let query = $state('');
+  let menu: Menu | undefined = $state();
+  let input: HTMLInputElement | undefined = $state();
+
+  function list(nodes: readonly PageNode[], path: string[]): { node: PageNode; item: MenuItem }[] {
+    return nodes
+      .filter((n) => n.id !== without)
+      .flatMap((n) => {
+        const item = { id: n.id, label: titleOf(n), icon: iconOf(n), end: path.join(' / ') };
+        const rest = list(n.children, [...path, titleOf(n)]);
+        return n.broken || n.id === except ? rest : [{ node: n, item }, ...rest];
+      });
+  }
+
+  const all = $derived(list(library.tree.nodes, []));
+  const items = $derived(filterItems(all.map((a) => a.item), query));
+
+  onMount(() => {
+    void library.load();
+    void tick().then(() => input?.focus());
+  });
+
+  function pick(id: string): void {
+    const found = all.find((a) => a.node.id === id)?.node;
+    if (found) onpick({ id: found.id, title: found.title, icon: found.icon });
+  }
+</script>
+
+<Popover {label} {anchor} width={360} {onclose}>
+  <TextField {label} icon="magnifying-glass" bind:el={input} bind:value={query} onkeydown={(e) => menu?.handleKey(e)} />
+  <div class="list"><Menu bind:this={menu} {label} {items} empty="찾는 페이지가 없어요" onpick={pick} {onclose} /></div>
+</Popover>
+
+<style>
+  .list { max-height: 320px; margin-top: 8px; overflow-y: auto; }
+</style>

@@ -60,6 +60,8 @@
   height: 20px;
   background: radial-gradient(circle, var(--sub) 1.4px, transparent 1.8px) 0 0 / 7px 7px;
 }
+/* 보이는 점보다 누르는 곳이 넓다 */
+.blk > button.grip::after { content: ''; position: absolute; inset: -6px -8px; }
 
 /* 표 블럭 */
 .tb { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }

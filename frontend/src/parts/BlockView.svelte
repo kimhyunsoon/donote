@@ -3,6 +3,7 @@
   import { fileUrl, isImage } from '../lib/files';
   import { own, type Block, type Page } from '../lib/page';
   import { viewport } from '../stores/viewport.svelte';
+  import CheckBox from '../ui/CheckBox.svelte';
   import Icon from '../ui/Icon.svelte';
   import CheckMark from './CheckMark.svelte';
   import FileChip from './FileChip.svelte';
@@ -16,8 +17,10 @@
     block: Block;
     /** 번호 목록에서 몇 번째인지 */
     number: number;
+    /** 체크박스를 누를 수 있을 때 */
+    oncheck?: () => void;
   }
-  let { page, block, number }: Props = $props();
+  let { page, block, number, oncheck }: Props = $props();
 
   // 읽지 못한 이미지는 파일로 보인다
   let failed = $state<string | null>(null);
@@ -27,7 +30,9 @@
   <svelte:element this={`h${block.level + 1}`} class="blk disp h{block.level}"><Pieces {page} pieces={block.c} /></svelte:element>
 {:else if block.t === 'check'}
   <div class="blk item">
-    <span class="mark"><CheckMark checked={block.on} label={block.on ? '함' : '안 함'} /></span>
+    <span class="mark">
+      {#if oncheck}<CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} />{:else}<CheckMark checked={block.on} label={block.on ? '함' : '안 함'} />{/if}
+    </span>
     <span class="grow" class:off={block.on}><Pieces {page} pieces={block.c} /></span>
   </div>
 {:else if block.t === 'bullet' || block.t === 'number'}

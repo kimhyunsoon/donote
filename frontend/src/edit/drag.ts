@@ -1,0 +1,91 @@
+/** 놓일 자리를 보이는 선 */
+export interface Drop {
+  id: string;
+  y: number;
+}
+
+interface Handlers {
+  onmove: (drop: Drop) => void;
+  /** 이 블럭 다음에 놓는다. null 은 맨 앞, undefined 는 놓지 않음 */
+  onend: (after: string | null | undefined) => void;
+}
+
+const START = 5;
+const EDGE = 70;
+
+/** 손잡이를 누른 때부터 놓을 때까지 */
+export function dragBlock(e: PointerEvent, body: HTMLElement, id: string, on: Handlers): void {
+  const grip = e.currentTarget as HTMLElement;
+  const scroller = body.closest<HTMLElement>('[data-scroll]');
+  const from = { x: e.clientX, y: e.clientY };
+  let y = e.clientY;
+  let active = false;
+  let after: string | null | undefined;
+  let frame = 0;
+
+  function find(): void {
+    const top = body.getBoundingClientRect().top;
+    const rows = [...body.querySelectorAll<HTMLElement>(':scope > [data-block]')];
+    let prev: string | null = null;
+    let line = 0;
+    for (const el of rows) {
+      const r = el.getBoundingClientRect();
+      if (y < r.top + r.height / 2) break;
+      prev = el.dataset.block ?? null;
+      line = r.bottom - top;
+    }
+    if (prev === null && rows[0]) line = rows[0].getBoundingClientRect().top - top;
+    after = prev;
+    on.onmove({ id, y: line });
+  }
+
+  // 위아래 가장자리에서는 화면을 굴린다
+  function roll(): void {
+    frame = requestAnimationFrame(roll);
+    const by = y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - (innerHeight - EDGE) : 0;
+    if (by === 0 || !scroller) return;
+    scroller.scrollBy(0, by / 5);
+    find();
+  }
+
+  function move(m: PointerEvent): void {
+    y = m.clientY;
+    if (!active) {
+      if (Math.hypot(m.clientX - from.x, m.clientY - from.y) < START) return;
+      active = true;
+      frame = requestAnimationFrame(roll);
+    }
+    find();
+  }
+
+  function stop(): void {
+    cancelAnimationFrame(frame);
+    grip.removeEventListener('pointermove', move);
+    grip.removeEventListener('pointerup', up);
+    grip.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', key, true);
+  }
+
+  function up(): void {
+    stop();
+    on.onend(active && after !== id ? after : undefined);
+  }
+
+  function cancel(): void {
+    stop();
+    on.onend(undefined);
+  }
+
+  function key(k: KeyboardEvent): void {
+    if (k.key !== 'Escape' || !active) return;
+    k.preventDefault();
+    k.stopPropagation();
+    cancel();
+  }
+
+  grip.setPointerCapture(e.pointerId);
+  grip.addEventListener('pointermove', move);
+  grip.addEventListener('pointerup', up);
+  grip.addEventListener('pointercancel', cancel);
+  window.addEventListener('keydown', key, true);
+}

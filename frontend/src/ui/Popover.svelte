@@ -6,10 +6,12 @@
     /** 이 칸의 아래에 붙는다. 자리가 모자라면 위에 붙는다 */
     anchor: HTMLElement;
     width?: number;
+    /** 글을 쓰는 중에 뜨면 초점을 가져가지 않는다 */
+    focus?: boolean;
     onclose: () => void;
     children: Snippet;
   }
-  let { label, anchor, width = 300, onclose, children }: Props = $props();
+  let { label, anchor, width = 300, focus = true, onclose, children }: Props = $props();
 
   const GAP = 6;
   const EDGE = 12;
@@ -38,10 +40,10 @@
     place();
     const watch = new ResizeObserver(place);
     watch.observe(root);
-    if (!root.contains(document.activeElement)) root.focus({ preventScroll: true });
+    if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
       watch.disconnect();
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      if (focus && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   });
 

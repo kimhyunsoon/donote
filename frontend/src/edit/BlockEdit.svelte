@@ -1,0 +1,129 @@
+<script lang="ts">
+  import { allowsBreaks, isWritten } from '../lib/blocks';
+  import type { Block, Page, Piece } from '../lib/page';
+  import { textOf } from '../lib/pieces';
+  import BlockView from '../parts/BlockView.svelte';
+  import type { Conflict } from '../lib/merge';
+  import CheckBox from '../ui/CheckBox.svelte';
+  import ConflictChoice from '../ui/ConflictChoice.svelte';
+  import type { Span } from './dom';
+  import Line from './Line.svelte';
+
+  interface Props {
+    page: Page;
+    block: Block;
+    number: number;
+    conflict: Conflict | undefined;
+    /** 지금 글을 쓰고 있는 블럭 */
+    current: boolean;
+    /** 끌고 있는 블럭 */
+    moving: boolean;
+    onwrite: (c: Piece[]) => void;
+    oncheck: () => void;
+    onkey: (e: KeyboardEvent, at: Span) => void;
+    onenter: (at: Span) => void;
+    ontyped: (at: number) => void;
+    onmoved: (at: number) => void;
+    onpaste: (text: string, at: Span) => void;
+    onfocus: () => void;
+    /** 글 칸이 아닌 블럭과 손잡이에서 누른 키 */
+    onblockkey: (e: KeyboardEvent, where: 'block' | 'grip') => void;
+    ongrip: (e: PointerEvent) => void;
+    onresolve: (which: 'mine' | 'saved') => void;
+  }
+  let {
+    page, block, number, conflict, current, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblockkey, ongrip, onresolve,
+  }: Props = $props();
+
+  const NAMES: Record<Block['t'], string> = {
+    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표',
+  };
+  const TITLES = ['큰 제목', '중간 제목', '작은 제목'];
+
+  let line: Line | undefined = $state();
+  let root: HTMLElement | undefined = $state();
+  let grip: HTMLElement | undefined = $state();
+
+  const label = $derived(block.t === 'heading' ? (TITLES[block.level - 1] as string) : NAMES[block.t]);
+  const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : label);
+
+  export function focus(at: number): void {
+    if (line) line.focus(at);
+    else {
+      root?.focus({ preventScroll: true });
+      root?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  export function focusGrip(): void {
+    grip?.focus();
+  }
+
+  export function element(): HTMLElement | undefined {
+    return root;
+  }
+
+  function plain(b: Block | null): string | null {
+    return b && 'c' in b ? textOf(b.c).replaceAll('￼', '[...]') : b ? '' : null;
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+  class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''}"
+  class:moving
+  class:still={!isWritten(block)}
+  data-block={block.id}
+  bind:this={root}
+  role="group"
+  tabindex={isWritten(block) ? undefined : -1}
+  aria-label={label}
+  onkeydown={(e) => e.target === root && onblockkey(e, 'block')}
+  onfocusin={(e) => e.target === root && onfocus()}
+>
+  <button
+    type="button"
+    class="grip"
+    tabindex="-1"
+    aria-label="블럭 메뉴"
+    aria-haspopup="menu"
+    bind:this={grip}
+    onpointerdown={ongrip}
+    onkeydown={(e) => onblockkey(e, 'grip')}
+  ></button>
+  {#if conflict}
+    <ConflictChoice mine={plain(block) ?? ''} saved={plain(conflict.saved)} savedAt={page.at} onpick={onresolve} />
+  {:else if isWritten(block)}
+    <div class="row" class:off={block.t === 'check' && block.on}>
+      {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} /></span>
+      {:else if block.t === 'bullet' || block.t === 'number'}<span class="num">{block.t === 'bullet' ? '-' : `${number}.`}</span>{/if}
+      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfocus} /></div>
+    </div>
+  {:else}
+    <BlockView {page} {block} {number} />
+  {/if}
+</div>
+
+<style>
+  .blk { border-radius: var(--rc); }
+  .blk.still { padding: 0; }
+  .blk.still > .grip { top: 9px; }
+  .blk:focus { outline: none; }
+  .blk.still:focus::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
+  .blk:focus-within { z-index: 1; }
+  .h1 { margin-top: 26px; }
+  .h2 { margin-top: 16px; }
+  .h3 { margin-top: 10px; }
+  .h1 > .grip { top: 13px; }
+  .h2 > .grip { top: 10px; }
+  .moving { opacity: 0.4; }
+  .row { display: flex; align-items: flex-start; gap: 10px; }
+  .bullet .row, .number .row { gap: 8px; }
+  .mark { display: grid; place-items: center; height: 1.65em; flex-shrink: 0; }
+  .heading :global(.line) { min-height: 1.3em; }
+  .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity 0.1s; }
+  .blk:hover > .grip, .grip:focus-visible, .blk:focus-within > .grip { opacity: 1; }
+  @media (hover: none) {
+    .grip { opacity: 0.6; }
+  }
+</style>

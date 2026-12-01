@@ -1,11 +1,14 @@
 <script lang="ts">
+  import { ApiError } from '../lib/api';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf } from '../shell/crumbs';
   import PageList from '../shell/PageList.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import Settings from '../shell/Settings.svelte';
   import { library } from '../stores/library.svelte';
+  import { pages } from '../stores/pages.svelte';
   import { href, router } from '../stores/route.svelte';
+  import { toast } from '../stores/toast.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Logo from '../ui/Logo.svelte';
@@ -22,6 +25,23 @@
     else if (id === 'home' || id === 'settings') {
       panel = null;
       router.go({ name: id });
+    } else if (id === 'new') {
+      panel = null;
+      void create();
+    }
+  }
+
+  let creating = false;
+
+  async function create(): Promise<void> {
+    if (creating) return;
+    creating = true;
+    try {
+      router.go({ name: 'page', id: (await pages.create()).id });
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : '페이지를 만들지 못했어요');
+    } finally {
+      creating = false;
     }
   }
 
@@ -57,7 +77,7 @@
 
 <svelte:window {onkeydown} onpointerdown={outside} ondragover={block} ondrop={block} />
 
-<div class="shell">
+<div class="shell" data-scroll>
   <header class:home={view.name === 'home'}>
     <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo /></a>
     {#if view.name !== 'home'}<Breadcrumb items={crumbsOf(view)} />{/if}
@@ -85,7 +105,7 @@
       {/if}
     </div>
   {/if}
-  <Dock {active} unread={0} off={['new', 'ai']} onpick={pick} />
+  <Dock {active} unread={0} off={['ai']} onpick={pick} />
 </div>
 
 <style>
