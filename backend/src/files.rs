@@ -7,10 +7,9 @@ use serde_json::{Map, Value};
 
 use crate::config::CONFIG;
 use crate::core::db::{self, DbError, Row};
-use crate::docs::edit::mentions;
 use crate::docs::library::Snapshot;
 use crate::docs::paths::nfc;
-use crate::{params, store};
+use crate::{params, pending, store};
 
 pub const MAX_SIZE: usize = 20 * 1024 * 1024;
 const MAX_NAME: usize = 150;
@@ -127,22 +126,16 @@ pub fn find(id: &str) -> db::Result<Option<Row>> {
     )
 }
 
-fn used(s: &Snapshot, id: &str) -> bool {
-    s.docs.values().any(|d| mentions(&d.text, &d.files, id))
-}
-
-fn snapshot() -> db::Result<std::sync::Arc<Snapshot>> {
-    store::repo()
-        .snapshot()
-        .map_err(|e| DbError::msg(e.to_string()))
+fn current() -> db::Result<std::sync::Arc<Snapshot>> {
+    pending::current().map_err(|e| DbError::msg(e.to_string()))
 }
 
 /// 지금 문서가 가리키지 않는 파일. 나중에 올린 것이 먼저다
 pub fn unused() -> db::Result<Vec<Map<String, Value>>> {
-    let s = snapshot()?;
+    let s = current()?;
     Ok(all()?
         .into_iter()
-        .filter(|r| !used(&s, db::text(r, "id").unwrap_or("")))
+        .filter(|r| !s.uses_file(db::text(r, "id").unwrap_or("")))
         .collect())
 }
 
@@ -158,7 +151,7 @@ pub fn remove(id: &str) -> db::Result<Removed> {
     if find(id)?.is_none() {
         return Ok(Removed::Missing);
     }
-    if used(&*snapshot()?, id) {
+    if current()?.uses_file(id) {
         return Ok(Removed::InUse);
     }
     db::run(&db::conn(), "DELETE FROM files WHERE id = ?", params![id])?;

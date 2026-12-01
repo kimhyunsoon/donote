@@ -63,10 +63,9 @@ async fn login_then_documents_then_logout() {
     assert_eq!(res.status(), 200);
 
     for path in [
-        "/api/tree",
-        "/api/docs?path=/a.md",
+        "/api/pages",
+        "/api/pages/p_a",
         "/api/search?q=a",
-        "/api/events?from=2026-12-01&to=2026-12-31",
         "/api/auth/me",
     ] {
         let res = send(&app, "GET", path, None, None).await;
@@ -86,12 +85,12 @@ async fn login_then_documents_then_logout() {
     let res = send(&app, "GET", "/api/auth/me", Some(&cookie), None).await;
     assert_eq!(json_of(res).await["username"], "tester");
 
-    let res = send(&app, "GET", "/api/tree", Some(&cookie), None).await;
+    let res = send(&app, "GET", "/api/pages", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);
-    assert_eq!(json_of(res).await, json!({ "commit": null, "nodes": [] }));
+    assert_eq!(json_of(res).await["nodes"], json!([]));
 
-    let text = "# 글\n\n[파일](file:f1)\n";
-    let docs = BTreeMap::from([("/폴더/글.md".to_string(), text.to_string())]);
+    let text = "{\"v\":1,\"title\":\"글\",\"icon\":null,\"parent\":null}\n{\"id\":\"b_1\",\"t\":\"text\",\"c\":[{\"user\":1},{\"file\":\"f1\"}]}\n";
+    let docs = BTreeMap::from([("/pages/p_a.jsonl".to_string(), text.to_string())]);
     store::repo()
         .commit(None, &docs, Author::Manual, "x")
         .unwrap();
@@ -101,29 +100,29 @@ async fn login_then_documents_then_logout() {
         &[],
     )
     .unwrap();
-    let path = "/api/docs?path=%2F%ED%8F%B4%EB%8D%94%2F%EA%B8%80.md";
-    let res = send(&app, "GET", path, Some(&cookie), None).await;
+    let res = send(&app, "GET", "/api/pages/p_a", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);
-    let doc = json_of(res).await;
-    assert_eq!(doc["text"], text);
-    assert_eq!(doc["files"]["f1"]["name"], "영수증.pdf");
-    assert_eq!(doc["rev"].as_str().unwrap().len(), 40);
-    for (path, status) in [
-        ("/api/docs?path=/nope.md", 404),
-        ("/api/docs?path=/../donote.db", 404),
-        ("/api/docs", 400),
-        ("/api/events?from=2026-12-01&to=x", 400),
-        ("/api/events?from=2026-12-01&to=2026-12-31", 200),
+    let page = json_of(res).await;
+    assert_eq!(
+        page["blocks"][0]["c"],
+        json!([{ "user": 1 }, { "file": "f1" }])
+    );
+    assert_eq!(page["files"]["f1"]["name"], "영수증.pdf");
+    assert_eq!(page["users"]["1"], "tester");
+    for path in [
+        "/api/pages/p_none",
+        "/api/pages/..%2fdonote.db",
+        "/api/tree",
     ] {
         let res = send(&app, "GET", path, Some(&cookie), None).await;
-        assert_eq!(res.status(), status, "{path}");
+        assert_eq!(res.status(), 404, "{path}");
     }
     let res = send(&app, "GET", "/api/search?q=%EA%B8%80", Some(&cookie), None).await;
     assert_eq!(json_of(res).await["results"][0]["title"], "글");
 
     let res = send(&app, "POST", "/api/auth/logout", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);
-    let res = send(&app, "GET", "/api/tree", Some(&cookie), None).await;
+    let res = send(&app, "GET", "/api/pages", Some(&cookie), None).await;
     assert_eq!(res.status(), 401);
 
     let _ = std::fs::remove_dir_all(&dir);

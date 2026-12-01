@@ -1,10 +1,7 @@
 //! 작업 결과를 원본에 반영하고 되돌린다
-use std::collections::HashSet;
-
-use crate::docs::check::{self, Docs, Files};
+use crate::docs::check::{self, Docs, Files, Known};
 use crate::docs::merge;
 use crate::docs::repo::{Author, Error};
-use crate::files;
 use crate::jobs::table::{self, Job};
 use crate::store;
 
@@ -32,18 +29,17 @@ pub enum Applied {
 
 /// 문서의 id 는 앞에서 확인했으므로 여기서는 형식과 링크, 파일만 다시 본다.
 /// 지금 문서를 견줄 대상으로 주면, 합치거나 되돌려 들어온 항목의 id 를 없던 id 로 여겨 거부한다
-fn recheck(docs: &Docs, has_file: &dyn Fn(&str) -> bool) -> std::result::Result<Docs, Vec<String>> {
-    check::check(&to_files(docs), None, has_file)
+fn recheck(docs: &Docs, known: &Known) -> std::result::Result<Docs, Vec<String>> {
+    check::check(&to_files(docs), None, known)
 }
 
 /// `base` 에서 나온 `result` 를 지금 문서에 합쳐 커밋한다
 pub fn apply(job: &Job, base: Option<&str>, before: &Docs, result: &Docs) -> Result<Applied> {
-    let _guard = store::write_lock();
-    let repo = store::repo();
-    let known: HashSet<String> = files::ids()?;
+    let writer = store::writer()?;
+    let known = store::known()?;
     let message = format!("{}\n\n{}", table::title(&job.prompt), mark(job.id));
     for _ in 0..TRIES {
-        let now = repo.snapshot().map_err(|e| e.to_string())?;
+        let now = writer.snapshot().map_err(|e| e.to_string())?;
         let next = if now.commit.as_deref() == base {
             result.clone()
         } else {
@@ -52,14 +48,14 @@ pub fn apply(job: &Job, base: Option<&str>, before: &Docs, result: &Docs) -> Res
                 None => return Ok(Applied::Conflict),
             }
         };
-        let docs = match recheck(&next, &|id| known.contains(id)) {
+        let docs = match recheck(&next, &known) {
             Ok(d) => d,
             Err(errors) => {
                 tracing::warn!("job {} does not fit: {}", job.id, errors.join(" / "));
                 return Ok(Applied::Conflict);
             }
         };
-        match repo.commit(now.commit.as_deref(), &docs, Author::Claude, &message) {
+        match writer.commit(now.commit.as_deref(), &docs, Author::Claude, &message) {
             Ok(c) => return Ok(Applied::Saved(c)),
             Err(Error::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
@@ -83,7 +79,7 @@ pub enum Reverted {
 
 /// 작업의 커밋만 거꾸로 합쳐 새 커밋을 만든다
 pub fn revert(id: i64) -> Result<Reverted> {
-    let _guard = store::write_lock();
+    let writer = store::writer()?;
     let repo = store::repo();
     let Some(job) = table::get(id)? else {
         return Ok(Reverted::Nothing);
@@ -92,23 +88,32 @@ pub fn revert(id: i64) -> Result<Reverted> {
         return Ok(Reverted::Nothing);
     };
     let git = |e: Error| e.to_string();
-    let after = repo.snapshot_at(commit).map_err(git)?.to_docs();
+    let after = repo.snapshot_at(commit).map_err(git)?;
+    // 이 형식이 아닌 때의 커밋은 거꾸로 합칠 수 없다
+    if !after.other.is_empty() {
+        return Ok(Reverted::Nothing);
+    }
+    let after = after.to_docs();
     let before = match repo.parent(commit).map_err(git)? {
         Some(p) => repo.snapshot_at(&p).map_err(git)?.to_docs(),
         None => Docs::new(),
     };
-    let known: HashSet<String> = files::ids()?;
+    let known = store::known()?;
     let message = format!("되돌리기: {}\n\n{}", table::title(&job.prompt), mark(id));
     for _ in 0..TRIES {
-        let now = repo.snapshot().map_err(git)?;
+        let now = writer.snapshot().map_err(git)?;
         let Some(next) = merge::docs(&after, &now.to_docs(), &before) else {
             return Ok(Reverted::Later);
         };
-        let docs = match recheck(&next, &|id| known.contains(id)) {
+        let docs = match recheck(&next, &known) {
             Ok(d) => d,
             Err(errors) => {
                 tracing::warn!("revert {id} refused: {}", errors.join(" / "));
-                let only_files = recheck(&next, &|_| true).is_ok();
+                let all = Known {
+                    files: check::files_in(&next),
+                    users: known.users,
+                };
+                let only_files = recheck(&next, &all).is_ok();
                 return Ok(if only_files {
                     Reverted::FileGone
                 } else {
@@ -116,7 +121,7 @@ pub fn revert(id: i64) -> Result<Reverted> {
                 });
             }
         };
-        match repo.commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
+        match writer.commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
             Ok(_) => {
                 table::reverted(id)?;
                 return Ok(Reverted::Done);

@@ -14,6 +14,13 @@ CREATE TABLE IF NOT EXISTS files (
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 아직 커밋하지 않은 편집. 문서 하나가 한 줄이고 base 커밋에서 바뀐 문서만 있다
+CREATE TABLE IF NOT EXISTS pending (
+  path TEXT PRIMARY KEY,
+  text TEXT,                              -- 지운 문서는 NULL
+  base TEXT                               -- 첫 커밋 전이면 NULL
+);
+
 -- 프롬프트로 이어지는 대화
 CREATE TABLE IF NOT EXISTS threads (
   id                INTEGER PRIMARY KEY,

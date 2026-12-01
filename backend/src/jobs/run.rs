@@ -16,7 +16,7 @@ use super::table::{self, Job};
 use crate::docs::check::{self, Docs};
 use crate::docs::library::Snapshot;
 use crate::docs::paths::{self, nfc};
-use crate::docs::{items_key, scan};
+use crate::docs::{id_of, scan};
 use crate::{files, store};
 
 const POLL: Duration = Duration::from_millis(300);
@@ -155,9 +155,11 @@ impl Runner {
             match doc {
                 None => what.to_string(),
                 Some(p) => {
-                    let title = snapshot.as_ref().and_then(|s| s.docs.get(p));
-                    let title = title.map_or(paths::stem(p), |d| d.title.as_str());
-                    format!("{what}: {title}")
+                    let title = snapshot.as_ref().and_then(|s| s.title(p));
+                    match title.filter(|t| !t.is_empty()) {
+                        Some(t) => format!("{what}: {t}"),
+                        None => what.to_string(),
+                    }
                 }
             }
         };
@@ -236,7 +238,7 @@ impl Runner {
         })?;
         let id = self.job.id;
         let base = blocking(move || {
-            let s = store::repo().snapshot().map_err(|e| e.to_string())?;
+            let s = store::writer()?.snapshot().map_err(|e| e.to_string())?;
             table::set_base(id, s.commit.as_deref())?;
             copy::fill(&s.to_docs())?;
             Ok(s)
@@ -374,8 +376,8 @@ impl Runner {
             if errors.is_empty() && found == apply::to_files(&before) {
                 return Ok(Ok(None));
             }
-            let known: HashSet<String> = files::ids()?;
-            let mut docs = match check::check(&found, Some(&before), &|id| known.contains(id)) {
+            let known = store::known()?;
+            let mut docs = match check::check(&found, Some(&before), &known) {
                 Ok(d) if errors.is_empty() => d,
                 Ok(_) => return Ok(Err(errors)),
                 Err(more) => {
@@ -471,7 +473,7 @@ pub fn clean_refs(raw: &Value, now: &Snapshot) -> Value {
         let Some(path) = r["path"].as_str().map(clean) else {
             continue;
         };
-        // "docs/글.md" 처럼 폴더 이름만 붙은 것
+        // "docs/pages/p_1.jsonl" 처럼 폴더 이름만 붙은 것
         let known = |p: &String| now.docs.contains_key(p);
         let path = if known(&path) {
             path
@@ -484,11 +486,11 @@ pub fn clean_refs(raw: &Value, now: &Snapshot) -> Value {
         let Some(doc) = now.docs.get(&path) else {
             continue;
         };
-        let items: HashSet<&str> = items_key(doc.kind)
-            .and_then(|(key, _)| doc.data.as_ref()?[key].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|i| i["id"].as_str())
+        let items: HashSet<&str> = doc
+            .parsed
+            .iter()
+            .flat_map(|p| p.items())
+            .filter_map(id_of)
             .collect();
         let mut ids = strings(&r["rowIds"]);
         ids.retain(|i| items.contains(i.as_str()));

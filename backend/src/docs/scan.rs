@@ -4,22 +4,17 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
-use super::check::{self, Docs, Files};
+use super::check::{self, Docs, Files, Known, MAX_ENTRIES, MAX_TOTAL};
 use super::paths::{self, MAX_BYTES, MAX_DEPTH};
-
-/// 폴더 하나의 파일과 폴더 수
-pub const MAX_ENTRIES: usize = 5000;
-/// 폴더 하나의 전체 크기
-pub const MAX_TOTAL: usize = 50 * 1024 * 1024;
 
 /// 폴더 하나를 통째로 검사한다
 pub fn check_dir(
     dir: &Path,
     base: Option<&Docs>,
-    has_file: &dyn Fn(&str) -> bool,
+    known: &Known,
 ) -> io::Result<Result<Docs, Vec<String>>> {
     let (files, mut errors) = scan(dir)?;
-    Ok(match check::check(&files, base, has_file) {
+    Ok(match check::check(&files, base, known) {
         Ok(docs) if errors.is_empty() => Ok(docs),
         Ok(_) => Err(errors),
         Err(more) => {
@@ -37,10 +32,7 @@ pub fn scan(dir: &Path) -> io::Result<(Files, Vec<String>)> {
         bytes: MAX_TOTAL,
     };
     if !walk(dir, "", 1, &mut files, &mut errors, &mut left)? {
-        errors.push(format!(
-            "문서가 너무 많거나 커요 (파일과 폴더 {MAX_ENTRIES}개, 모두 {}MB 까지)",
-            MAX_TOTAL / 1024 / 1024
-        ));
+        errors.push(check::too_big());
     }
     Ok((files, errors))
 }
@@ -78,11 +70,9 @@ fn walk(
         if meta.is_symlink() {
             errors.push(format!("{path}: 심볼릭 링크는 쓸 수 없어요"));
         } else if meta.is_dir() {
-            if let Some(why) = paths::name_error(&name) {
-                errors.push(format!("{path}: {why}"));
-            } else if depth >= MAX_DEPTH {
+            if depth >= MAX_DEPTH || !paths::is_folder(&name) {
                 errors.push(format!(
-                    "{path}: 폴더가 너무 깊어요 (파일 이름까지 {MAX_DEPTH}칸)"
+                    "{path}: 허용하지 않는 폴더예요 (pages 와 tables 만 가능)"
                 ));
             } else if !walk(&full, &path, depth + 1, files, errors, left)? {
                 return Ok(false);

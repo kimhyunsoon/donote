@@ -11,7 +11,7 @@ use crate::jobs::apply::{self, Reverted};
 use crate::jobs::run::blocking;
 use crate::jobs::worker::{self, Cancelled};
 use crate::jobs::{agent, table};
-use crate::{files, store};
+use crate::{files, pending, store};
 
 fn internal(e: impl std::fmt::Display) -> AppError {
     AppError::internal(e.to_string())
@@ -89,12 +89,9 @@ async fn create(req: Req) -> HResult {
     };
     let scope = text("scopePath").map(|p| nfc(&p));
     if let Some(p) = scope.clone() {
-        let known = blocking(move || {
-            let s = store::repo().snapshot().map_err(|e| e.to_string())?;
-            Ok(s.docs.contains_key(&p))
-        })
-        .await
-        .map_err(internal)?;
+        let known = blocking(move || Ok(pending::current()?.docs.contains_key(&p)))
+            .await
+            .map_err(internal)?;
         if !known {
             return Ok(Reply::error(409, "no_document"));
         }

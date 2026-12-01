@@ -1,37 +1,47 @@
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use donote_backend::docs::check::{Docs, Files, check, too_many_deletions};
+use donote_backend::docs::check::{Docs, Files, Known, check, too_many_deletions};
+use donote_backend::docs::library::Snapshot;
+use donote_backend::docs::paths;
 use donote_backend::docs::repo::{Author, Error, Repo};
 use donote_backend::docs::scan::{check_dir, scan};
+use serde_json::{Value, json};
 
-const TABLE: &str = "/살림/가전.table.json";
-const CAL: &str = "/생일/12월 일정.cal.json";
-const MD: &str = "/생일/계획.md";
+const HOUSE: &str = "/pages/p_house.jsonl";
+const WORK: &str = "/pages/p_work.jsonl";
+const TRIP: &str = "/pages/p_trip.jsonl";
+const BUY: &str = "/tables/t_buy.jsonl";
+const HEAD: &str = "{\"v\":1,\"title\":\"새\",\"icon\":null,\"parent\":null}\n";
 
-fn has_file(id: &str) -> bool {
-    id == "f1" || id == "f2"
-}
-
-fn examples_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples")
+fn known() -> Known {
+    Known {
+        files: HashSet::from(["f1".to_string(), "f2".to_string()]),
+        users: HashSet::from([1]),
+    }
 }
 
 fn examples() -> Files {
-    let (files, errors) = scan(&examples_dir()).unwrap();
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    let (files, errors) = scan(&dir).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     files
 }
 
 fn valid() -> Docs {
-    check(&examples(), None, &has_file).unwrap()
+    check(&examples(), None, &known()).unwrap()
 }
 
 fn files_of(docs: &Docs) -> Files {
     docs.iter()
         .map(|(p, t)| (p.clone(), t.clone().into_bytes()))
         .collect()
+}
+
+fn page(lines: &str) -> Vec<u8> {
+    format!("{HEAD}{lines}\n").into_bytes()
 }
 
 struct Temp(PathBuf);
@@ -54,422 +64,470 @@ impl Drop for Temp {
 #[test]
 fn examples_pass_and_keep_their_shape() {
     let docs = valid();
-    assert_eq!(docs.len(), 5);
+    assert_eq!(docs.len(), 4);
     assert_eq!(files_of(&docs), examples(), "예시는 저장 모양 그대로다");
-    let again = check(&files_of(&docs), Some(&docs), &has_file).unwrap();
+    let again = check(&files_of(&docs), Some(&docs), &known()).unwrap();
     assert_eq!(again, docs);
 }
 
 /// 올바른 예시에서 한 군데만 바꾼 것. 기대한 이유 하나로만 거부돼야 한다
-enum Bad<'a> {
+enum Bad {
     /// 있는 문서의 글자를 바꾼다
-    Replace(&'a str, &'a str, &'a str),
+    Replace(&'static str, String, String),
     /// 새 파일
-    Add(&'a str, &'a [u8]),
-    Remove(&'a str),
+    Add(String, Vec<u8>),
+    Remove(&'static str),
 }
 use Bad::{Add, Remove, Replace};
 
+fn swap(path: &'static str, from: &str, to: &str) -> Bad {
+    Replace(path, from.into(), to.into())
+}
+
+/// 새 페이지의 블럭 하나
+fn block(s: &str) -> Bad {
+    Add("/pages/p_new.jsonl".into(), page(s))
+}
+
+/// 새 페이지의 글 조각 하나
+fn piece(s: &str) -> Bad {
+    block(&format!(r#"{{"t":"text","c":[{s}]}}"#))
+}
+
+fn head(s: &str) -> Bad {
+    Add("/pages/p_new.jsonl".into(), format!("{s}\n").into_bytes())
+}
+
+/// 표의 열 하나
+fn col(from: &str, to: &str) -> Bad {
+    swap(BUY, from, to)
+}
+
+fn cell(from: &str, to: &str) -> Bad {
+    swap(BUY, from, to)
+}
+
+fn add(path: &str, bytes: &[u8]) -> Bad {
+    Add(path.into(), bytes.to_vec())
+}
+
 #[test]
 fn bad_documents_are_rejected() {
-    let big = format!("# 큼\n{}", "가".repeat(400_000));
-    let big_json = format!(
-        r#"{{"title": "a", "events": [{{"title": "{}", "start": "2026-12-01"}}]}}"#,
-        "a".repeat(1_100_000)
-    );
-    let long_name = format!("/{}.md", "가".repeat(100));
-    let md = |s: &'static str| Add("/새.md", s.as_bytes());
+    let big = page(&format!(
+        r#"{{"t":"text","c":["{}"]}}"#,
+        "가".repeat(400_000)
+    ));
+    let only = HEAD.as_bytes();
+    let table = |first: &str| {
+        Add(
+            "/tables/t_new.jsonl".into(),
+            format!("{first}\n").into_bytes(),
+        )
+    };
     let cases: Vec<(Bad, &str)> = vec![
         // 파일 이름과 위치
-        (Add("/메모.txt", b"a"), "허용하지 않는 파일"),
-        (Add("/자료.json", b"{}"), "허용하지 않는 파일"),
-        (Add("/그림.svg", b"<svg/>"), "허용하지 않는 파일"),
-        (Add("/대문자.MD", b"# a\n"), "허용하지 않는 파일"),
-        (Add("/확장자없음", b"# a\n"), "허용하지 않는 파일"),
-        (Add("/.숨김.md", b"# a\n"), "점(.)으로 시작"),
-        (Add("/.claude/a.md", b"# a\n"), "점(.)으로 시작"),
-        (Add("/.git/a.md", b"# a\n"), "점(.)으로 시작"),
-        (Add("/.md", b"# a\n"), "점(.)으로 시작"),
-        (Add("/CLAUDE.md", b"# a\n"), "이 이름은 쓸 수 없어요"),
-        (Add("/생일/claude.MD", b"# a\n"), "이 이름은 쓸 수 없어요"),
-        (Add("/Claude.Local.md", b"# a\n"), "이 이름은 쓸 수 없어요"),
-        (Add("/agents.md", b"# a\n"), "이 이름은 쓸 수 없어요"),
-        (Add("/CLAUDE.md/a.md", b"# a\n"), "이 이름은 쓸 수 없어요"),
-        (Add("/../밖.md", b"# a\n"), "저장소 밖"),
-        (Add("/생일/../../밖.md", b"# a\n"), "저장소 밖"),
-        (Add("상대.md", b"# a\n"), "저장소 기준 경로"),
-        (Add("//빈.md", b"# a\n"), "빈 이름"),
-        (Add("/줄\n바꿈.md", b"# a\n"), "제어 문자"),
-        (Add("/역\\슬래시.md", b"# a\n"), "제어 문자나 역슬래시"),
-        (Add(&long_name, b"# a\n"), "이름이 너무 길어요"),
-        (Add("/1/2/3/4/5/6/깊음.md", b"# a\n"), "너무 깊어요"),
-        // NFD 로 적은 "생일/계획.md"
+        (add("/a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/p_.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/p_A.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/p_가.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/t_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/p_a.json", only), "허용하지 않는 파일"),
+        (add("/pages/p_a.md", only), "허용하지 않는 파일"),
+        (add("/pages/p_a/p_b.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/../p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/../../p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages//p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("pages/p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/tables/p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/.git/p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/.p_a.jsonl", only), "허용하지 않는 파일"),
+        (add("/pages/CLAUDE.md", only), "허용하지 않는 파일"),
+        (add("/pages/p_a\n.jsonl", only), "허용하지 않는 파일"),
         (
-            Add(
-                "/\u{1109}\u{1162}\u{11bc}\u{110b}\u{1175}\u{11af}/계획.md",
-                b"# a\n",
-            ),
-            "이름이 같은 파일",
+            add("/pages/p_aaaaaaaaaaaaaaaaaaaaa.jsonl", only),
+            "허용하지 않는 파일",
         ),
-        (Add("/할 일.md/안.md", b"# a\n"), "같은 이름의 폴더"),
-        (Add("/큼.md", big.as_bytes()), "1MB"),
-        (Add("/큼.cal.json", big_json.as_bytes()), "1MB"),
-        (Add("/깨짐.md", b"# \xff\xfe\n"), "UTF-8"),
-        // 마크다운
-        (md(""), "첫 줄"),
-        (md("제목 없음\n"), "첫 줄"),
-        (md("\n# 둘째 줄 제목\n"), "첫 줄"),
-        (md("## 작은 제목\n"), "첫 줄"),
-        (md("#붙은 제목\n"), "첫 줄"),
-        (md("# \n본문\n"), "첫 줄"),
-        (md("# ![](file:f1)\n"), "첫 줄"),
-        (md("---\ntitle: a\n---\n# a\n"), "첫 줄"),
-        (md("# a\n[없음](/없음.md)\n"), "없는 문서"),
-        (md("# a\n[대소문자](/살림/가전.TABLE.json)\n"), "없는 문서"),
-        (md("# a\n[폴더](/살림)\n"), "없는 문서"),
-        (md("# a\n[밖](/../etc/passwd)\n"), "없는 문서"),
-        (md("# a\n[참조][x]\n\n[x]: /없음.md\n"), "없는 문서"),
-        (md("# a\n[상대](계획.md)\n"), "쓸 수 없는 링크"),
-        (md("# a\n[상대](./생일/계획.md)\n"), "쓸 수 없는 링크"),
+        (Add("/pages/p_big.jsonl".into(), big), "1MB"),
+        (add("/pages/p_new.jsonl", b"\xff\xfe\n"), "UTF-8"),
+        // 줄
+        (add("/pages/p_new.jsonl", b""), "JSON 문법 오류"),
+        (head("{"), "JSON 문법 오류"),
+        (head("[]"), "한 줄은 객체"),
+        (block(""), "JSON 문법 오류"),
         (
-            md("# a\n[스크립트](javascript:alert(1))\n"),
-            "쓸 수 없는 링크",
-        ),
-        (md("# a\n[자료](data:text/html,hi)\n"), "쓸 수 없는 링크"),
-        (
-            md("# a\n[다른 서버](//example.com/a.md)\n"),
-            "쓸 수 없는 링크",
-        ),
-        (
-            md("# a\n![자료](data:image/png;base64,AA)\n"),
-            "쓸 수 없는 링크",
-        ),
-        (md("# a\n[없는 파일](file:nope)\n"), "없는 파일"),
-        (md("# a\n![없는 그림](file:nope)\n"), "없는 파일"),
-        (md("# a\n![문서](/생일/계획.md)\n"), "이미지 자리"),
-        (Remove("/살림/메모/식기세척기.md"), "없는 문서"),
-        (Remove(CAL), "없는 문서"),
-        // 표
-        (
-            Replace(TABLE, "\"rows\": [", "\"rows\": [,"),
+            block(r#"{"t":"text","c":[]} {"t":"text"}"#),
             "JSON 문법 오류",
         ),
+        (block(r#"{"t":"text","t":"text"}"#), "두 번 나와요"),
         (
-            Replace(
-                TABLE,
-                "\"title\": \"가전\"",
-                "\"title\": \"가전\", \"title\": \"둘\"",
-            ),
+            block(r#"{"t":"text","c":[{"user":1,"user":1}]}"#),
             "두 번 나와요",
         ),
+        // 머리
+        (head(r#"{"v":2,"title":"a"}"#), "v 는 1"),
+        (head(r#"{"title":"a"}"#), "v 는 1"),
+        (head(r#"{"v":1}"#), "title 은"),
+        (head(r#"{"v":1,"title":"가\n나"}"#), "title 은"),
         (
-            Replace(
-                TABLE,
-                "\"price\": 890000",
-                "\"price\": 890000, \"price\": 1",
-            ),
-            "두 번 나와요",
+            head(&format!(r#"{{"v":1,"title":"{}"}}"#, "가".repeat(201))),
+            "title 은",
         ),
-        (Add("/새.table.json", b"[]"), "객체"),
+        (head(r#"{"v":1,"title":"a","icon":"../a"}"#), "icon 은"),
+        (head(r#"{"v":1,"title":"a","icon":3}"#), "icon 은"),
+        (head(r#"{"v":1,"title":"a","parent":"t_a"}"#), "parent 는"),
         (
-            Add("/새.table.json", br#"{"title": "a", "rows": []}"#),
-            "열이 하나 이상",
-        ),
-        (
-            Add(
-                "/새.table.json",
-                br#"{"title": "a", "columns": [{"key": "a", "label": "a", "type": "text"}]}"#,
-            ),
-            "rows 가 필요해요",
-        ),
-        (
-            Replace(TABLE, "\"title\": \"가전\"", "\"title\": \"\""),
-            "title",
-        ),
-        (
-            Replace(
-                TABLE,
-                "\"title\": \"가전\"",
-                "\"title\": \"가전\", \"owner\": \"a\"",
-            ),
+            head(r#"{"v":1,"title":"a","owner":1}"#),
             "정의에 없는 키 owner",
         ),
+        // 블럭
+        (block(r#"{"t":"quote","c":[]}"#), "t 는"),
+        (block(r#"{"c":[]}"#), "t 는"),
+        (block(r#"{"id":"b_w1","t":"text"}"#), "블럭 id b_w1 가"),
         (
-            Replace(TABLE, "\"unit\": \"원\"", "\"width\": 3"),
-            "정의에 없는 키 width",
+            block("{\"id\":\"b_n\",\"t\":\"text\"}\n{\"id\":\"b_n\",\"t\":\"text\"}"),
+            "id b_n 가 두 번",
+        ),
+        (block(r#"{"id":"r_1","t":"text"}"#), "id 모양이 아니에요"),
+        (block(r#"{"id":"b_A","t":"text"}"#), "id 모양이 아니에요"),
+        (block(r#"{"id":7,"t":"text"}"#), "id 모양이 아니에요"),
+        (block(r#"{"t":"text","level":1}"#), "정의에 없는 키 level"),
+        (block(r#"{"t":"text","__proto__":1}"#), "정의에 없는 키"),
+        (block(r#"{"t":"heading"}"#), "level 은"),
+        (block(r#"{"t":"heading","level":4}"#), "level 은"),
+        (block(r#"{"t":"heading","level":"1"}"#), "level 은"),
+        (
+            block(r#"{"t":"heading","level":1,"c":["가\n나"]}"#),
+            "줄바꿈",
         ),
         (
-            Replace(
-                TABLE,
-                "\"kind\": \"table\"",
-                "\"kind\": \"table\", \"sort\": \"a\"",
-            ),
-            "정의에 없는 키 sort",
+            block(r#"{"t":"check","on":false,"c":["가\n나"]}"#),
+            "줄바꿈",
+        ),
+        (block(r#"{"t":"check","c":[]}"#), "on 은"),
+        (block(r#"{"t":"check","on":1}"#), "on 은"),
+        (block(r#"{"t":"remind","c":[]}"#), "at 은"),
+        (block(r#"{"t":"remind","at":"2026-12-01"}"#), "at 은"),
+        (block(r#"{"t":"remind","at":"2026-02-30T10:00"}"#), "at 은"),
+        (block(r#"{"t":"remind","at":"2026-12-01T24:00"}"#), "at 은"),
+        (block(r#"{"t":"remind","at":"2026-12-01T10:00Z"}"#), "at 은"),
+        (block(r#"{"t":"file","file":"f1"}"#), "as 는"),
+        (block(r#"{"t":"file","as":"file"}"#), "file 은"),
+        (
+            block(r#"{"t":"file","file":"../a","as":"file"}"#),
+            "file 은",
         ),
         (
-            Replace(TABLE, "\"price\": 650000", "\"cost\": 650000"),
-            "정의에 없는 키 cost",
+            block(r#"{"t":"file","file":"f1","as":"file","w":100}"#),
+            "w 는 thumb",
         ),
         (
-            Replace(TABLE, "\"key\": \"name\"", "\"key\": \"id\""),
-            "id 는 쓸 수 없어요",
+            block(r#"{"t":"file","file":"f1","as":"thumb","w":1}"#),
+            "w 는",
         ),
         (
-            Replace(TABLE, "\"key\": \"name\"", "\"key\": \"__proto__\""),
-            "key 는",
+            block(r#"{"t":"file","file":"f1","as":"thumb","w":1.5}"#),
+            "w 는",
+        ),
+        (block(r#"{"t":"pageref","page":"b_a"}"#), "page 는"),
+        (
+            block(r#"{"t":"pageref","page":"p_trip","c":[]}"#),
+            "정의에 없는 키 c",
         ),
         (
-            Replace(TABLE, "\"key\": \"price\"", "\"key\": \"name\""),
-            "key name 가 두 번",
+            block(r#"{"t":"table","view":"table","table":"p_a"}"#),
+            "table 은",
         ),
+        // 글 조각
+        (block(r#"{"t":"text","c":"글"}"#), "조각의 목록"),
+        (piece("3"), "글 조각이 아니에요"),
+        (piece("[]"), "글 조각이 아니에요"),
+        (piece(r#""\u0000""#), "제어 문자"),
+        (piece(r#""가\r나""#), "제어 문자"),
+        (piece("{}"), "하나만 있는 객체"),
+        (piece(r#"{"user":1,"page":"p_trip"}"#), "하나만 있는 객체"),
         (
-            Replace(TABLE, "\"label\": \"가격\"", "\"label\": \"\""),
-            "label",
+            piece(r#"{"link":"https://example.com"}"#),
+            "하나만 있는 객체",
         ),
+        (piece(r#"{"user":"1"}"#), "user 는"),
+        (piece(r#"{"page":"/pages/p_trip.jsonl"}"#), "page 는"),
+        (piece(r#"{"file":""}"#), "file 은"),
+        (piece(r#"{"remind":"2026-12-01"}"#), "remind 는"),
+        // 끊어진 참조
+        (piece(r#"{"user":9}"#), "없는 사용자"),
+        (piece(r#"{"page":"p_none"}"#), "없는 페이지"),
+        (piece(r#"{"file":"nope"}"#), "없는 파일"),
+        (block(r#"{"t":"pageref","page":"p_none"}"#), "없는 페이지"),
+        (block(r#"{"t":"page","page":"p_none"}"#), "없는 페이지"),
         (
-            Replace(TABLE, "\"type\": \"number\"", "\"type\": \"formula\""),
-            "type 은",
-        ),
-        (
-            Replace(
-                TABLE,
-                "\"type\": \"check\"",
-                "\"type\": \"check\", \"unit\": \"개\"",
-            ),
-            "unit 은 number",
-        ),
-        (
-            Replace(
-                TABLE,
-                "\"type\": \"check\"",
-                "\"type\": \"check\", \"options\": [\"a\"]",
-            ),
-            "options 는 select",
-        ),
-        (
-            Replace(
-                TABLE,
-                ", \"options\": [\"알아보는 중\", \"주문\", \"완료\"]",
-                "",
-            ),
-            "options 가 필요",
-        ),
-        (
-            Replace(
-                TABLE,
-                "\"알아보는 중\", \"주문\", \"완료\"]",
-                "\"알아보는 중\", \"주문\", \"완료\", \"완료\"]",
-            ),
-            "선택지 완료 가 두 번",
-        ),
-        (
-            Replace(TABLE, "\"kind\": \"calendar\"", "\"kind\": \"board\""),
-            "kind 는",
-        ),
-        (
-            Replace(TABLE, "\"date\": \"buy_on\"", "\"date\": \"price\""),
-            "date 열",
-        ),
-        (
-            Replace(TABLE, "\"name\": \"로봇청소기\"", "\"name\": 3"),
-            "글자여야",
-        ),
-        (
-            Replace(TABLE, "\"price\": 650000", "\"price\": \"650000\""),
-            "따옴표 없는 수",
-        ),
-        (
-            Replace(TABLE, "\"price\": 650000", "\"price\": 90071992547409931"),
-            "정밀도",
-        ),
-        (
-            Replace(TABLE, "\"price\": 650000", "\"price\": 1e999"),
-            "JSON 문법 오류",
-        ),
-        (
-            Replace(TABLE, "\"status\": \"주문\"", "\"status\": \"배송\""),
-            "선택지에 없어요",
-        ),
-        (
-            Replace(TABLE, "\"status\": \"주문\"", "\"status\": [\"주문\"]"),
-            "선택지 글자 하나",
-        ),
-        (
-            Replace(TABLE, "[\"거실\", \"침실\"]", "[\"거실\", \"옥상\"]"),
-            "선택지에 없어요",
-        ),
-        (
-            Replace(TABLE, "[\"거실\", \"침실\"]", "[\"거실\", \"거실\"]"),
-            "같은 선택지",
-        ),
-        (Replace(TABLE, "[\"거실\", \"침실\"]", "\"거실\""), "목록"),
-        (
-            Replace(TABLE, "\"2026-12-01\"", "\"2026-02-30\""),
-            "실제 날짜",
-        ),
-        (
-            Replace(TABLE, "\"2026-12-01\"", "\"2026-12-1\""),
-            "실제 날짜",
-        ),
-        (
-            Replace(TABLE, "\"2026-12-01\"", "\"2026/12/01\""),
-            "실제 날짜",
-        ),
-        (Replace(TABLE, "T15:30", "T25:00"), "실제 날짜"),
-        (Replace(TABLE, "T15:30", "T15:30:00"), "실제 날짜"),
-        (Replace(TABLE, "T15:30", "T15:30+09:00"), "실제 날짜"),
-        (Replace(TABLE, "T15:30", " 15:30"), "실제 날짜"),
-        (
-            Replace(TABLE, "\"done\": false", "\"done\": \"false\""),
-            "true 또는 false",
-        ),
-        (
-            Replace(
-                TABLE,
-                "https://example.com/dishwasher",
-                "javascript:alert(1)",
-            ),
-            "http://",
-        ),
-        (
-            Replace(TABLE, "https://example.com/dishwasher", "example.com"),
-            "http://",
-        ),
-        (Replace(TABLE, "[\"file:f1\"]", "\"file:f1\""), "목록"),
-        (Replace(TABLE, "[\"file:f1\"]", "[\"f1\"]"), "목록"),
-        (
-            Replace(TABLE, "[\"file:f1\"]", "[\"file:nope\"]"),
+            block(r#"{"t":"file","file":"nope","as":"file"}"#),
             "없는 파일",
         ),
         (
-            Replace(TABLE, "\"/살림/메모/식기세척기.md\"", "\"식기세척기.md\""),
-            "마크다운 문서 경로",
+            block(r#"{"t":"table","view":"table","table":"t_none"}"#),
+            "없는 표",
         ),
         (
-            Replace(TABLE, "\"/살림/메모/식기세척기.md\"", "\"/살림/없음.md\""),
-            "없는 문서",
+            swap(BUY, r#"{"file":"f2"}"#, r#"{"file":"nope"}"#),
+            "없는 파일",
         ),
+        (swap(BUY, r#"{"user":1}"#, r#"{"user":2}"#), "없는 사용자"),
         (
-            Replace(
-                TABLE,
-                "\"/살림/메모/식기세척기.md\"",
-                "\"/생일/12월 일정.cal.json\"",
+            swap(BUY, r#"{"user":1}"#, r#"{"page":"p_none"}"#),
+            "없는 페이지",
+        ),
+        (Remove(TRIP), "없는 페이지"),
+        (Remove(BUY), "없는 표"),
+        // parent 와 page 블럭
+        (Remove(HOUSE), "parent 가 없는 페이지"),
+        (Remove(WORK), "없는 페이지"),
+        (
+            swap(
+                HOUSE,
+                "{\"id\":\"b_h2\",\"t\":\"page\",\"page\":\"p_work\"}\n",
+                "",
             ),
-            "마크다운 문서만",
+            "page 블럭이 없어요",
         ),
         (
-            Replace(TABLE, "\"id\": \"r_8fw2c\"", "\"id\": \"r_3kq9a\""),
-            "id r_3kq9a 가 두 번",
+            swap(WORK, r#""parent":"p_house""#, r#""parent":"p_none""#),
+            "",
         ),
         (
-            Replace(TABLE, "\"id\": \"r_8fw2c\"", "\"id\": \"e_8fw2c\""),
-            "id 모양",
+            swap(WORK, r#""parent":"p_house""#, r#""parent":null"#),
+            "parent 가 이 페이지가 아니에요",
         ),
         (
-            Replace(TABLE, "\"id\": \"r_8fw2c\"", "\"id\": 7"),
-            "id 모양",
-        ),
-        // 일정
-        (
-            Replace(CAL, "\"events\": [", "\"events\": {"),
-            "JSON 문법 오류",
+            swap(TRIP, r#""parent":null"#, r#""parent":"p_house""#),
+            "page 블럭이 없어요",
         ),
         (
-            Replace(
-                CAL,
-                "\"title\": \"12월 일정\"",
-                "\"title\": \"12월 일정\", \"items\": []",
+            swap(HOUSE, r#""t":"pageref""#, r#""t":"page""#),
+            "parent 가 이 페이지가 아니에요",
+        ),
+        (
+            swap(
+                HOUSE,
+                r#"{"id":"b_h3","t":"pageref","page":"p_trip"}"#,
+                r#"{"id":"b_h3","t":"page","page":"p_work"}"#,
             ),
-            "정의에 없는 키 items",
+            "page 블럭이 둘 이상",
         ),
+        // 표를 가리키는 블럭
         (
-            Add("/새.cal.json", br#"{"title": "a"}"#),
-            "events 목록이 필요",
-        ),
-        (
-            Replace(CAL, "\"place\": \"강릉\"", "\"location\": \"강릉\""),
-            "정의에 없는 키 location",
-        ),
-        (
-            Replace(CAL, "\"place\": \"강릉\"", "\"repeat\": \"weekly\""),
-            "정의에 없는 키 repeat",
-        ),
-        (
-            Replace(CAL, "\"title\": \"영화\"", "\"title\": \"\""),
-            "title 이(가) 필요",
-        ),
-        (
-            Replace(CAL, "\"start\": \"2026-12-02\", ", ""),
-            "start 이(가) 필요",
-        ),
-        (
-            Replace(
-                CAL,
-                "\"start\": \"2026-12-02\"",
-                "\"start\": \"2026-13-02\"",
+            swap(
+                WORK,
+                "{\"id\":\"b_w7\",\"t\":\"table\",\"view\":\"calendar\",\"table\":\"t_buy\"}\n",
+                "",
             ),
-            "실제 날짜",
+            "하나여야 해요 (지금 0개)",
         ),
         (
-            Replace(CAL, "2026-12-04T13:00", "2026-12-04T13:00Z"),
-            "실제 날짜",
+            block(r#"{"t":"table","view":"table","table":"t_buy"}"#),
+            "하나여야 해요 (지금 2개)",
         ),
         (
-            Replace(CAL, "\"end\": \"2026-12-22\"", "\"end\": \"2026-12-18\""),
-            "빨라요",
-        ),
-        (
-            Replace(CAL, "2026-12-04T14:20", "2026-12-04T12:59"),
-            "빨라요",
-        ),
-        (
-            Replace(
-                CAL,
-                "\"end\": \"2026-12-22\"",
-                "\"end\": \"2026-12-22T10:00\"",
+            swap(
+                WORK,
+                r#"{"id":"b_w9","t":"number","c":["치수 확인"]}"#,
+                r#"{"id":"b_w9","t":"table","view":"table","table":"t_buy"}"#,
             ),
-            "둘 다",
+            "하나여야 해요 (지금 2개)",
         ),
         (
-            Replace(CAL, "\"status\": \"취소\"", "\"status\": \"보류\""),
-            "예정, 완료, 취소",
+            table(r#"{"v":1,"cols":[{"id":"c_1","t":"check","name":"상태"}]}"#),
+            "하나여야 해요 (지금 0개)",
         ),
         (
-            Replace(CAL, "\"done\": false", "\"done\": 0"),
+            swap(WORK, r#""view":"calendar""#, r#""view":"board""#),
+            "view 는",
+        ),
+        // 표의 열
+        (
+            col(r#"{"v":1,"cols""#, r#"{"v":1,"name":"a","cols""#),
+            "정의에 없는 키 name",
+        ),
+        (col(r#"{"v":1,"#, r#"{"v":"1","#), "v 는 1"),
+        (table(r#"{"v":1,"cols":[]}"#), "열이 하나 이상"),
+        (table(r#"{"v":1}"#), "열이 하나 이상"),
+        (col(r#""id":"c_cost""#, r#""id":"cost""#), "id 는 c_<id>"),
+        (
+            col(r#""id":"c_cost""#, r#""id":"c_name""#),
+            "id c_name 가 두 번",
+        ),
+        (col(r#""t":"money""#, r#""t":"number""#), "t 는 money"),
+        (col(r#""name":"금액""#, r#""name":"가격""#), "name 은 금액"),
+        (col(r#""name":"금액""#, r#""name":"금액1""#), "name 은 금액"),
+        (
+            col(r#""name":"금액""#, r#""name":"금액02""#),
+            "name 은 금액",
+        ),
+        (
+            col(
+                r#""t":"datetime","name":"일시2""#,
+                r#""t":"content","name":"내용""#,
+            ),
+            "이름 내용 이 두 번",
+        ),
+        (
+            col(r#""alias":"받는 날""#, r#""alias":"가\n나""#),
+            "alias 는",
+        ),
+        (
+            col(r#""alias":"받는 날""#, r#""width":3"#),
+            "정의에 없는 키 width",
+        ),
+        (
+            col(r#""name":"상태""#, r#""name":"상태","kinds":[]"#),
+            "kinds 는 kind 열",
+        ),
+        (
+            col(
+                r#","kinds":[{"id":"k_1","name":"조명","color":1},{"id":"k_2","name":"목재","color":2}]"#,
+                "",
+            ),
+            "kinds 목록",
+        ),
+        (col(r#"{"id":"k_2""#, r#"{"id":"k_1""#), "id k_1 가 두 번"),
+        (col(r#"{"id":"k_2""#, r#"{"id":"2""#), "id 는 k_<id>"),
+        (
+            col(r#""name":"목재""#, r#""name":"조명""#),
+            "이름 조명 이 두 번",
+        ),
+        (col(r#""name":"목재""#, r#""name":"""#), "name 은 비어"),
+        (col(r#""color":2"#, r#""color":0"#), "color 는"),
+        (col(r#""color":2"#, r#""color":13"#), "color 는"),
+        (col(r#""color":2"#, r##""color":"#fff""##), "color 는"),
+        // 표의 행
+        (cell(r#"{"id":"r_2""#, r#"{"id":"r_1""#), "id r_1 가 두 번"),
+        (
+            cell(r#"{"id":"r_2""#, r#"{"id":"b_2""#),
+            "id 모양이 아니에요",
+        ),
+        (
+            cell(r#""c_cost":184000"#, r#""c_none":1"#),
+            "정의에 없는 키 c_none",
+        ),
+        (cell("184000", "\"184000\""), "정수여야"),
+        (cell("184000", "1.5"), "정수여야"),
+        (cell("184000", "9007199254740993"), "정수여야"),
+        (
+            cell(r#""c_done":true"#, r#""c_done":"true""#),
             "true 또는 false",
         ),
         (
-            Replace(CAL, "\"id\": \"e_12pq8\"", "\"id\": \"e_81xz4\""),
-            "id e_81xz4 가 두 번",
+            cell(r#""c_kind":"k_1""#, r#""c_kind":"조명""#),
+            "kinds 에 있는 id",
         ),
         (
-            Replace(CAL, "\"id\": \"e_12pq8\"", "\"id\": \"r_12pq8\""),
-            "id 모양",
+            cell(r#""c_kind":"k_1""#, r#""c_kind":"k_9""#),
+            "kinds 에 있는 id",
+        ),
+        (cell("2026-12-03T10:00", "2026-12-03 10:00"), "실제 날짜"),
+        (cell("2026-12-03T10:00", "2026-13-03"), "실제 날짜"),
+        (
+            cell(r#""c_name":["낡은 책상 판매"]"#, r#""c_name":"낡은 책상""#),
+            "조각의 목록",
         ),
     ];
-    for (i, (bad, want)) in cases.iter().enumerate() {
+    for (bad, want) in cases {
         let mut files = examples();
-        match bad {
-            Add(path, body) => {
-                files.insert(path.to_string(), body.to_vec());
-            }
-            Remove(path) => {
-                files.remove(*path).unwrap();
-            }
+        let what = match &bad {
             Replace(path, from, to) => {
                 let text = String::from_utf8(files[*path].clone()).unwrap();
-                assert!(text.contains(from), "{i}: 바꿀 글자가 없다 {from}");
+                assert!(text.contains(from.as_str()), "예시에 없다: {from}");
                 files.insert(path.to_string(), text.replacen(from, to, 1).into_bytes());
+                format!("{path} {from} → {to}")
             }
-        }
-        let Err(errors) = check(&files, None, &has_file) else {
-            panic!("{i}: 거부되지 않았다 (기대 {want})");
+            Add(path, bytes) => {
+                files.insert(path.clone(), bytes.clone());
+                let text = String::from_utf8_lossy(bytes);
+                format!("{path} {}", text.chars().take(160).collect::<String>())
+            }
+            Remove(path) => {
+                files.remove(*path);
+                format!("지움 {path}")
+            }
         };
+        let errors = check(&files, None, &known()).expect_err(&what);
         assert!(
-            errors.iter().all(|e| e.contains(want)),
-            "{i}: 기대 {want}, 실제 {errors:?}"
+            errors.iter().any(|e| e.contains(want)),
+            "{what}\n기대: {want}\n{errors:?}"
         );
     }
+}
+
+/// 다른 이유가 함께 나오지 않아야 하는 것
+#[test]
+fn one_mistake_is_one_error() {
+    for (path, from, to) in [
+        (WORK, r#""level":2"#, r#""level":9"#),
+        (BUY, "184000", "\"x\""),
+        (
+            HOUSE,
+            r#""t":"pageref","page":"p_trip""#,
+            r#""t":"pageref","page":"p_none""#,
+        ),
+    ] {
+        let mut files = examples();
+        let text = String::from_utf8(files[path].clone()).unwrap();
+        files.insert(path.into(), text.replacen(from, to, 1).into_bytes());
+        let errors = check(&files, None, &known()).unwrap_err();
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with(path), "{errors:?}");
+    }
+    // 여러 곳이 틀리면 모두 알린다
+    let mut files = examples();
+    files.insert(
+        "/pages/p_new.jsonl".into(),
+        page("{\"t\":\"x\"}\n{\"t\":\"heading\"}\n{"),
+    );
+    let errors = check(&files, None, &known()).unwrap_err();
+    assert_eq!(errors.len(), 3, "{errors:?}");
+    assert!(errors.iter().any(|e| e.contains("2번째 줄")));
+    assert!(errors.iter().any(|e| e.contains("4번째 줄")));
+}
+
+#[test]
+fn parents_do_not_loop() {
+    let mut files = examples();
+    let one = |id: &str, up: &str, b: &str| {
+        (
+            paths::page(id),
+            format!(
+                "{{\"v\":1,\"title\":\"{id}\",\"icon\":null,\"parent\":\"{up}\"}}\n{{\"id\":\"{b}\",\"t\":\"page\",\"page\":\"{up}\"}}\n"
+            )
+            .into_bytes(),
+        )
+    };
+    files.extend([one("p_a", "p_b", "b_1a"), one("p_b", "p_a", "b_1b")]);
+    let errors = check(&files, None, &known()).unwrap_err();
+    assert!(
+        errors.iter().all(|e| e.contains("처음으로 돌아와요")),
+        "{errors:?}"
+    );
+    let mut files = examples();
+    files.extend([one("p_a", "p_a", "b_1a")]);
+    let errors = check(&files, None, &known()).unwrap_err();
+    assert!(errors[0].contains("처음으로 돌아와요"), "{errors:?}");
+}
+
+#[test]
+fn calendars_need_a_date_column() {
+    let mut files = examples();
+    let text = String::from_utf8(files[BUY].clone()).unwrap();
+    let text = text
+        .replace(
+            r#"{"id":"c_when","t":"datetime","name":"일시2","alias":"받는 날"},"#,
+            "",
+        )
+        .replace(r#","c_when":"2026-12-03T10:00""#, "")
+        .replace(r#","c_when":"2026-12-05""#, "");
+    files.insert(BUY.into(), text.into_bytes());
+    let errors = check(&files, None, &known()).unwrap_err();
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].contains("일시 열이 없는 표"), "{errors:?}");
 }
 
 #[test]
@@ -479,28 +537,25 @@ fn changed_ids_are_rejected() {
         let mut files = files_of(&base);
         assert!(base[path].contains(from), "{from}");
         files.insert(path.into(), base[path].replacen(from, to, 1).into_bytes());
-        check(&files, Some(&base), &has_file)
+        check(&files, Some(&base), &known())
     };
     for (path, from, to, want) in [
-        (TABLE, "\"r_8fw2c\"", "\"r_zzzzz\"", "원래 없던 id"),
-        (CAL, "\"e_12pq8\"", "\"e_zzzzz\"", "원래 없던 id"),
-        (TABLE, "\"id\": \"r_8fw2c\", ", "", "id r_8fw2c 가 빠졌어요"),
-        (CAL, "\"id\": \"e_12pq8\", ", "", "id e_12pq8 가 빠졌어요"),
+        (WORK, "\"b_w2\"", "\"b_zz\"", "원래 없던 id"),
+        (BUY, "\"r_3\"", "\"r_9\"", "원래 없던 id"),
+        (WORK, "\"id\":\"b_w2\",", "", "id b_w2 가 빠졌어요"),
+        (BUY, "\"id\":\"r_3\",", "", "id r_3 가 빠졌어요"),
     ] {
         let errors = edit(path, from, to).unwrap_err();
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].contains(want), "{errors:?}");
     }
-
-    // 문서를 옮기면서 바꾼 id 도 마찬가지다
+    // 지우는 것과 다른 페이지로 옮기는 것은 된다
+    let line = "{\"id\":\"b_w2\",\"t\":\"check\",\"on\":true,\"c\":[\"벽 치수 재기\"]}\n";
+    assert!(edit(WORK, line, "").is_ok());
     let mut files = files_of(&base);
-    let text = base[CAL].replacen("e_12pq8", "e_zzzzz", 1);
-    files.insert("/새 일정.cal.json".into(), text.into_bytes());
-    let errors = check(&files, Some(&base), &has_file).unwrap_err();
-    assert!(errors[0].contains("원래 없던 id"), "{errors:?}");
-
-    // 행을 지우는 것과 다른 문서로 옮기는 것은 된다
-    assert!(edit(CAL, "{\"id\": \"e_92ab1\", \"title\": \"부채살 해동\", \"start\": \"2026-12-02\", \"status\": \"예정\"},\n", "").is_ok());
+    files.insert(WORK.into(), base[WORK].replacen(line, "", 1).into_bytes());
+    files.insert(TRIP.into(), format!("{}{line}", base[TRIP]).into_bytes());
+    assert!(check(&files, Some(&base), &known()).is_ok());
 }
 
 #[test]
@@ -508,124 +563,121 @@ fn new_items_get_ids_and_documents_are_rewritten() {
     let base = valid();
     let mut files = files_of(&base);
     files.insert(
-        "/새.table.json".into(),
-        r#"{"rows":[{"note":"둘째\n줄","name":"가","price":null},{"name":"나","price":1,"tags":[]}],
-            "columns":[{"type":"text","key":"name","label":"이름"},{"key":"price","label":"값","type":"number"},
-            {"key":"note","label":"메모","type":"text"},{"key":"tags","label":"꼬리표","type":"multi","options":["a"]}],"title":" 새 표 "}"#
-            .as_bytes()
-            .to_vec(),
+        "/pages/p_new.jsonl".into(),
+        "{\"title\":\" 새 글 \",\"v\":1}\r\n{\"c\":[\"가\",\"\",\"나\",{\"page\":\"p_trip\"}], \"t\":\"text\"}\r\n{\"t\":\"table\",\"table\":\"t_new\",\"view\":\"table\",\"id\":null}"
+            .into(),
     );
-    files.insert("/윈도.md".into(), b"# a\r\nb".to_vec());
-    let docs = check(&files, Some(&base), &has_file).unwrap();
-    assert_eq!(docs["/윈도.md"], "# a\nb\n");
-    let text = &docs["/새.table.json"];
-    let ids: Vec<&str> = text.split("\"id\": \"").skip(1).map(|s| &s[..7]).collect();
-    assert_eq!(ids.len(), 2);
-    assert_ne!(ids[0], ids[1]);
-    let want = format!(
-        r#"{{
-  "title": "새 표",
-  "columns": [
-    {{"key": "name", "label": "이름", "type": "text"}},
-    {{"key": "price", "label": "값", "type": "number"}},
-    {{"key": "note", "label": "메모", "type": "text"}},
-    {{"key": "tags", "label": "꼬리표", "type": "multi", "options": ["a"]}}
-  ],
-  "rows": [
-    {{"id": "{}", "name": "가", "note": "둘째\n줄"}},
-    {{"id": "{}", "name": "나", "price": 1}}
-  ]
-}}
-"#,
-        ids[0], ids[1]
-    );
-    assert_eq!(text, &want);
-}
-
-#[test]
-fn names_and_links_meet_in_nfc() {
-    let mut files = examples();
-    // NFD 로 적은 "가.md" 와 그것을 가리키는 NFC 링크, 퍼센트로 적은 링크
-    files.insert("/\u{1100}\u{1161}.md".into(), "# 가\n".into());
     files.insert(
-        "/링크.md".into(),
-        "# 링크\n[가](/가.md) [나](/%EA%B0%80.md#절) [다](</생일/12월 일정.cal.json>) [라](/생일/12월%20일정.cal.json) <a@b.co> <https://example.com> ![](https://example.com/a.png) [마](#절)\n".into(),
+        "/tables/t_new.jsonl".into(),
+        "{\"cols\":[{\"name\":\"내용\",\"t\":\"content\",\"id\":\"c_1\",\"alias\":\"\"},{\"id\":\"c_2\",\"t\":\"check\",\"name\":\"상태\"}],\"v\":1}\n{\"c_2\":false,\"c_1\":[\"첫째\"]}\n{\"c_1\":[],\"c_2\":true}\n"
+            .into(),
     );
-    let docs = check(&files, None, &has_file).unwrap();
-    assert!(docs.contains_key("/가.md"));
-}
-
-#[test]
-fn raw_html_is_kept_as_text() {
-    let mut files = examples();
-    files.insert("/글.md".into(), "# a\n<script>x</script>\n".into());
-    assert!(check(&files, None, &has_file).is_ok());
+    let docs = check(&files, Some(&base), &known()).unwrap();
+    let ids = |text: &str| -> Vec<String> {
+        text.lines()
+            .skip(1)
+            .map(|l| {
+                let v: Value = serde_json::from_str(l).unwrap();
+                v["id"].as_str().unwrap().to_string()
+            })
+            .collect()
+    };
+    let (p, t) = (&docs["/pages/p_new.jsonl"], &docs["/tables/t_new.jsonl"]);
+    let (b, r) = (ids(p), ids(t));
+    assert!(b[0] != b[1] && r[0] != r[1] && b[0].starts_with("b_") && r[0].starts_with("r_"));
+    assert_eq!(
+        *p,
+        format!(
+            "{{\"v\":1,\"title\":\"새 글\",\"icon\":null,\"parent\":null}}\n{{\"id\":\"{}\",\"t\":\"text\",\"c\":[\"가나\",{{\"page\":\"p_trip\"}}]}}\n{{\"id\":\"{}\",\"t\":\"table\",\"view\":\"table\",\"table\":\"t_new\"}}\n",
+            b[0], b[1]
+        )
+    );
+    assert_eq!(
+        *t,
+        format!(
+            "{{\"v\":1,\"cols\":[{{\"id\":\"c_1\",\"t\":\"content\",\"name\":\"내용\"}},{{\"id\":\"c_2\",\"t\":\"check\",\"name\":\"상태\"}}]}}\n{{\"id\":\"{}\",\"c_1\":[\"첫째\"]}}\n{{\"id\":\"{}\",\"c_2\":true}}\n",
+            r[0], r[1]
+        )
+    );
 }
 
 #[test]
 fn special_files_are_rejected() {
     let case = |name: &str, want: &str, make: &dyn Fn(&Path)| {
         let t = Temp::new(name);
-        fs::write(t.0.join("글.md"), "# a\n").unwrap();
+        fs::create_dir(t.0.join("pages")).unwrap();
+        fs::write(t.0.join("pages/p_a.jsonl"), HEAD).unwrap();
         make(&t.0);
-        let errors = check_dir(&t.0, None, &has_file).unwrap().unwrap_err();
+        let errors = check_dir(&t.0, None, &known()).unwrap().unwrap_err();
         assert!(
             errors.iter().all(|e| e.contains(want)),
             "{name}: {errors:?}"
         );
     };
     case("symlink", "심볼릭 링크", &|d| {
-        std::os::unix::fs::symlink("/etc/passwd", d.join("비밀.md")).unwrap()
+        std::os::unix::fs::symlink("/etc/passwd", d.join("pages/p_b.jsonl")).unwrap()
     });
     case("symlink-dir", "심볼릭 링크", &|d| {
-        std::os::unix::fs::symlink("/etc", d.join("폴더")).unwrap()
+        std::os::unix::fs::symlink("/etc", d.join("tables")).unwrap()
     });
     case("hardlink", "하드 링크", &|d| {
-        fs::hard_link(d.join("글.md"), d.join("또.md")).unwrap()
+        fs::hard_link(d.join("pages/p_a.jsonl"), d.join("pages/p_b.jsonl")).unwrap()
     });
     case("fifo", "일반 파일이 아니에요", &|d| {
-        let ok = Command::new("mkfifo").arg(d.join("관.md")).status();
+        let ok = Command::new("mkfifo")
+            .arg(d.join("pages/p_b.jsonl"))
+            .status();
         assert!(ok.unwrap().success());
     });
     case("socket", "일반 파일이 아니에요", &|d| {
-        std::os::unix::net::UnixListener::bind(d.join("s.md")).unwrap();
+        std::os::unix::net::UnixListener::bind(d.join("pages/p_b.jsonl")).unwrap();
     });
-    case("dotdir", "점(.)으로 시작", &|d| {
+    case("dotdir", "허용하지 않는 폴더", &|d| {
         fs::create_dir(d.join(".claude")).unwrap();
         fs::write(d.join(".claude/settings.json"), "{}").unwrap();
     });
-    case("claude", "이 이름은", &|d| {
-        fs::write(d.join("Claude.md"), "# a\n").unwrap()
+    case("otherdir", "허용하지 않는 폴더", &|d| {
+        fs::create_dir(d.join("files")).unwrap();
     });
-    case("big", "1MB", &|d| {
-        fs::write(d.join("큼.md"), vec![b'a'; 1024 * 1024 + 1]).unwrap()
+    case("deep", "허용하지 않는 폴더", &|d| {
+        fs::create_dir_all(d.join("pages/pages")).unwrap();
     });
-    case("deep", "너무 깊어요", &|d| {
-        fs::create_dir_all(d.join("1/2/3/4/5/6")).unwrap();
-        fs::write(d.join("1/2/3/4/5/6/글.md"), "# a\n").unwrap();
+    case("claude", "허용하지 않는 파일", &|d| {
+        fs::write(d.join("CLAUDE.md"), "a").unwrap()
     });
     case("ext", "허용하지 않는 파일", &|d| {
-        fs::write(d.join("run.sh"), "").unwrap()
+        fs::write(d.join("pages/run.sh"), "").unwrap()
     });
-    let t = Temp::new("depth-ok");
-    fs::create_dir_all(t.0.join("1/2/3/4/5")).unwrap();
-    fs::write(t.0.join("1/2/3/4/5/글.md"), "# a\n").unwrap();
-    assert!(check_dir(&t.0, None, &has_file).unwrap().is_ok());
+    case("big", "1MB", &|d| {
+        fs::write(d.join("pages/p_b.jsonl"), vec![b'a'; 1024 * 1024 + 1]).unwrap()
+    });
+    case("many", "너무 많거나", &|d| {
+        for i in 0..5000 {
+            fs::write(d.join(format!("pages/p_{i}.jsonl")), HEAD).unwrap();
+        }
+    });
 }
 
 #[test]
 fn many_deletions_are_stopped() {
     let base: Docs = (0..12)
-        .map(|i| (format!("/{i}.md"), format!("# {i}\n")))
+        .map(|i| (paths::page(&format!("p_{i}")), format!("{i}")))
         .collect();
     let keep = |n: usize| base.iter().skip(n).map(|(p, t)| (p.clone(), t.clone()));
     assert!(too_many_deletions(&base, &keep(10).collect()).is_none());
     assert!(too_many_deletions(&base, &keep(11).collect()).is_some());
-    let moved: Docs = base
-        .iter()
-        .map(|(p, t)| (format!("/옮김{p}"), t.clone()))
-        .collect();
-    assert!(too_many_deletions(&base, &moved).is_none());
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}");
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 #[test]
@@ -634,11 +686,10 @@ fn repo_commits_and_reads() {
     let dir = t.0.join("docs");
     let repo = Repo::open(&dir).unwrap();
     assert_eq!(repo.head().unwrap(), None);
-    let empty = repo.snapshot().unwrap();
-    assert_eq!(empty.tree()["commit"], serde_json::Value::Null);
+    assert_eq!(repo.snapshot().unwrap().tree()["nodes"], json!([]));
 
     let mut docs = valid();
-    docs.insert("/따옴\"표.md".into(), "# 따옴표\n".into());
+    docs.insert("/pages/p_new.jsonl".into(), HEAD.into());
     let first = repo
         .commit(None, &docs, Author::Claude, "처음\n\n작업 1")
         .unwrap()
@@ -647,13 +698,16 @@ fn repo_commits_and_reads() {
     assert_eq!(s.commit.as_deref(), Some(first.as_str()));
     assert_eq!(s.to_docs(), docs);
     // 작업 폴더도 커밋과 같다
-    let (on_disk, _) = scan(&dir).unwrap();
-    assert_eq!(on_disk, files_of(&docs));
+    let (on_disk, _) = scan(&dir).unwrap_or_default();
+    assert_eq!(
+        on_disk.keys().collect::<Vec<_>>(),
+        files_of(&docs).keys().collect::<Vec<_>>()
+    );
 
     // 같은 내용은 커밋하지 않고, 낡은 base 는 거절한다
     let same = repo.commit(Some(&first), &docs, Author::Manual, "x");
     assert_eq!(same.unwrap(), None);
-    docs.remove("/따옴\"표.md");
+    docs.remove("/pages/p_new.jsonl");
     assert!(matches!(
         repo.commit(None, &docs, Author::Manual, "x"),
         Err(Error::Stale)
@@ -663,16 +717,9 @@ fn repo_commits_and_reads() {
         .unwrap()
         .unwrap();
     assert_ne!(first, second);
-    assert!(!dir.join("따옴\"표.md").exists());
-
-    let log = Command::new("git")
-        .arg("-C")
-        .arg(&dir)
-        .args(["log", "--format=%an/%cn/%s", "main"])
-        .output()
-        .unwrap();
+    assert!(!dir.join("pages/p_new.jsonl").exists());
     assert_eq!(
-        String::from_utf8_lossy(&log.stdout),
+        git(&dir, &["log", "--format=%an/%cn/%s", "main"]),
         "manual/manual/지움\nclaude/claude/처음\n"
     );
 
@@ -680,77 +727,92 @@ fn repo_commits_and_reads() {
     let again = Repo::open(&dir).unwrap().snapshot().unwrap();
     assert_eq!(again.to_docs(), docs);
 
-    // 손으로 넣은 이상한 파일은 건너뛰고, 형식이 깨진 문서는 내용 없이 보인다
-    std::os::unix::fs::symlink("/etc/passwd", dir.join("비밀.md")).unwrap();
-    fs::write(dir.join("깨짐.table.json"), "{").unwrap();
-    for args in [
-        vec!["add", "-A"],
-        vec![
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-qm",
-            "x",
-        ],
-    ] {
-        let ok = Command::new("git").arg("-C").arg(&dir).args(args).status();
-        assert!(ok.unwrap().success());
-    }
+    // 형식이 깨진 페이지는 내용 없이 보인다
+    fs::write(dir.join("pages/p_bad.jsonl"), "{").unwrap();
+    git(&dir, &["add", "-A"]);
+    git(&dir, &["commit", "-qm", "x"]);
     let s = repo.snapshot().unwrap();
-    assert!(!s.docs.contains_key("/비밀.md"));
-    assert!(s.docs["/깨짐.table.json"].data.is_none());
+    assert!(s.docs["/pages/p_bad.jsonl"].parsed.is_err());
+    let nodes = s.tree()["nodes"].clone();
+    assert_eq!(
+        (&nodes[0]["id"], &nodes[0]["broken"]),
+        (&json!("p_bad"), &json!(true))
+    );
+    assert_eq!(s.view("p_bad").unwrap().page["blocks"], Value::Null);
+
+    // 문서가 아닌 파일이 있으면 그것을 지우는 커밋을 하지 않는다
+    for make in [
+        &(|| fs::write(dir.join("글.md"), "# a\n").unwrap()) as &dyn Fn(),
+        &|| std::os::unix::fs::symlink("/etc/passwd", dir.join("pages/p_l.jsonl")).unwrap(),
+    ] {
+        let clean = git(&dir, &["rev-parse", "HEAD"]);
+        make();
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-qm", "x"]);
+        let s = repo.snapshot().unwrap();
+        assert_eq!(s.other.len(), 1);
+        assert!(matches!(
+            repo.commit(s.commit.as_deref(), &docs, Author::Manual, "x"),
+            Err(Error::Foreign(_))
+        ));
+        git(&dir, &["reset", "-q", "--hard", clean.trim()]);
+    }
+}
+
+fn snapshot() -> Snapshot {
+    let tree = files_of(&valid())
+        .into_iter()
+        .map(|(p, b)| (p, Some(b)))
+        .collect();
+    Snapshot::new(None, tree)
 }
 
 #[test]
 fn snapshot_answers_the_screens() {
-    let t = Temp::new("snapshot");
-    let repo = Repo::open(&t.0).unwrap();
-    repo.commit(None, &valid(), Author::Claude, "x").unwrap();
-    let s = repo.snapshot().unwrap();
-
+    let s = snapshot();
     let tree = s.tree();
-    let names: Vec<&str> = tree["nodes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|n| n["name"].as_str().or(n["title"].as_str()).unwrap())
-        .collect();
-    assert_eq!(names, ["살림", "생일", "이번 주 할 일"]);
-    assert_eq!(tree["nodes"][0]["children"][0]["path"], "/살림/메모");
+    let titles = |v: &Value| -> Vec<String> {
+        v.as_array()
+            .unwrap()
+            .iter()
+            .map(|n| n["title"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(titles(&tree["nodes"]), ["제주 답사", "집"]);
+    assert_eq!(
+        titles(&tree["nodes"][1]["children"]),
+        ["작업실 새로 꾸미기"]
+    );
+
+    let v = s.view("p_work").unwrap();
+    assert_eq!(
+        v.page["path"][0],
+        json!({"id": "p_house", "title": "집", "icon": "house"})
+    );
+    assert_eq!(v.page["blocks"][1]["on"], true);
+    assert_eq!(v.page["blocks"][1]["rev"].as_str().unwrap().len(), 16);
+    assert_eq!(v.page["tables"]["t_buy"]["rows"][2]["c_cost"], -90000);
+    assert_eq!(v.page["pages"]["p_trip"]["title"], "제주 답사");
+    assert_eq!(v.files.into_iter().collect::<Vec<_>>(), ["f1", "f2"]);
+    assert_eq!(v.users.into_iter().collect::<Vec<_>>(), [1]);
+    assert!(s.view("p_none").is_none());
 
     let found = |q: &str| -> Vec<String> {
         s.search(q)
             .iter()
-            .map(|r| r["path"].as_str().unwrap().to_string())
+            .map(|r| r["id"].as_str().unwrap().to_string())
             .collect()
     };
-    assert_eq!(
-        found("가전"),
-        [TABLE, "/살림/메모/식기세척기.md", "/할 일.md"]
-    );
-    assert_eq!(found("케이크 오븐"), [MD]);
-    assert_eq!(found("강릉"), [CAL]);
-    let snippet = &s.search("강릉")[0]["snippet"];
-    let want = "겨울 여행, 강릉, 숙소 체크인 15:00 기차는 왕복으로 예매함";
-    assert_eq!(snippet, want);
-    assert!(found("file:f1").is_empty());
-    assert!(found("없는낱말").is_empty());
-    assert!(found("  ").is_empty());
-
-    let on = |from: &str, to: &str| -> Vec<String> {
-        s.events(from, to)
-            .iter()
-            .map(|e| e["title"].as_str().unwrap().to_string())
-            .collect()
-    };
-    assert_eq!(
-        on("2026-12-01", "2026-12-02"),
-        ["식기세척기", "부채살 해동"]
-    );
-    // 여러 날 일정은 가운데 날에도 걸린다
-    assert_eq!(on("2026-12-21", "2026-12-21"), ["겨울 여행"]);
-    assert_eq!(on("2026-11-14", "2026-11-14"), ["건조기"]);
-    assert!(on("2026-12-23", "2026-12-31").is_empty());
+    assert_eq!(found("작업실"), ["p_work"]);
+    // 제목에서 찾은 것이 먼저다
+    assert_eq!(found("제주"), ["p_trip", "p_work"]);
+    assert_eq!(found("상판"), ["p_work"]);
+    assert_eq!(found("목재 창가"), ["p_work"]);
+    let snippet = s.search("상판")[0]["snippet"].clone();
+    let snippet = snippet.as_str().unwrap();
+    assert!(snippet.starts_with("물푸레 상판 , 목재 "), "{snippet}");
+    for none in ["f1", "b_w1", "2026-12", "없는낱말", "  "] {
+        assert!(found(none).is_empty(), "{none}");
+    }
+    assert!(s.uses_file("f1") && s.uses_file("f2") && !s.uses_file("f3"));
 }

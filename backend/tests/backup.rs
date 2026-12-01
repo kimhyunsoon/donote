@@ -61,9 +61,13 @@ async fn call(app: &Arc<App>, method: &str, path: &str, cookie: &str, body: Valu
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
 }
 
-fn save(text: &str) -> String {
+fn text(title: &str) -> String {
+    format!("{{\"v\":1,\"title\":\"{title}\",\"icon\":null,\"parent\":null}}\n")
+}
+
+fn save(title: &str) -> String {
     let s = store::repo().snapshot().unwrap();
-    let docs = Docs::from([("/할 일.md".into(), text.into())]);
+    let docs = Docs::from([("/pages/p_todo.jsonl".into(), text(title))]);
     store::repo()
         .commit(s.commit.as_deref(), &docs, Author::Manual, "저장")
         .unwrap()
@@ -122,7 +126,7 @@ async fn pushes_without_holding_writes() {
     let (_, v) = state(cookie.clone()).await;
     assert_eq!(v, json!({ "on": false, "at": null }));
 
-    let first = save("# 할 일\n\n- [ ] 하나\n");
+    let first = save("하나");
     assert!(push(url).await.unwrap());
     assert_eq!(remote_head(&remote), first);
     let (_, v) = state(cookie.clone()).await;
@@ -132,7 +136,7 @@ async fn pushes_without_holding_writes() {
     assert!(push(url).await.unwrap());
 
     // 보내는 동안에도 저장한다. 받는 쪽을 붙잡아 둔다
-    save("# 할 일\n\n- [x] 하나\n");
+    save("둘");
     let hook = remote.join("hooks/pre-receive");
     let (began, go) = (dir.join("began"), dir.join("go"));
     let script = format!(
@@ -152,13 +156,27 @@ async fn pushes_without_holding_writes() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     drop(store::write_lock());
-    let during = save("# 할 일\n\n- [x] 하나\n- [ ] 둘\n");
+    let during = save("셋");
     assert!(!sending.is_finished());
     fs::write(&go, "").unwrap();
     assert!(sending.await.unwrap());
     assert_ne!(remote_head(&remote), during, "시작할 때의 커밋만 보낸다");
     assert!(push(url).await.unwrap());
     assert_eq!(remote_head(&remote), during);
+
+    // 커밋하지 않은 편집도 함께 보낸다
+    let (status, v) = call(&app, "GET", "/api/pages/p_todo", &cookie, Value::Null).await;
+    assert_eq!(status, 200);
+    let ops = json!({ "ops": [{ "op": "head", "rev": v["head"], "title": "넷" }] });
+    let (status, v) = call(&app, "POST", "/api/pages/p_todo/ops", &cookie, ops).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(store::repo().head().unwrap().unwrap(), during);
+    assert!(push(url).await.unwrap());
+    let head = store::repo().head().unwrap().unwrap();
+    assert_ne!(head, during);
+    assert_eq!(remote_head(&remote), head);
+    let sent = store::repo().snapshot().unwrap().to_docs();
+    assert_eq!(sent["/pages/p_todo.jsonl"], text("넷"));
 
     // 상대에 모르는 커밋이 있으면 덮어쓰지 않는다
     let other = Command::new("git")

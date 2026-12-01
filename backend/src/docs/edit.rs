@@ -1,189 +1,393 @@
-//! 값만 바꾸는 수동 수정. 여기서 만든 글도 검사기를 지나야 저장된다
-use std::ops::Range;
+//! 화면에서 온 연산을 문서에 적용한다. 결과는 검사기를 지나야 저장된다
+use std::collections::{BTreeMap, BTreeSet};
 
-use pulldown_cmark::{Event, Tag, TagEnd};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
-use super::cal::STATUSES;
-use super::markdown::{self, line_of};
-use super::paths::Kind;
-use super::target::Target;
-use super::values::is_empty;
-use super::{items_key, table};
+use super::content::Target;
+use super::library::{Snapshot, head_rev, rev_of, with_rev};
+use super::page::{self, Page, owned};
+use super::paths::{self, Kind};
+use super::{Object, id_of};
 
-/// 할 일 줄의 체크를 바꾼다. 그 줄이 할 일 줄이 아니면 None
-pub fn checkbox(text: &str, line: usize, checked: bool) -> Option<String> {
-    let mut items: Vec<usize> = vec![];
-    for (event, range) in markdown::parser(text).into_offset_iter() {
-        match event {
-            Event::Start(Tag::Item) => items.push(line_of(text, range.start)),
-            Event::End(TagEnd::Item) => {
-                items.pop();
-            }
-            Event::TaskListMarker(_) if items.last() == Some(&line) => {
-                let open = range.start + text[range.clone()].find('[')? + 1;
-                let close = range.start + text[range].find(']')?;
-                let mark = if checked { "x" } else { " " };
-                return Some(format!("{}{mark}{}", &text[..open], &text[close..]));
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Refused {
-    /// 화면에서 바꿀 수 없는 칸
-    Field,
-    Item,
-    Value,
+    /// 없는 페이지
+    Missing,
+    /// 화면이 보던 내용이 아니다. 지금 내용을 함께 준다
+    Changed(Value),
+    /// 다른 페이지가 참조하고 있다
+    Referenced(Vec<Value>),
+    Bad(String),
 }
 
-/// 표의 칸이나 일정의 값 하나를 바꾼 글. 빈 값은 키를 뺀다
-pub fn cell(
-    kind: Kind,
-    data: &Value,
-    id: &str,
-    key: &str,
-    value: &Value,
-) -> Result<String, Refused> {
-    let empty = is_empty(value);
-    match kind {
-        Kind::Markdown => return Err(Refused::Field),
-        Kind::Table => {
-            let column = data["columns"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|c| c["key"] == key)
-                .ok_or(Refused::Field)?;
-            let kind = column["type"].as_str().unwrap_or("");
-            if !["check", "select", "multi", "file"].contains(&kind) {
-                return Err(Refused::Field);
-            }
-            let options: Vec<String> = column["options"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|o| o.as_str().map(String::from))
-                .collect();
-            if !empty && table::cell(kind, &options, value).is_err() {
-                return Err(Refused::Value);
-            }
+type Result<T> = std::result::Result<T, Refused>;
+
+fn bad(why: impl Into<String>) -> Refused {
+    Refused::Bad(why.into())
+}
+
+/// 한 묶음의 연산을 적용하는 중간 모양
+pub struct Draft<'a> {
+    base: &'a Snapshot,
+    /// 바뀐 페이지. None 은 지운 것이다
+    pages: BTreeMap<String, Option<Page>>,
+    tables_gone: BTreeSet<String>,
+    /// 다른 페이지로 옮긴 것이 있다
+    pub crossed: bool,
+}
+
+impl<'a> Draft<'a> {
+    pub fn new(base: &'a Snapshot) -> Draft<'a> {
+        Draft {
+            base,
+            pages: BTreeMap::new(),
+            tables_gone: BTreeSet::new(),
+            crossed: false,
         }
-        Kind::Cal => {
-            let ok = match key {
-                "done" => value.is_boolean(),
-                "status" => value.as_str().is_some_and(|s| STATUSES.contains(&s)),
-                _ => return Err(Refused::Field),
+    }
+
+    pub fn page(&self, id: &str) -> Option<&Page> {
+        match self.pages.get(id) {
+            Some(p) => p.as_ref(),
+            None => self.base.page(id),
+        }
+    }
+
+    fn page_mut(&mut self, id: &str) -> Result<&mut Page> {
+        let now = self.page(id).ok_or(Refused::Missing)?.clone();
+        let slot = self.pages.entry(id.to_string()).or_insert(Some(now));
+        slot.as_mut().ok_or(Refused::Missing)
+    }
+
+    /// 지워지지 않은 모든 페이지 id
+    fn ids(&self) -> BTreeSet<String> {
+        let mut out: BTreeSet<String> = self
+            .base
+            .docs
+            .values()
+            .filter(|d| d.kind == Kind::Page)
+            .map(|d| d.id.clone())
+            .collect();
+        out.extend(self.pages.keys().cloned());
+        out.retain(|id| self.page(id).is_some());
+        out
+    }
+
+    /// 이 블럭이 지금 있는 페이지
+    fn home(&self, block: &str) -> Option<String> {
+        self.ids()
+            .into_iter()
+            .find(|id| self.page(id).is_some_and(|p| p.position(block).is_some()))
+    }
+
+    fn block(&self, page: &str, id: &str) -> Option<&Object> {
+        let p = self.page(page)?;
+        p.blocks.get(p.position(id)?)
+    }
+
+    fn changed(&self, page: &str, ids: &[&str]) -> Refused {
+        let now: Map<String, Value> = ids
+            .iter()
+            .map(|id| {
+                (
+                    id.to_string(),
+                    self.block(page, id).map_or(Value::Null, with_rev),
+                )
+            })
+            .collect();
+        Refused::Changed(json!({ "blocks": now }))
+    }
+
+    /// 놓을 자리. 앞 블럭이 사라졌으면 화면이 낡은 것이다
+    fn place(&self, page: &str, after: &Value) -> Result<usize> {
+        let p = self.page(page).ok_or(Refused::Missing)?;
+        match after {
+            Value::Null => Ok(0),
+            Value::String(id) => match p.position(id) {
+                Some(i) => Ok(i + 1),
+                None => Err(self.changed(page, &[id])),
+            },
+            _ => Err(bad("after")),
+        }
+    }
+
+    pub fn apply(&mut self, page: &str, op: &Value) -> Result<()> {
+        if self.page(page).is_none() {
+            return Err(Refused::Missing);
+        }
+        let Value::Object(m) = op else {
+            return Err(bad("op"));
+        };
+        let text = |k: &str| m.get(k).and_then(Value::as_str);
+        let id = || text("id").ok_or_else(|| bad("id"));
+        let rev = || text("rev").ok_or_else(|| bad("rev"));
+        let after = || m.get("after").ok_or_else(|| bad("after"));
+        match text("op") {
+            Some("insert") => self.insert(page, after()?, m),
+            Some("set") => {
+                let block =
+                    page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
+                self.set(page, rev()?, block)
+            }
+            Some("remove") => self.remove(page, id()?, rev()?),
+            Some("move") => self.shift(page, id()?, after()?),
+            Some("send") => {
+                let to = text("to").ok_or_else(|| bad("to"))?;
+                self.send(page, id()?, to, m.get("after"))
+            }
+            Some("head") => self.head(page, rev()?, m),
+            _ => Err(bad("op")),
+        }
+    }
+
+    /// 같은 연산이 다시 와도 한 번만 넣는다
+    fn insert(&mut self, page: &str, after: &Value, m: &Object) -> Result<()> {
+        let block = page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
+        let id = id_of(&block).unwrap_or("").to_string();
+        if let Some(home) = self.home(&id) {
+            return if home == page && self.block(page, &id) == Some(&block) {
+                Ok(())
+            } else {
+                Err(self.changed(page, &[&id]))
             };
-            if !empty && !ok {
-                return Err(Refused::Value);
+        }
+        let at = self.place(page, after)?;
+        match owned(&block) {
+            Some(("table", _)) => return Err(bad("표는 여기서 만들 수 없어요")),
+            Some((_, child)) => {
+                let new = m.get("page").and_then(Value::as_object);
+                let new = new.ok_or_else(|| bad("page"))?;
+                self.add_page(child, Some(page), new)?;
             }
+            None => {}
         }
+        self.page_mut(page)?.blocks.insert(at, block);
+        Ok(())
     }
-    let mut data = data.clone();
-    let item: &mut Map<String, Value> = items_key(kind)
-        .and_then(|(list, _)| data.get_mut(list)?.as_array_mut())
-        .and_then(|a| a.iter_mut().find(|i| i["id"] == id))
-        .and_then(Value::as_object_mut)
-        .ok_or(Refused::Item)?;
-    if empty {
-        item.shift_remove(key);
-    } else {
-        item.insert(key.into(), value.clone());
-    }
-    Ok(data.to_string())
-}
 
-/// 파일 하나를 가리키는 마크다운
-pub fn file_link(id: &str, name: &str, image: bool) -> String {
-    let mut label = String::new();
-    for c in name.chars() {
-        if "\\`*_[]<>&~|!".contains(c) {
-            label.push('\\');
+    fn add_page(&mut self, id: &str, parent: Option<&str>, m: &Object) -> Result<()> {
+        if !Kind::Page.is_id(id) {
+            return Err(bad("id"));
         }
-        label.push(c);
+        if self.page(id).is_some()
+            || self.pages.contains_key(id)
+            || self.base.docs.contains_key(&paths::page(id))
+        {
+            return Err(Refused::Changed(json!({ "page": id })));
+        }
+        let new = Page {
+            title: page::title(m.get("title")).ok_or_else(|| bad("title"))?,
+            icon: page::icon(m.get("icon")).map_err(bad)?,
+            parent: parent.map(String::from),
+            blocks: vec![],
+        };
+        self.pages.insert(id.to_string(), Some(new));
+        Ok(())
     }
-    format!("{}[{label}](file:{id})", if image { "!" } else { "" })
-}
 
-/// 바깥쪽 블록의 줄 범위
-fn blocks(text: &str) -> Vec<Range<usize>> {
-    let mut out = vec![];
-    let mut depth = 0;
-    for (event, range) in markdown::parser(text).into_offset_iter() {
-        let top = depth == 0;
-        match event {
-            Event::Start(_) => depth += 1,
-            Event::End(_) => {
-                depth -= 1;
+    /// 맨 위의 새 페이지
+    pub fn create(&mut self, id: &str, m: &Object) -> Result<()> {
+        self.add_page(id, None, m)
+    }
+
+    fn set(&mut self, page: &str, rev: &str, block: Object) -> Result<()> {
+        let id = id_of(&block).unwrap_or("").to_string();
+        let Some(now) = self.block(page, &id) else {
+            return Err(self.changed(page, &[&id]));
+        };
+        if *now == block {
+            return Ok(());
+        }
+        if rev_of(now) != rev {
+            return Err(self.changed(page, &[&id]));
+        }
+        // 하위 페이지와 표는 블럭을 지워야 지워진다
+        if owned(now) != owned(&block) {
+            return Err(bad("하위 페이지와 표는 다른 블럭으로 바꿀 수 없어요"));
+        }
+        let p = self.page_mut(page)?;
+        if let Some(slot) = p.blocks.iter_mut().find(|b| id_of(b) == Some(&id)) {
+            *slot = block;
+        }
+        Ok(())
+    }
+
+    /// 이미 없는 블럭은 지워진 것으로 본다
+    fn remove(&mut self, page: &str, id: &str, rev: &str) -> Result<()> {
+        let Some(now) = self.block(page, id) else {
+            return match self.home(id) {
+                None => Ok(()),
+                Some(_) => Err(self.changed(page, &[id])),
+            };
+        };
+        if rev_of(now) != rev {
+            return Err(self.changed(page, &[id]));
+        }
+        match owned(now).map(|(t, to)| (t.to_string(), to.to_string())) {
+            Some((t, child)) if t == "page" => self.drop_pages(&child)?,
+            Some((_, table)) => {
+                self.tables_gone.insert(table);
+            }
+            None => {}
+        }
+        let p = self.page_mut(page)?;
+        p.blocks.retain(|b| id_of(b) != Some(id));
+        Ok(())
+    }
+
+    /// 페이지 하나를 지운다. 하위 페이지와 그 표도 함께 지운다
+    pub fn delete(&mut self, id: &str) -> Result<()> {
+        let parent = self.page(id).ok_or(Refused::Missing)?.parent.clone();
+        if let Some(up) = parent.filter(|up| self.page(up).is_some()) {
+            self.page_mut(&up)?
+                .blocks
+                .retain(|b| owned(b) != Some(("page", id)));
+        }
+        self.drop_pages(id)
+    }
+
+    fn subtree(&self, id: &str) -> Vec<String> {
+        let mut out = vec![id.to_string()];
+        let mut i = 0;
+        while i < out.len() {
+            for b in self.page(&out[i]).map_or(&[][..], |p| &p.blocks) {
+                if let Some(("page", c)) = owned(b)
+                    && !out.iter().any(|o| o == c)
+                {
+                    out.push(c.to_string());
+                }
+            }
+            i += 1;
+        }
+        out
+    }
+
+    fn drop_pages(&mut self, id: &str) -> Result<()> {
+        for gone in self.subtree(id) {
+            for b in self.page(&gone).map_or(vec![], |p| p.blocks.clone()) {
+                if let Some(("table", t)) = owned(&b) {
+                    self.tables_gone.insert(t.to_string());
+                }
+            }
+            self.pages.insert(gone, None);
+        }
+        Ok(())
+    }
+
+    fn shift(&mut self, page: &str, id: &str, after: &Value) -> Result<()> {
+        if after.as_str() == Some(id) {
+            return Err(bad("after"));
+        }
+        let Some(block) = self.block(page, id).cloned() else {
+            return Err(self.changed(page, &[id]));
+        };
+        self.place(page, after)?;
+        self.page_mut(page)?.blocks.retain(|b| id_of(b) != Some(id));
+        let at = self.place(page, after)?;
+        self.page_mut(page)?.blocks.insert(at, block);
+        Ok(())
+    }
+
+    /// 다른 페이지로. 자리를 적지 않으면 끝에 놓는다
+    fn send(&mut self, page: &str, id: &str, to: &str, after: Option<&Value>) -> Result<()> {
+        if to == page {
+            return Err(bad("to"));
+        }
+        let Some(block) = self.block(page, id).cloned() else {
+            // 이미 옮겨졌다
+            return match self.home(id) {
+                Some(home) if home == to => Ok(()),
+                _ => Err(self.changed(page, &[id])),
+            };
+        };
+        let at = match after {
+            Some(after) => self.place(to, after)?,
+            None => self.page(to).ok_or(Refused::Missing)?.blocks.len(),
+        };
+        if let Some(("page", child)) = owned(&block) {
+            if self.subtree(child).iter().any(|p| p == to) {
+                return Err(bad("페이지를 자기 안으로 옮길 수 없어요"));
+            }
+            self.page_mut(child)?.parent = Some(to.to_string());
+        }
+        self.page_mut(page)?.blocks.retain(|b| id_of(b) != Some(id));
+        self.page_mut(to)?.blocks.insert(at, block);
+        self.crossed = true;
+        Ok(())
+    }
+
+    fn head(&mut self, page: &str, rev: &str, m: &Object) -> Result<()> {
+        let now = self.page(page).ok_or(Refused::Missing)?.clone();
+        let mut next = now.clone();
+        if let Some(t) = m.get("title") {
+            next.title = page::title(Some(t)).ok_or_else(|| bad("title"))?;
+        }
+        if m.contains_key("icon") {
+            next.icon = page::icon(m.get("icon")).map_err(bad)?;
+        }
+        if head_rev(&next) == head_rev(&now) {
+            return Ok(());
+        }
+        if head_rev(&now) != rev {
+            return Err(Refused::Changed(json!({
+                "head": { "title": now.title, "icon": now.icon, "rev": head_rev(&now) },
+            })));
+        }
+        *self.page_mut(page)? = next;
+        Ok(())
+    }
+
+    /// 바뀐 문서. 지운 페이지를 다른 곳이 참조하고 있으면 거부한다
+    pub fn finish(self) -> Result<Vec<(String, Option<String>)>> {
+        let mut out: Vec<(String, Option<String>)> = vec![];
+        for (id, p) in &self.pages {
+            out.push((paths::page(id), p.as_ref().map(Page::to_text)));
+        }
+        for t in &self.tables_gone {
+            out.push((paths::table(t), None));
+        }
+        let gone: BTreeSet<&str> = self
+            .pages
+            .iter()
+            .filter(|(_, p)| p.is_none())
+            .map(|(id, _)| id.as_str())
+            .collect();
+        if gone.is_empty() {
+            return Ok(out);
+        }
+        let next = self.base.with(out.clone());
+        let mut homes: BTreeMap<String, Value> = BTreeMap::new();
+        for d in next.docs.values() {
+            let Ok(p) = &d.parsed else { continue };
+            let refers = p
+                .refs
+                .iter()
+                .any(|r| matches!(&r.target, Target::Page(id) if gone.contains(id.as_str())));
+            if !refers {
                 continue;
             }
-            _ => {}
+            let Some(home) = next.home(d) else { continue };
+            let (id, title) = (&home.id, home.page().map_or("", |p| p.title.as_str()));
+            homes.insert(id.clone(), json!({ "id": id, "title": title }));
         }
-        if top {
-            let end = range.start + text[range.clone()].trim_end().len();
-            out.push(line_of(text, range.start)..line_of(text, end));
+        if homes.is_empty() {
+            Ok(out)
+        } else {
+            Err(Refused::Referenced(homes.into_values().collect()))
         }
     }
-    out
 }
 
-fn file_ids(text: &str) -> Vec<String> {
-    markdown::links(text)
-        .into_iter()
-        .filter_map(|l| match l.target {
-            Target::File(id) => Some(id),
-            _ => None,
-        })
-        .collect()
-}
-
-/// `line` 번째 줄 뒤에 한 문단씩 넣는다. None 이면 문서 끝이다.
-/// 블록 가운데이거나 글자로만 보일 자리면 None
-pub fn attach(text: &str, line: Option<usize>, links: &[String]) -> Option<String> {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let after = line.unwrap_or(lines.len());
-    // 첫 줄은 제목이라 그 앞에는 넣지 못한다
-    if after == 0 || after > lines.len() || links.is_empty() {
-        return None;
-    }
-    if blocks(text)
+/// 응답에 주는 블럭별 해시
+pub fn revs(page: &Page) -> Value {
+    page.blocks
         .iter()
-        .any(|b| b.start <= after && after < b.end)
-    {
-        return None;
-    }
-    let head = lines[..after].concat();
-    let blank = lines[after..]
-        .iter()
-        .take_while(|l| l.trim().is_empty())
-        .count();
-    let rest = lines[after + blank..].concat();
-    let mut out = format!("{}\n\n{}\n", head.trim_end(), links.join("\n\n"));
-    if !rest.is_empty() {
-        out.push('\n');
-        out.push_str(&rest);
-    }
-    let before = markdown::links(text).len();
-    let added = file_ids(&out).len() == file_ids(text).len() + links.len();
-    (added && markdown::links(&out).len() == before + links.len()).then_some(out)
+        .filter_map(|b| Some((id_of(b)?.to_string(), json!(rev_of(b)))))
+        .collect::<Map<String, Value>>()
+        .into()
 }
 
-/// 문서가 이 파일을 가리키는지. 형식이 어긋나 읽지 못한 문서는 글자로 찾는다
-pub fn mentions(text: &str, files: &[String], id: &str) -> bool {
-    files.iter().any(|f| f == id) || text.contains(&format!("file:{id}"))
-}
-
-/// 응답에 넣는 오류 이름
-impl From<Refused> for &'static str {
-    fn from(r: Refused) -> Self {
-        match r {
-            Refused::Field => "not_editable",
-            Refused::Item => "no_item",
-            Refused::Value => "invalid_value",
-        }
-    }
+/// 이 묶음이 다른 페이지로 옮기는지
+pub fn crosses(ops: &[Value]) -> bool {
+    ops.iter().any(|o| o["op"] == "send")
 }

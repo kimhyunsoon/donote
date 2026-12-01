@@ -11,20 +11,25 @@ use donote_backend::docs::check::Docs;
 use donote_backend::docs::repo::{Author, Repo};
 use serde_json::{Value, json};
 
-const TODO: &str = "# 할 일\n\n- [ ] 하나\n- [ ] 둘\n- [ ] 셋\n- [ ] 넷\n- [ ] 다섯\n";
-const TABLE: &str = r#"{
-  "title": "가전",
-  "columns": [
-    {"key": "name", "label": "이름", "type": "text"},
-    {"key": "done", "label": "끝", "type": "check"},
-    {"key": "receipt", "label": "영수증", "type": "file"}
-  ],
-  "rows": [
-    {"id": "r_aaaaa", "name": "식기세척기", "done": false},
-    {"id": "r_bbbbb", "name": "건조기", "done": false}
-  ]
-}
+const TODO: &str = r#"{"v":1,"title":"할 일","icon":null,"parent":null}
+{"id":"b_1","t":"check","on":false,"c":["하나"]}
+{"id":"b_2","t":"check","on":false,"c":["둘"]}
+{"id":"b_3","t":"check","on":false,"c":["셋"]}
+{"id":"b_4","t":"check","on":false,"c":["넷"]}
+{"id":"b_5","t":"check","on":false,"c":["다섯"]}
 "#;
+const HOME: &str = r#"{"v":1,"title":"살림","icon":"house","parent":null}
+{"id":"b_t","t":"table","view":"table","table":"t_app"}
+"#;
+const TABLE: &str = r#"{"v":1,"cols":[{"id":"c_name","t":"content","name":"내용"},{"id":"c_done","t":"check","name":"상태"},{"id":"c_receipt","t":"content","name":"내용2","alias":"영수증"}]}
+{"id":"r_aaaaa","c_name":["식기세척기"]}
+{"id":"r_bbbbb","c_name":["건조기"]}
+"#;
+const TODO_PATH: &str = "/pages/p_todo.jsonl";
+const TABLE_PATH: &str = "/tables/t_app.jsonl";
+const NEW_PATH: &str = "/pages/p_new.jsonl";
+/// 새 페이지 하나를 만드는 셸 명령
+const NEW: &str = r#"printf '{"v":1,"title":"글"}\n' > pages/p_new.jsonl"#;
 const TOKEN: &str = "test-token";
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -99,8 +104,9 @@ impl Server {
         fs::write(dir.join("auth.json"), r#"{"loggedIn": true}"#).unwrap();
         let repo = Repo::open(dir.join("data/docs")).unwrap();
         let docs = Docs::from([
-            ("/할 일.md".into(), TODO.into()),
-            ("/살림/가전.table.json".into(), TABLE.into()),
+            (TODO_PATH.into(), TODO.into()),
+            ("/pages/p_home.jsonl".into(), HOME.into()),
+            (TABLE_PATH.into(), TABLE.into()),
         ]);
         repo.commit(None, &docs, Author::Manual, "처음").unwrap();
         let mut s = Server {
@@ -286,20 +292,34 @@ impl Server {
             .to_string()
     }
 
-    fn rev(&self, path: &str) -> String {
-        self.repo().snapshot().unwrap().docs[path].rev.clone()
+    /// 블럭 하나를 체크한다. 아직 커밋되지 않는다
+    fn checkbox(&self, id: &str) {
+        let page = self.get("/api/pages/p_todo");
+        let mut b = page["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|b| b["id"] == id)
+            .unwrap()
+            .clone();
+        let rev = b.as_object_mut().unwrap().shift_remove("rev");
+        b["on"] = json!(true);
+        let body = json!({ "ops": [{ "op": "set", "rev": rev, "block": b }] });
+        let (status, v) = self.call("POST", "/api/pages/p_todo/ops", Some(body));
+        assert_eq!(status, 200, "{v}");
     }
 
-    fn checkbox(&self, line: usize) {
-        let path = "/할 일.md";
-        let body = json!({ "path": path, "rev": self.rev(path), "line": line, "checked": true });
-        assert_eq!(self.call("POST", "/api/edit/checkbox", Some(body)).0, 200);
-    }
-
-    fn cell(&self, row: &str, key: &str, value: Value) {
-        let path = "/살림/가전.table.json";
-        let body = json!({ "path": path, "rev": self.rev(path), "rowId": row, "key": key, "value": value });
-        assert_eq!(self.call("POST", "/api/edit/cell", Some(body)).0, 200);
+    /// 표의 줄 하나를 바꿔 커밋한다
+    fn row(&self, from: &str, to: &str) {
+        let repo = self.repo();
+        let now = repo.snapshot().unwrap();
+        let mut docs = now.to_docs();
+        assert!(docs[TABLE_PATH].contains(from));
+        let text = docs[TABLE_PATH].replacen(from, to, 1);
+        docs.insert(TABLE_PATH.into(), text);
+        repo.commit(now.commit.as_deref(), &docs, Author::Manual, "표")
+            .unwrap()
+            .unwrap();
     }
 
     fn revert(&self, job: &Value) -> (u16, Value) {
@@ -323,19 +343,19 @@ fn edits_are_committed() {
     let before = s.head();
     let job = s.run(
         "- 로 시작하는 요청\n둘째 줄",
-        &[r#"tool Read "할 일.md"; tool Edit "할 일.md"; tool Read "../../etc/passwd"
-sed -i 's/하나/하나 고침/' "할 일.md"; tool StructuredOutput ""
-result '{"reply":"고쳤어요","refs":[{"path":"docs/할 일.md"},{"path":"/없음.md"},{"path":"/살림/가전.table.json","rowIds":["r_aaaaa","r_zzzzz"]}],"remove":[],"research":null}'"#],
+        &[r#"tool Read pages/p_todo.jsonl; tool Edit pages/p_todo.jsonl; tool Read "../../etc/passwd"
+sed -i 's/하나/하나 고침/' pages/p_todo.jsonl; tool StructuredOutput ""
+result '{"reply":"고쳤어요","refs":[{"path":"docs/pages/p_todo.jsonl"},{"path":"/없음.md"},{"path":"/tables/t_app.jsonl","rowIds":["r_aaaaa","r_zzzzz"]}],"remove":[],"research":null}'"#],
     );
     assert_eq!(job["status"], "done");
     assert_eq!(job["reply"], "고쳤어요");
     assert_eq!(job["changed"], true);
     assert_eq!(
         job["refs"],
-        json!([{"path": "/할 일.md", "rowIds": []}, {"path": "/살림/가전.table.json", "rowIds": ["r_aaaaa"]}])
+        json!([{"path": TODO_PATH, "rowIds": []}, {"path": TABLE_PATH, "rowIds": ["r_aaaaa"]}])
     );
-    assert!(s.text("/할 일.md").contains("- [ ] 하나 고침\n"));
-    assert_eq!(s.text("/살림/가전.table.json"), TABLE);
+    assert!(s.text(TODO_PATH).contains("[\"하나 고침\"]"));
+    assert_eq!(s.text(TABLE_PATH), TABLE);
     assert_eq!(
         s.log("%an|%s|%b"),
         format!("claude|- 로 시작하는 요청 둘째 줄|작업 {}", job["id"])
@@ -389,9 +409,11 @@ result '{"reply":"고쳤어요","refs":[{"path":"docs/할 일.md"},{"path":"/없
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
     assert_eq!(diff["docs"].as_array().unwrap().len(), 1);
     assert_eq!(diff["docs"][0]["title"], "할 일");
-    let lines = diff["docs"][0]["lines"][0].as_array().unwrap();
-    assert!(lines.contains(&json!({"op": "remove", "text": "- [ ] 하나"})));
-    assert!(lines.contains(&json!({"op": "add", "text": "- [ ] 하나 고침"})));
+    let items = diff["docs"][0]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["op"], "change");
+    assert_eq!(items[0]["before"]["c"], json!(["하나"]));
+    assert_eq!(items[0]["after"]["c"], json!(["하나 고침"]));
 
     // 대화 목록
     let t = s.get("/api/threads");
@@ -411,14 +433,14 @@ fn new_documents_and_answers() {
     let s = Server::new();
     let job = s.run(
         "새 문서",
-        &[r#"mkdir -p 여행; printf '# 강릉\n' > 여행/강릉.md
-printf '{"title":"짐","columns":[{"key":"name","label":"이름","type":"text"}],"rows":[{"name":"옷"}]}' > 여행/짐.table.json
+        &[r#"printf '{"v":1,"title":"강릉"}\n{"t":"table","view":"table","table":"t_bag"}\n' > pages/p_trip.jsonl
+printf '{"v":1,"cols":[{"id":"c_1","t":"content","name":"내용"}]}\n{"c_1":["옷"]}\n' > tables/t_bag.jsonl
 say 만들었어요"#],
     );
     assert_eq!(job["status"], "done");
-    assert_eq!(s.text("/여행/강릉.md"), "# 강릉\n");
+    assert!(s.text("/pages/p_trip.jsonl").contains("\"title\":\"강릉\""));
     // 새 행의 id 는 서버가 채운다
-    assert!(s.text("/여행/짐.table.json").contains("{\"id\": \"r_"));
+    assert!(s.text("/tables/t_bag.jsonl").contains("{\"id\":\"r_"));
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
     let of = |p: &str| {
         diff["docs"]
@@ -429,8 +451,9 @@ say 만들었어요"#],
             .unwrap()
             .clone()
     };
-    assert_eq!(of("/여행/강릉.md")["change"], "added");
-    assert_eq!(of("/여행/짐.table.json")["items"][0]["op"], "add");
+    assert_eq!(of("/pages/p_trip.jsonl")["change"], "added");
+    assert_eq!(of("/tables/t_bag.jsonl")["title"], "강릉");
+    assert_eq!(of("/tables/t_bag.jsonl")["items"][0]["op"], "add");
 
     let before = s.head();
     let job = s.run("뭐가 있어?", &["say 있어요"]);
@@ -448,15 +471,16 @@ say 만들었어요"#],
 fn documents_are_removed_by_the_reply() {
     let s = Server::new();
     let job = s.run(
-        "옮겨 줘",
-        &[r#"cp "할 일.md" "살림/할 일.md"
-result '{"reply":"옮겼어요","refs":[],"remove":["/할 일.md"],"research":null}'"#],
+        "지워 줘",
+        &[
+            r#"result '{"reply":"지웠어요","refs":[],"remove":["/pages/p_todo.jsonl"],"research":null}'"#,
+        ],
     );
     assert_eq!(job["status"], "done");
-    assert!(s.has("/살림/할 일.md") && !s.has("/할 일.md"));
+    assert!(!s.has(TODO_PATH));
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
-    assert_eq!(diff["docs"][0]["change"], "moved");
-    assert_eq!(diff["docs"][0]["from"], "/할 일.md");
+    assert_eq!(diff["docs"][0]["change"], "removed");
+    assert_eq!(diff["docs"][0]["title"], "할 일");
 
     // 없는 문서와 저장소 밖 경로는 알려서 다시 시킨다
     let outside = s.dir.join("밖.md");
@@ -464,28 +488,28 @@ result '{"reply":"옮겼어요","refs":[],"remove":["/할 일.md"],"research":nu
     let job = s.run(
         "지워 줘",
         &[
-            r#"result '{"reply":"a","refs":[],"remove":["/없음.md","../../밖.md"],"research":null}'"#,
+            r#"result '{"reply":"a","refs":[],"remove":["/pages/p_none.jsonl","../../밖.md"],"research":null}'"#,
             "say 없어요",
         ],
     );
     assert_eq!(job["status"], "done");
     let fix = s.record(2, "stdin");
     assert!(
-        fix.contains("없는 문서예요") && fix.contains("저장소 밖"),
+        fix.contains("없는 문서예요") && fix.contains("허용하지 않는 파일"),
         "{fix}"
     );
     assert!(outside.exists());
 
     // 11개를 지우려고 하면 원본이 그대로다
     let make: String = (0..11)
-        .map(|i| format!("printf '# {i}\\n' > {i}.md\n"))
+        .map(|i| format!("printf '{{\"v\":1,\"title\":\"{i}\"}}\\n' > pages/p_{i}.jsonl\n"))
         .collect();
     assert_eq!(
         s.run("만들기", &[&format!("{make}say 네")])["status"],
         "done"
     );
     let before = s.head();
-    let list: Vec<String> = (0..11).map(|i| format!("/{i}.md")).collect();
+    let list: Vec<String> = (0..11).map(|i| format!("/pages/p_{i}.jsonl")).collect();
     let out = json!({"reply": "a", "refs": [], "remove": list, "research": null});
     let job = s.run("다 지워", &[&format!("result '{out}'")]);
     assert_eq!(job["status"], "failed");
@@ -507,11 +531,11 @@ fn research_runs_apart() {
         &[
             ask,
             found,
-            r#"printf '# 가격\n\n89만원 (https://example.com/a)\n' > 가격.md; say 적었어요"#,
+            r#"printf '{"v":1,"title":"가격"}\n{"t":"text","c":["89만원 (https://example.com/a)"]}\n' > pages/p_new.jsonl; say 적었어요"#,
         ],
     );
     assert_eq!(job["status"], "done");
-    assert!(s.has("/가격.md"));
+    assert!(s.has(NEW_PATH));
     let args = s.record(2, "args");
     assert!(args.contains("--tools\nWebSearch,WebFetch\n--allowedTools\nWebSearch,WebFetch\n"));
     assert!(args.contains("--no-session-persistence\n--max-turns\n30\n"));
@@ -574,10 +598,13 @@ fn research_runs_apart() {
 fn format_errors_are_sent_back() {
     let s = Server::new();
     let before = s.head();
-    let bad = "printf '제목 없음\\n' > 글.md; say 했어요";
-    let job = s.run("글", &[bad, "printf '# 글\\n' > 글.md; say 고쳤어요"]);
+    let bad = "printf '제목 없음\\n' > pages/p_new.jsonl; say 했어요";
+    let job = s.run("글", &[bad, &format!("{NEW}; say 고쳤어요")]);
     assert_eq!(job["status"], "done");
-    assert!(s.record(2, "stdin").contains("/글.md: 첫 줄은"));
+    assert!(
+        s.record(2, "stdin")
+            .contains("/pages/p_new.jsonl: 1번째 줄: JSON 문법 오류")
+    );
     assert!(s.record(2, "args").contains("--resume\n"));
 
     let before2 = s.head();
@@ -602,21 +629,27 @@ fn special_files_are_refused() {
     let before = s.head();
     let secret = s.dir.join("data/.session-secret");
     for (make, want) in [
-        (format!("ln -s {} 비밀.md", secret.display()), "심볼릭 링크"),
-        ("ln -s /etc 폴더".into(), "심볼릭 링크"),
-        ("ln '할 일.md' 또.md".into(), "하드 링크"),
-        ("printf '# a\\n' > CLAUDE.md".into(), "이 이름은"),
-        ("printf '# a\\n' > agents.md".into(), "이 이름은"),
         (
-            "mkdir .claude; echo '{}' > .claude/settings.json".into(),
-            "점(.)으로",
+            format!("ln -s {} pages/p_l.jsonl", secret.display()),
+            "심볼릭 링크",
+        ),
+        ("rm -r tables; ln -s /etc tables".into(), "심볼릭 링크"),
+        ("ln pages/p_todo.jsonl pages/p_l.jsonl".into(), "하드 링크"),
+        ("printf '# a\\n' > CLAUDE.md".into(), "허용하지 않는 파일"),
+        (
+            "printf '# a\\n' > pages/agents.md".into(),
+            "허용하지 않는 파일",
         ),
         (
-            "head -c 1048577 /dev/zero | tr '\\0' a > 큼.md".into(),
+            "mkdir .claude; echo '{}' > .claude/settings.json".into(),
+            "허용하지 않는 폴더",
+        ),
+        (
+            "head -c 1048577 /dev/zero | tr '\\0' a > pages/p_b.jsonl".into(),
             "1MB",
         ),
         ("echo x > run.sh".into(), "허용하지 않는 파일"),
-        ("mkfifo 관.md".into(), "일반 파일이"),
+        ("mkfifo pages/p_b.jsonl".into(), "일반 파일이"),
         (
             "for i in $(seq 5001); do mkdir d$i; done".into(),
             "너무 많거나",
@@ -658,69 +691,102 @@ fn edits_made_meanwhile_are_merged() {
         s.go();
         s.end(&job)["job"].clone()
     };
-    // 다른 줄, 바로 이웃한 줄
-    let job = during("sed -i 's/하나/일/' '할 일.md'", &|| s.checkbox(7));
+    // 다른 블럭, 바로 이웃한 블럭. 커밋하지 않은 편집도 합쳐진다
+    let job = during("sed -i 's/하나/일/' pages/p_todo.jsonl", &|| {
+        s.checkbox("b_5")
+    });
     assert_eq!(job["status"], "done");
+    let on = |c: &str| format!("\"on\":true,\"c\":[\"{c}\"]");
+    let todo = s.text(TODO_PATH);
     assert!(
-        s.text("/할 일.md").contains("- [ ] 일\n") && s.text("/할 일.md").contains("- [x] 다섯")
+        todo.contains("[\"일\"]") && todo.contains(&on("다섯")),
+        "{todo}"
     );
-    let job = during("sed -i 's/둘/이/' '할 일.md'", &|| s.checkbox(5));
+    assert_eq!(s.log("%an"), "claude");
+    let job = during("sed -i 's/둘/이/' pages/p_todo.jsonl", &|| {
+        s.checkbox("b_3")
+    });
     assert_eq!(job["status"], "done");
-    assert!(s.text("/할 일.md").contains("- [ ] 이\n- [x] 셋\n"));
+    let todo = s.text(TODO_PATH);
+    assert!(
+        todo.contains("[\"이\"]") && todo.contains(&on("셋")),
+        "{todo}"
+    );
 
     // 표에 행을 더하는 동안 다른 문서와 같은 표의 다른 행을 바꿈. 새 행의 id 가 채워진 채 합쳐진다
-    let add = r#"sed -i 's/.*{"id": "r_bbbbb"/    {"name": "청소기"},\n&/' 살림/가전.table.json"#;
-    let job = during(add, &|| s.checkbox(6));
+    let add = r#"sed -i 's/^{"id":"r_bbbbb"/{"c_name":["청소기"]}\n&/' tables/t_app.jsonl"#;
+    let job = during(add, &|| s.checkbox("b_4"));
     assert_eq!(job["status"], "done", "{job}");
-    assert!(s.text("/살림/가전.table.json").contains("청소기"));
+    assert!(s.text(TABLE_PATH).contains("청소기"));
     let add = add.replace("청소기", "밥솥");
-    let job = during(&add, &|| s.cell("r_bbbbb", "done", json!(true)));
+    let job = during(&add, &|| {
+        s.row("[\"건조기\"]", "[\"건조기\"],\"c_done\":true");
+    });
     assert_eq!(job["status"], "done", "{job}");
-    let table = s.text("/살림/가전.table.json");
+    let table = s.text(TABLE_PATH);
     assert!(
-        table.contains("밥솥") && table.contains("\"건조기\", \"done\": true"),
+        table.contains("밥솥") && table.contains("[\"건조기\"],\"c_done\":true"),
         "{table}"
     );
     // 합친 커밋의 변경 내용에는 Claude 가 바꾼 것만 있다
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
     assert_eq!(diff["docs"][0]["items"].as_array().unwrap().len(), 1);
 
-    // 같은 줄이면 충돌이고 원본은 그대로다
-    let job = during(
-        "sed -i 's/- \\[ \\] 일/- [ ] 하나/' '할 일.md'",
-        &|| s.checkbox(3),
-    );
+    // 같은 블럭이면 충돌이고 편집은 그대로다
+    let job = during("sed -i 's/일/하나/' pages/p_todo.jsonl", &|| {
+        s.checkbox("b_1")
+    });
     assert_eq!(job["status"], "conflict");
     assert_eq!(
         job["error"],
         "처리하는 동안 같은 부분이 바뀌었어요. 다시 할까요?"
     );
     assert_eq!(job["reply"], Value::Null);
-    assert!(s.text("/할 일.md").contains("- [x] 일\n"));
+    assert!(s.text(TODO_PATH).contains(&on("일")));
     assert_eq!(s.log("%an"), "manual");
     // 다시 하기
-    s.steps(&["sed -i 's/] 일/] 하나/' '할 일.md'; say 다시 했어요"]);
+    s.steps(&["sed -i 's/\\[\"일/[\"하나/' pages/p_todo.jsonl; say 다시 했어요"]);
     let (status, v) = s.call("POST", &format!("/api/jobs/{}/retry", job["id"]), None);
     assert_eq!((status, &v["job"]["threadId"]), (201, &job["threadId"]));
     assert_eq!(s.end(&v["job"])["job"]["status"], "done");
-    assert!(s.text("/할 일.md").contains("- [x] 하나\n"));
+    assert!(s.text(TODO_PATH).contains(&on("하나")));
 
     // 작업이 쓰기 시작한 파일이 그사이 지워졌다
     let id = s.upload("영수증.txt", "x");
-    let add = format!("printf '\\n[영수증](file:{id})\\n' >> '할 일.md'");
+    let add = format!(
+        "printf '{{\"t\":\"file\",\"file\":\"{id}\",\"as\":\"file\"}}\\n' >> pages/p_todo.jsonl"
+    );
     let job = during(&add, &|| {
         assert_eq!(s.call("DELETE", &format!("/api/files/{id}"), None).0, 200);
     });
     // 검사 전에 지워졌으므로 형식 오류로 되돌아가고, 다음 실행이 없어 실패한다
     assert_eq!(job["status"], "failed");
-    assert!(!s.text("/할 일.md").contains("file:"));
+    assert!(!s.text(TODO_PATH).contains(&id));
+}
+
+/// 요청은 커밋하지 않은 편집까지 보고 시작한다
+#[test]
+fn jobs_start_from_the_latest_edits() {
+    let s = Server::new();
+    let before = s.head();
+    s.checkbox("b_2");
+    assert_eq!(s.head(), before);
+    let job = s.run("보여 줘", &["cp pages/p_todo.jsonl \"$dir/seen\"; say 네"]);
+    assert_eq!(
+        (&job["status"], &job["changed"]),
+        (&json!("done"), &json!(false))
+    );
+    let seen = fs::read_to_string(s.dir.join("seen")).unwrap();
+    assert!(seen.contains("\"on\":true,\"c\":[\"둘\"]"), "{seen}");
+    assert_eq!(s.text(TODO_PATH), seen);
+    assert_eq!(s.log("%an|%s"), "manual|할 일: 고침");
 }
 
 #[test]
 fn cancel_and_timeout_end_every_process() {
     let s = Server::with_seconds("3");
     let before = s.head();
-    let busy = r#"sleep 300 & echo $! > "$dir/child"; echo $$ > "$dir/pid"; printf '# 글\n' > 글.md; hold"#;
+    let busy = r#"sleep 300 & echo $! > "$dir/child"; echo $$ > "$dir/pid"; printf '{"v":1,"title":"글"}\n' > pages/p_new.jsonl; hold"#;
     s.steps(&[busy]);
     let job = s.ask("오래", None);
     let waiting = s.ask("다음", None);
@@ -763,11 +829,14 @@ fn cancel_and_timeout_end_every_process() {
     assert!(running.iter().all(|p| !alive(p)));
     assert_eq!(s.head(), before);
     // 다음 작업은 깨끗한 사본에서 시작한다
-    assert_eq!(s.run("글", &["ls > \"$dir/ls\"; say 네"])["status"], "done");
+    assert_eq!(
+        s.run("글", &["ls pages > \"$dir/ls\"; say 네"])["status"],
+        "done"
+    );
     assert!(
         !fs::read_to_string(s.dir.join("ls"))
             .unwrap()
-            .contains("글.md")
+            .contains("p_new")
     );
 }
 
@@ -775,7 +844,7 @@ fn cancel_and_timeout_end_every_process() {
 fn restarts_leave_the_documents_alone() {
     let mut s = Server::new();
     let before = s.head();
-    let busy = r#"echo $$ > "$dir/pid"; printf '# 글\n' > 글.md; hold; say 했어요"#;
+    let busy = r#"echo $$ > "$dir/pid"; printf '{"v":1,"title":"글"}\n' > pages/p_new.jsonl; hold; say 했어요"#;
     // backend 재시작
     s.steps(&[busy, "say 이어서"]);
     let job = s.ask("오래", None);
@@ -840,7 +909,7 @@ fn restarts_leave_the_documents_alone() {
     assert_eq!(s.get("/api/claude")["state"], "login");
 
     // 커밋한 뒤 적기 전에 꺼졌으면 끝난 작업이다
-    let job = s.run("글", &["printf '# 글\\n' > 글.md; say 만들었어요"]);
+    let job = s.run("글", &[&format!("{NEW}; say 만들었어요")]);
     let head = s.head();
     s.kill_backend();
     let db = rusqlite::Connection::open(s.dir.join("data/donote.db")).unwrap();
@@ -865,10 +934,10 @@ fn broken_output_fails() {
     let before = s.head();
     for step in [
         // 중간에 끊긴 JSON
-        r#"printf '# 글\n' > 글.md; printf '{"type":"result","subtype":"success","is_error":false,"structured_out'"#,
+        r#"printf '{"v":1,"title":"글"}\n' > pages/p_new.jsonl; printf '{"type":"result","subtype":"success","is_error":false,"structured_out'"#,
         // 결과 없이 끝남
         "exit 1",
-        "printf '# 글\\n' > 글.md",
+        NEW,
     ] {
         let job = s.run("x", &[step]);
         assert_eq!(
@@ -914,7 +983,10 @@ fn broken_output_fails() {
 fn conversations_continue() {
     let s = Server::new();
     let file = s.upload("영수증 <1>.txt", "비밀 내용");
-    let job = s.run("첫 요청", &["sed -i 's/하나/일/' '할 일.md'; say 첫 답변"]);
+    let job = s.run(
+        "첫 요청",
+        &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 첫 답변"],
+    );
     let thread = job["threadId"].as_i64();
     let first = s.record(1, "args");
     let id = first
@@ -936,14 +1008,14 @@ fn conversations_continue() {
     assert!(!stdin.contains("비밀 내용"));
 
     // 그사이 수동으로 바꾼 것과 되돌린 것을 알린다
-    s.cell("r_aaaaa", "done", json!(true));
+    s.row("[\"식기세척기\"]", "[\"식기세척기\"],\"c_done\":true");
     assert_eq!(s.revert(&job).0, 200);
     s.steps(&["say 둘째 답변"]);
     s.end(&s.ask("둘째 요청", thread));
     assert!(s.record(1, "args").contains(&format!("--resume\n{id}\n")));
     let stdin = s.record(1, "stdin");
     assert!(
-        stdin.contains("- /할 일.md\n") && stdin.contains("- /살림/가전.table.json\n"),
+        stdin.contains("- /pages/p_todo.jsonl\n") && stdin.contains("- /tables/t_app.jsonl\n"),
         "{stdin}"
     );
     assert!(!stdin.contains("첫 답변"));
@@ -975,12 +1047,12 @@ fn conversations_continue() {
 
     // 새 대화와 대상 문서
     s.steps(&["say 네"]);
-    let body = json!({ "prompt": "대상", "scopePath": "/할 일.md" });
+    let body = json!({ "prompt": "대상", "scopePath": TODO_PATH });
     let (_, v) = s.call("POST", "/api/jobs", Some(body));
     s.end(&v["job"]);
     assert_ne!(v["job"]["threadId"].as_i64(), thread);
     let stdin = s.record(1, "stdin");
-    assert!(stdin.contains("대상 문서: /할 일.md") && !stdin.contains("첫 답변"));
+    assert!(stdin.contains("대상 문서: /pages/p_todo.jsonl") && !stdin.contains("첫 답변"));
     assert_eq!(
         s.get("/api/threads")["threads"].as_array().unwrap().len(),
         2
@@ -993,32 +1065,40 @@ fn reverts() {
     // 행을 지운 작업을 되돌리면 같은 id 로 돌아온다
     let job = s.run(
         "지워",
-        &[r#"sed -i '/r_aaaaa/d' 살림/가전.table.json; say 지웠어요"#],
+        &["sed -i '/r_aaaaa/d' tables/t_app.jsonl; say 지웠어요"],
     );
-    assert!(!s.text("/살림/가전.table.json").contains("r_aaaaa"));
-    s.cell("r_bbbbb", "done", json!(true));
+    assert!(!s.text(TABLE_PATH).contains("r_aaaaa"));
+    s.row("[\"건조기\"]", "[\"건조기\"],\"c_done\":true");
+    // 커밋하지 않은 편집은 되돌리기 앞에 커밋된다
+    s.checkbox("b_5");
     let (status, v) = s.revert(&job);
     assert_eq!((status, &v["job"]["status"]), (200, &json!("reverted")));
-    let table = s.text("/살림/가전.table.json");
-    assert!(table.contains("{\"id\": \"r_aaaaa\", \"name\": \"식기세척기\", \"done\": false},\n"));
-    assert!(table.contains("\"건조기\", \"done\": true"));
+    let table = s.text(TABLE_PATH);
+    assert!(table.contains("{\"id\":\"r_aaaaa\",\"c_name\":[\"식기세척기\"]}\n"));
+    assert!(table.contains("[\"건조기\"],\"c_done\":true"));
+    assert!(s.text(TODO_PATH).contains("\"on\":true,\"c\":[\"다섯\"]"));
     assert_eq!(s.log("%an|%s"), "manual|되돌리기: 지워");
     assert_eq!(s.revert(&job).1["error"], "nothing_to_revert");
 
-    // 뒤에 같은 부분이 바뀌었다
-    let job = s.run("고쳐", &["sed -i 's/하나/일/' '할 일.md'; say 네"]);
-    s.checkbox(3);
-    let before = s.head();
+    // 뒤에 같은 블럭이 바뀌었다
+    let job = s.run("고쳐", &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 네"]);
+    s.checkbox("b_1");
     let (status, v) = s.revert(&job);
     assert_eq!((status, &v["error"]), (409, &json!("changed_later")));
+    assert!(s.text(TODO_PATH).contains("\"on\":true,\"c\":[\"일\"]"));
+    let before = s.head();
+    assert_eq!(s.revert(&job).0, 409);
     assert_eq!(s.head(), before);
 
     // 되돌릴 내용이 지운 파일을 가리킨다
     let id = s.upload("영수증.txt", "x");
-    s.cell("r_aaaaa", "receipt", json!([format!("file:{id}")]));
+    s.row(
+        "[\"식기세척기\"]",
+        &format!("[\"식기세척기\"],\"c_receipt\":[{{\"file\":\"{id}\"}}]"),
+    );
     let job = s.run(
         "빼",
-        &[r#"sed -i 's/, "receipt": \[[^]]*\]//' 살림/가전.table.json; say 뺐어요"#],
+        &[r#"sed -i 's/,"c_receipt":\[[^]]*\]//' tables/t_app.jsonl; say 뺐어요"#],
     );
     assert_eq!(job["changed"], true);
     assert_eq!(s.call("DELETE", &format!("/api/files/{id}"), None).0, 200);
@@ -1027,15 +1107,15 @@ fn reverts() {
     assert_eq!((status, &v["error"]), (409, &json!("file_gone")));
     assert_eq!(s.head(), before);
 
-    // 그사이 다른 문서가 가리키게 된 새 문서
-    let job = s.run("만들어", &["printf '# 글\\n' > 글.md; say 네"]);
+    // 그사이 다른 페이지가 가리키게 된 새 페이지
+    let job = s.run("만들어", &[&format!("{NEW}; say 네")]);
     s.run(
-        "링크",
-        &["printf '\\n[글](/글.md)\\n' >> '할 일.md'; say 네"],
+        "참조",
+        &[r#"printf '{"t":"pageref","page":"p_new"}\n' >> pages/p_todo.jsonl; say 네"#],
     );
     let (status, v) = s.revert(&job);
     assert_eq!((status, &v["error"]), (409, &json!("mismatch")));
-    assert!(s.has("/글.md"));
+    assert!(s.has(NEW_PATH));
 }
 
 #[test]

@@ -1,4 +1,4 @@
-//! 같은 키가 두 번 나오면 거부하는 JSON 읽기와, 항목을 한 줄로 쓰는 JSON 쓰기
+//! 같은 키가 두 번 나오면 거부하는 JSON 읽기
 use std::fmt;
 
 use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
@@ -69,40 +69,6 @@ pub fn parse(text: &str) -> Result<Value, String> {
 pub fn parse_object(text: &str) -> Result<Map<String, Value>, String> {
     match parse(text)? {
         Value::Object(m) => Ok(m),
-        _ => Err("맨 바깥은 객체({ })여야 해요".into()),
+        _ => Err("한 줄은 객체({ })여야 해요".into()),
     }
-}
-
-/// `{"a": 1, "b": [2, 3]}` 처럼 한 줄
-pub fn inline(v: &Value) -> String {
-    match v {
-        Value::Array(a) => format!("[{}]", a.iter().map(inline).collect::<Vec<_>>().join(", ")),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!("{}: {}", Value::from(k.as_str()), inline(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        v => v.to_string(),
-    }
-}
-
-/// 맨 바깥 키는 줄을 나누고, 배열은 항목 하나가 한 줄이다
-pub fn document(m: &Map<String, Value>) -> String {
-    let lines: Vec<String> = m
-        .iter()
-        .map(|(k, v)| {
-            let key = Value::from(k.as_str());
-            match v {
-                Value::Array(a) if !a.is_empty() => {
-                    let items: Vec<String> =
-                        a.iter().map(|i| format!("    {}", inline(i))).collect();
-                    format!("  {key}: [\n{}\n  ]", items.join(",\n"))
-                }
-                v => format!("  {key}: {}", inline(v)),
-            }
-        })
-        .collect();
-    format!("{{\n{}\n}}\n", lines.join(",\n"))
 }

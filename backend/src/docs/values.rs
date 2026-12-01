@@ -7,7 +7,7 @@ use serde_json::Value;
 static DATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}))?$").unwrap()
 });
-static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[re]_[a-z0-9]{1,20}$").unwrap());
+static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z]_[a-z0-9]{1,20}$").unwrap());
 
 pub const DATE_HELP: &str = "2026-12-01 또는 2026-12-01T13:00 모양의 실제 날짜여야 해요";
 
@@ -39,20 +39,10 @@ pub fn is_web_url(s: &str) -> bool {
         && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
-/// 화면의 수(JS Number)와 어긋나지 않는 값
-pub fn is_safe_number(v: &Value) -> bool {
-    const MAX: f64 = 9_007_199_254_740_991.0;
-    v.as_f64().is_some_and(|f| f.abs() <= MAX)
-}
-
-/// 빈 값은 키를 뺀다
-pub fn is_empty(v: &Value) -> bool {
-    match v {
-        Value::Null => true,
-        Value::String(s) => s.trim().is_empty(),
-        Value::Array(a) => a.is_empty(),
-        _ => false,
-    }
+/// 화면의 수(JS Number)와 어긋나지 않는 정수
+pub fn safe_integer(v: &Value) -> Option<i64> {
+    const MAX: i64 = 9_007_199_254_740_991;
+    v.as_i64().filter(|n| (-MAX..=MAX).contains(n))
 }
 
 /// 오류 문장에 넣을 값. 길면 자른다
@@ -65,14 +55,8 @@ pub fn show(v: &Value) -> String {
     }
 }
 
-pub fn title(v: Option<&Value>, errors: &mut Vec<String>) -> String {
-    match v {
-        Some(Value::String(s)) if !s.trim().is_empty() && !s.contains(['\n', '\r']) => {
-            s.trim().to_string()
-        }
-        _ => {
-            errors.push("title 은 비어 있지 않은 한 줄 글자여야 해요".into());
-            String::new()
-        }
-    }
+/// 한 줄 글자. 앞뒤 빈칸을 뗀다
+pub fn line(v: Option<&Value>, max: usize) -> Option<String> {
+    let s = v?.as_str()?.trim();
+    (s.chars().count() <= max && !s.chars().any(char::is_control)).then(|| s.to_string())
 }

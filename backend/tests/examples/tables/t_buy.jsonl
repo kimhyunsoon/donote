@@ -1,0 +1,4 @@
+{"v":1,"cols":[{"id":"c_name","t":"content","name":"내용"},{"id":"c_kind","t":"kind","name":"구분","kinds":[{"id":"k_1","name":"조명","color":1},{"id":"k_2","name":"목재","color":2}]},{"id":"c_when","t":"datetime","name":"일시2","alias":"받는 날"},{"id":"c_done","t":"check","name":"상태"},{"id":"c_cost","t":"money","name":"금액"}]}
+{"id":"r_1","c_name":["레일 조명 4구\n전구색으로"],"c_kind":"k_1","c_when":"2026-12-03T10:00","c_done":true,"c_cost":184000}
+{"id":"r_2","c_name":["물푸레 상판 ",{"file":"f2"},{"user":1}],"c_kind":"k_2","c_when":"2026-12-05"}
+{"id":"r_3","c_name":["낡은 책상 판매"],"c_cost":-90000}

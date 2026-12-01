@@ -1,0 +1,93 @@
+//! 화면의 편집 한 묶음을 검사해 남긴다
+use serde_json::{Value, json};
+
+use crate::docs::edit::{Draft, Refused};
+use crate::docs::repo::{Author, Error as Git};
+use crate::{pending, store};
+
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+const TRIES: usize = 5;
+
+pub enum Outcome {
+    Saved,
+    Refused(Refused),
+    /// 저장소 전체가 검사를 통과하지 못했다
+    Invalid(Vec<String>),
+    /// 문서가 아닌 파일이 섞여 있어 쓸 수 없다
+    Locked,
+    Busy,
+}
+
+/// 묶음은 모두 저장되거나 모두 저장되지 않는다.
+/// 다른 페이지로 옮기는 묶음(`commit`)은 쌓인 편집과 섞지 않고 바로 커밋한다
+pub fn apply(
+    commit: bool,
+    change: impl Fn(&mut Draft) -> Result<(), Refused>,
+) -> Result<Outcome, Error> {
+    let lock = store::write_lock();
+    let known = store::known()?;
+    for _ in 0..TRIES {
+        if commit {
+            pending::flush(&lock)?;
+        }
+        let now = pending::current()?;
+        if !now.other.is_empty() {
+            return Ok(Outcome::Locked);
+        }
+        let mut draft = Draft::new(&now);
+        let changes = match change(&mut draft).and_then(|()| draft.finish()) {
+            Ok(c) => c,
+            Err(r) => return Ok(Outcome::Refused(r)),
+        };
+        let next = now.with(changes);
+        let problems = next.problems(&known);
+        if !problems.is_empty() {
+            return Ok(Outcome::Invalid(problems));
+        }
+        if !commit {
+            pending::save(&lock, &next)?;
+            return Ok(Outcome::Saved);
+        }
+        let message = pending::message(&now, &next);
+        let docs = next.to_docs();
+        match store::repo().commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
+            Ok(_) => return Ok(Outcome::Saved),
+            Err(Git::Stale) => continue,
+            Err(e) => return Err(e.to_string().into()),
+        }
+    }
+    Ok(Outcome::Busy)
+}
+
+impl Outcome {
+    pub fn status(&self) -> u16 {
+        match self {
+            Outcome::Saved => 200,
+            Outcome::Refused(Refused::Missing) => 404,
+            Outcome::Refused(Refused::Changed(_) | Refused::Referenced(_)) => 409,
+            Outcome::Refused(Refused::Bad(_)) => 400,
+            Outcome::Invalid(_) => 422,
+            Outcome::Locked | Outcome::Busy => 503,
+        }
+    }
+
+    pub fn body(&self) -> Value {
+        match self {
+            Outcome::Saved => json!({ "ok": true }),
+            Outcome::Refused(Refused::Missing) => json!({ "error": "not_found" }),
+            Outcome::Refused(Refused::Changed(now)) => {
+                let mut v = now.clone();
+                v["error"] = json!("changed");
+                v
+            }
+            Outcome::Refused(Refused::Referenced(pages)) => {
+                json!({ "error": "referenced", "pages": pages })
+            }
+            Outcome::Refused(Refused::Bad(_)) => json!({ "error": "invalid_request" }),
+            Outcome::Invalid(_) => json!({ "error": "invalid_documents" }),
+            Outcome::Locked => json!({ "error": "locked" }),
+            Outcome::Busy => json!({ "error": "busy" }),
+        }
+    }
+}

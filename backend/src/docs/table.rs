@@ -1,351 +1,264 @@
+//! 표 하나. 첫 줄은 열, 다음부터 행 하나가 한 줄이다
 use std::collections::HashSet;
-use std::sync::LazyLock;
 
-use regex::Regex;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
-use super::target::{self, Link, Target, Use};
-use super::values::{DATE_HELP, is_date, is_empty, is_id, is_safe_number, is_web_url, show, title};
-use super::{Body, Parsed, json};
+use super::content::{self, Ref};
+use super::values::{DATE_HELP, is_date, is_id, line, safe_integer, show};
+use super::{Body, Object, Parsed, item_id, read_lines, to_lines, unknown_keys, version};
 
-const TYPES: [&str; 9] = [
-    "text", "number", "select", "multi", "date", "check", "url", "file", "doc",
+/// 열 종류와 자동 이름
+pub const TYPES: [(&str, &str); 5] = [
+    ("money", "금액"),
+    ("content", "내용"),
+    ("check", "상태"),
+    ("datetime", "일시"),
+    ("kind", "구분"),
 ];
+pub const COLORS: i64 = 12;
+const MAX_NAME: usize = 100;
 
-static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9_]{0,39}$").unwrap());
-
-struct Column {
-    key: String,
-    kind: String,
-    options: Vec<String>,
+#[derive(Clone)]
+pub struct Table {
+    pub cols: Vec<Object>,
+    pub rows: Vec<Object>,
 }
 
-type Object = Map<String, Value>;
+impl Table {
+    pub fn head(&self) -> Object {
+        let mut m = Object::new();
+        m.insert("v".into(), json!(1));
+        m.insert(
+            "cols".into(),
+            self.cols.iter().cloned().map(Value::Object).collect(),
+        );
+        m
+    }
 
-fn unknown_keys(m: &Object, known: &[&str], at: &str, errors: &mut Vec<String>) {
-    for k in m.keys().filter(|k| !known.contains(&k.as_str())) {
-        errors.push(format!("{at}: 정의에 없는 키 {k}"));
+    pub fn to_text(&self) -> String {
+        to_lines(&self.head(), self.rows.iter())
+    }
+
+    pub fn has_datetime(&self) -> bool {
+        self.cols.iter().any(|c| type_of(c) == "datetime")
     }
 }
 
-fn line(v: Option<&Value>) -> Option<String> {
-    match v {
-        Some(Value::String(s)) if !s.trim().is_empty() && !s.contains(['\n', '\r']) => {
-            Some(s.trim().to_string())
+pub fn type_of(col: &Object) -> &str {
+    col.get("t").and_then(Value::as_str).unwrap_or("")
+}
+
+/// `일시`, `일시2` 처럼 종류 이름 뒤에 2부터 세는 번호
+fn is_auto_name(name: &str, base: &str) -> bool {
+    match name.strip_prefix(base) {
+        Some("") => true,
+        Some(n) => n.parse::<u32>().is_ok_and(|v| v >= 2 && v.to_string() == n),
+        None => false,
+    }
+}
+
+fn kinds(v: Option<&Value>, at: &str, errors: &mut Vec<String>) -> Vec<Value> {
+    let Some(Value::Array(a)) = v else {
+        errors.push(format!("{at}: kinds 목록이 필요해요 (없으면 빈 목록)"));
+        return vec![];
+    };
+    let (mut ids, mut names) = (HashSet::new(), HashSet::new());
+    let mut out = vec![];
+    for (i, k) in a.iter().enumerate() {
+        let at = format!("{at} {}번째 구분", i + 1);
+        let Value::Object(m) = k else {
+            errors.push(format!("{at}: 객체여야 해요"));
+            continue;
+        };
+        unknown_keys(m, &["id", "name", "color"], &at, errors);
+        let id = m
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| is_id(s, 'k'));
+        let name = line(m.get("name"), MAX_NAME).filter(|n| !n.is_empty());
+        let color = m
+            .get("color")
+            .and_then(safe_integer)
+            .filter(|n| (1..=COLORS).contains(n));
+        match id {
+            None => errors.push(format!("{at}: id 는 k_<id> 모양이어야 해요")),
+            Some(id) if !ids.insert(id) => errors.push(format!("{at}: id {id} 가 두 번 나와요")),
+            _ => {}
         }
-        _ => None,
+        match &name {
+            None => errors.push(format!("{at}: name 은 비어 있지 않은 한 줄 글자여야 해요")),
+            Some(n) if !names.insert(n.clone()) => {
+                errors.push(format!("{at}: 이름 {n} 이 두 번 나와요"))
+            }
+            _ => {}
+        }
+        if color.is_none() {
+            errors.push(format!(
+                "{at}: color 는 1 부터 {COLORS} 까지의 번호여야 해요"
+            ));
+        }
+        out.push(json!({ "id": id, "name": name, "color": color }));
     }
+    out
 }
 
-fn column(v: &Value, at: &str, errors: &mut Vec<String>) -> Option<(Column, Object)> {
+fn column(v: &Value, at: &str, errors: &mut Vec<String>) -> Option<Object> {
     let Value::Object(m) = v else {
         errors.push(format!("{at}: 객체여야 해요"));
         return None;
     };
     let before = errors.len();
-    unknown_keys(m, &["key", "label", "type", "unit", "options"], at, errors);
-    let key = line(m.get("key")).filter(|k| KEY.is_match(k) && k != "id");
-    if key.is_none() {
+    unknown_keys(m, &["id", "t", "name", "alias", "kinds"], at, errors);
+    let id = m
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| is_id(s, 'c'));
+    if id.is_none() {
+        errors.push(format!("{at}: id 는 c_<id> 모양이어야 해요"));
+    }
+    let Some((t, base)) = m
+        .get("t")
+        .and_then(Value::as_str)
+        .and_then(|t| TYPES.iter().find(|(k, _)| *k == t))
+    else {
+        let names: Vec<&str> = TYPES.iter().map(|(k, _)| *k).collect();
+        errors.push(format!("{at}: t 는 {} 중 하나여야 해요", names.join(", ")));
+        return None;
+    };
+    let name = line(m.get("name"), MAX_NAME).filter(|n| is_auto_name(n, base));
+    if name.is_none() {
         errors.push(format!(
-            "{at}: key 는 영어 소문자로 시작하는 영어, 숫자, 밑줄이어야 하고 id 는 쓸 수 없어요"
+            "{at}: name 은 {base}, {base}2, {base}3 모양이어야 해요. 다른 이름은 alias 에 적어 주세요"
         ));
     }
-    let label = line(m.get("label"));
-    if label.is_none() {
-        errors.push(format!("{at}: label 은 비어 있지 않은 한 줄 글자여야 해요"));
-    }
-    let kind = line(m.get("type")).filter(|t| TYPES.contains(&t.as_str()));
-    if kind.is_none() {
-        errors.push(format!(
-            "{at}: type 은 {} 중 하나여야 해요",
-            TYPES.join(", ")
-        ));
-    }
-    let (key, label, kind) = (key?, label?, kind?);
-    let mut out = Map::new();
-    out.insert("key".into(), json!(key));
-    out.insert("label".into(), json!(label));
-    out.insert("type".into(), json!(kind));
-
-    if let Some(u) = m.get("unit").filter(|u| !is_empty(u)) {
-        match line(Some(u)) {
-            Some(u) if kind == "number" => {
-                out.insert("unit".into(), json!(u));
-            }
-            Some(_) => errors.push(format!("{at}: unit 은 number 열에만 쓸 수 있어요")),
-            None => errors.push(format!("{at}: unit 은 한 줄 글자여야 해요")),
-        }
-    }
-    let mut options = vec![];
-    let selectable = kind == "select" || kind == "multi";
-    match m.get("options") {
-        None if selectable => errors.push(format!("{at}: options 가 필요해요")),
+    let mut out = Object::new();
+    out.insert("id".into(), json!(id));
+    out.insert("t".into(), json!(t));
+    out.insert("name".into(), json!(name));
+    match m.get("alias").filter(|v| !v.is_null()) {
         None => {}
-        Some(_) if !selectable => errors.push(format!(
-            "{at}: options 는 select, multi 열에만 쓸 수 있어요"
-        )),
-        Some(Value::Array(a)) if !a.is_empty() => {
-            for o in a {
-                match line(Some(o)) {
-                    Some(o) if options.contains(&o) => {
-                        errors.push(format!("{at}: 선택지 {o} 가 두 번 나와요"))
-                    }
-                    Some(o) => options.push(o),
-                    None => {
-                        errors.push(format!("{at}: 선택지는 비어 있지 않은 한 줄 글자여야 해요"))
-                    }
-                }
+        v => match line(v, MAX_NAME) {
+            Some(a) if a.is_empty() => {}
+            Some(a) => {
+                out.insert("alias".into(), json!(a));
             }
-            out.insert("options".into(), json!(options));
-        }
-        Some(_) => errors.push(format!("{at}: options 는 비어 있지 않은 목록이어야 해요")),
-    }
-    (errors.len() == before).then_some((Column { key, kind, options }, out))
-}
-
-fn view(v: &Value, columns: &[Column], at: &str, errors: &mut Vec<String>) -> Option<Value> {
-    let Value::Object(m) = v else {
-        errors.push(format!("{at}: 객체여야 해요"));
-        return None;
-    };
-    unknown_keys(m, &["name", "kind", "date"], at, errors);
-    let Some(name) = line(m.get("name")) else {
-        errors.push(format!("{at}: name 은 비어 있지 않은 한 줄 글자여야 해요"));
-        return None;
-    };
-    match line(m.get("kind")).as_deref() {
-        Some("table") => {
-            if m.contains_key("date") {
-                errors.push(format!("{at}: date 는 calendar 보기에만 쓸 수 있어요"));
-            }
-            Some(json!({ "name": name, "kind": "table" }))
-        }
-        Some("calendar") => {
-            let date = line(m.get("date"));
-            let known = date
-                .as_ref()
-                .is_some_and(|d| columns.iter().any(|c| c.key == *d && c.kind == "date"));
-            if !known {
-                errors.push(format!("{at}: date 는 이 표의 date 열 key 여야 해요"));
-            }
-            Some(json!({ "name": name, "kind": "calendar", "date": date }))
-        }
-        _ => {
-            errors.push(format!("{at}: kind 는 table, calendar 중 하나여야 해요"));
-            None
-        }
-    }
-}
-
-/// 칸 하나. 어긋나면 이유를 돌려준다
-pub fn cell(kind: &str, options: &[String], v: &Value) -> Result<(), String> {
-    let text = v.as_str();
-    let ok = |b: bool, why: &str| if b { Ok(()) } else { Err(why.to_string()) };
-    let strings = || -> Option<Vec<&str>> { v.as_array()?.iter().map(Value::as_str).collect() };
-    let distinct = |a: &[&str]| a.iter().collect::<HashSet<_>>().len() == a.len();
-    match kind {
-        "text" => ok(text.is_some(), "글자여야 해요"),
-        "number" => ok(
-            v.is_number() && is_safe_number(v),
-            "따옴표 없는 수여야 해요 (정밀도를 잃는 큰 수는 쓸 수 없어요)",
-        ),
-        "check" => ok(v.is_boolean(), "true 또는 false 여야 해요"),
-        "date" => ok(text.is_some_and(is_date), DATE_HELP),
-        "url" => ok(
-            text.is_some_and(is_web_url),
-            "http:// 또는 https:// 로 시작하는 주소여야 해요",
-        ),
-        "select" => match text {
-            None => Err("선택지 글자 하나여야 해요".into()),
-            Some(s) if options.iter().any(|o| o == s) => Ok(()),
-            Some(_) => Err(format!("선택지에 없어요 (가능: {})", options.join(", "))),
+            None => errors.push(format!("{at}: alias 는 한 줄 글자여야 해요")),
         },
-        "multi" => match strings() {
-            None => Err("선택지 글자의 목록이어야 해요".into()),
-            Some(a) if !a.iter().all(|s| options.iter().any(|o| o == s)) => {
-                Err(format!("선택지에 없어요 (가능: {})", options.join(", ")))
-            }
-            Some(a) => ok(distinct(&a), "같은 선택지가 두 번 나와요"),
-        },
-        "file" => match strings() {
-            Some(a) if a.iter().all(|s| matches!(target::of(s), Target::File(_))) => {
-                ok(distinct(&a), "같은 파일이 두 번 나와요")
-            }
-            _ => Err("[\"file:<id>\"] 모양의 목록이어야 해요".into()),
-        },
-        "doc" => ok(
-            text.is_some_and(|s| matches!(target::of(s), Target::Doc(_))),
-            "/ 로 시작하는 마크다운 문서 경로여야 해요",
-        ),
-        _ => Err("알 수 없는 열 종류예요".into()),
     }
+    if *t == "kind" {
+        let list = kinds(m.get("kinds"), at, errors);
+        out.insert("kinds".into(), Value::Array(list));
+    } else if m.contains_key("kinds") {
+        errors.push(format!("{at}: kinds 는 kind 열에만 쓸 수 있어요"));
+    }
+    (errors.len() == before).then_some(out)
 }
 
-/// id 를 확인하고 겹치면 오류. 새 항목은 id 가 없을 수 있다
-pub fn item_id(
-    m: &Object,
-    prefix: char,
-    at: &str,
-    seen: &mut HashSet<String>,
-    errors: &mut Vec<String>,
-) -> Option<String> {
-    let v = m.get("id").filter(|v| !is_empty(v))?;
-    match v.as_str() {
-        Some(s) if is_id(s, prefix) => {
-            if !seen.insert(s.to_string()) {
-                errors.push(format!("{at}: id {s} 가 두 번 나와요"));
-            }
-            Some(s.to_string())
-        }
-        _ => {
-            errors.push(format!(
-                "{at}: id 모양이 아니에요 ({}). 새 항목은 id 를 적지 마세요",
-                show(v)
-            ));
-            None
-        }
-    }
-}
-
-fn row(
+/// 칸 하나를 저장하는 모양으로. 빈 칸이면 None
+fn cell(
+    col: &Object,
     v: &Value,
-    columns: &[Column],
     at: &str,
-    seen: &mut HashSet<String>,
-    links: &mut Vec<Link>,
+    refs: &mut Vec<Ref>,
     errors: &mut Vec<String>,
 ) -> Option<Value> {
-    let Value::Object(m) = v else {
-        errors.push(format!("{at}: 객체여야 해요"));
+    let (ok, why) = match type_of(col) {
+        "content" => {
+            let list = content::pieces(Some(v), true, at, refs, errors);
+            return (!list.is_empty()).then_some(Value::Array(list));
+        }
+        "money" => (
+            safe_integer(v).is_some(),
+            "따옴표 없는 정수여야 해요".to_string(),
+        ),
+        "check" => match v {
+            Value::Bool(false) => return None,
+            v => (v.is_boolean(), "true 또는 false 여야 해요".into()),
+        },
+        "datetime" => (v.as_str().is_some_and(is_date), DATE_HELP.into()),
+        _ => {
+            let list = content::list(col, "kinds");
+            (
+                list.iter().any(|k| k["id"] == *v),
+                "이 열의 kinds 에 있는 id 여야 해요".into(),
+            )
+        }
+    };
+    if !ok {
+        errors.push(format!("{at}: {why}. 받은 값 {}", show(v)));
         return None;
-    };
-    let id = item_id(m, 'r', at, seen, errors);
-    let at = match &id {
-        Some(id) => format!("{at}({id})"),
-        None => at.to_string(),
-    };
-    for k in m.keys() {
-        if k != "id" && !columns.iter().any(|c| c.key == *k) {
-            errors.push(format!("{at}: 정의에 없는 키 {k}"));
-        }
     }
-    let mut out = Map::new();
-    if let Some(id) = id {
-        out.insert("id".into(), json!(id));
-    }
-    for c in columns {
-        let Some(v) = m.get(&c.key).filter(|v| !is_empty(v)) else {
-            continue;
-        };
-        let at = format!("{at} {}", c.key);
-        if let Err(why) = cell(&c.kind, &c.options, v) {
-            errors.push(format!("{at}: {why}. 받은 값 {}", show(v)));
-            continue;
-        }
-        let mut link = |raw: &str, used| {
-            links.push(Link {
-                at: at.clone(),
-                raw: raw.to_string(),
-                target: target::of(raw),
-                used,
-            })
-        };
-        match c.kind.as_str() {
-            "doc" => link(v.as_str().unwrap_or(""), Use::DocCell),
-            "file" => v
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .for_each(|s| link(s, Use::FileCell)),
-            _ => {}
-        }
-        out.insert(c.key.clone(), v.clone());
-    }
-    Some(Value::Object(out))
-}
-
-fn list<'a>(m: &'a Object, key: &str, errors: &mut Vec<String>) -> &'a [Value] {
-    match m.get(key) {
-        Some(Value::Array(a)) => a,
-        Some(_) => {
-            errors.push(format!("{key} 는 목록이어야 해요"));
-            &[]
-        }
-        None => &[],
-    }
+    Some(v.clone())
 }
 
 pub fn parse(text: &str) -> Result<Parsed, Vec<String>> {
-    let m = json::parse_object(text).map_err(|e| vec![e])?;
     let mut errors = vec![];
-    unknown_keys(
-        &m,
-        &["title", "columns", "views", "rows"],
-        "맨 바깥",
-        &mut errors,
-    );
-    let title = title(m.get("title"), &mut errors);
-
-    let raw_columns = list(&m, "columns", &mut errors);
-    let mut columns: Vec<Column> = vec![];
-    let mut out_columns = vec![];
-    for (i, c) in raw_columns.iter().enumerate() {
-        let at = format!("{}번째 열", i + 1);
-        if let Some((c, out)) = column(c, &at, &mut errors) {
-            if columns.iter().any(|p| p.key == c.key) {
-                errors.push(format!("{at}: key {} 가 두 번 나와요", c.key));
+    let Some((first, lines)) = read_lines(text, &mut errors) else {
+        return Err(errors);
+    };
+    version(&first, &mut errors);
+    unknown_keys(&first, &["v", "cols"], "1번째 줄", &mut errors);
+    let mut cols: Vec<Object> = vec![];
+    match first.get("cols") {
+        Some(Value::Array(a)) if !a.is_empty() => {
+            let (mut ids, mut names) = (HashSet::new(), HashSet::new());
+            for (i, c) in a.iter().enumerate() {
+                let at = format!("{}번째 열", i + 1);
+                let Some(c) = column(c, &at, &mut errors) else {
+                    continue;
+                };
+                let get = |k: &str| c[k].as_str().unwrap_or("").to_string();
+                if !ids.insert(get("id")) {
+                    errors.push(format!("{at}: id {} 가 두 번 나와요", get("id")));
+                }
+                if !names.insert(get("name")) {
+                    errors.push(format!("{at}: 이름 {} 이 두 번 나와요", get("name")));
+                }
+                cols.push(c);
             }
-            columns.push(c);
-            out_columns.push(Value::Object(out));
         }
-    }
-    if raw_columns.is_empty() {
-        errors.push("columns 에 열이 하나 이상 있어야 해요".into());
+        _ => errors.push("1번째 줄: cols 에 열이 하나 이상 있어야 해요".into()),
     }
     // 열이 틀렸으면 행의 오류는 모두 그 결과라 열부터 알린다
     if !errors.is_empty() {
         return Err(errors);
     }
 
-    let views: Vec<Value> = list(&m, "views", &mut errors)
-        .iter()
-        .enumerate()
-        .filter_map(|(i, v)| view(v, &columns, &format!("{}번째 보기", i + 1), &mut errors))
-        .collect();
-
+    let mut rows = vec![];
+    let mut refs = vec![];
     let mut seen = HashSet::new();
-    let mut links = vec![];
-    if !m.contains_key("rows") {
-        errors.push("rows 가 필요해요 (없으면 빈 목록)".into());
+    for (n, m) in lines {
+        let at = format!("{n}번째 줄");
+        let id = item_id(&m, 'r', &at, &mut seen, &mut errors);
+        let at = match &id {
+            Some(id) => format!("{at}({id})"),
+            None => at,
+        };
+        let col = |k: &str| cols.iter().any(|c| c["id"] == k);
+        for k in m.keys().filter(|k| *k != "id" && !col(k)) {
+            errors.push(format!("{at}: 정의에 없는 키 {k}"));
+        }
+        let mut row = Object::new();
+        if let Some(id) = id {
+            row.insert("id".into(), json!(id));
+        }
+        for c in &cols {
+            let key = c["id"].as_str().unwrap_or("");
+            let Some(v) = m.get(key).filter(|v| !v.is_null()) else {
+                continue;
+            };
+            let at = format!("{at} {key}");
+            if let Some(v) = cell(c, v, &at, &mut refs, &mut errors) {
+                row.insert(key.into(), v);
+            }
+        }
+        rows.push(row);
     }
-    let rows: Vec<Value> = list(&m, "rows", &mut errors)
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            let at = format!("{}번째 행", i + 1);
-            row(r, &columns, &at, &mut seen, &mut links, &mut errors)
-        })
-        .collect();
     if !errors.is_empty() {
         return Err(errors);
     }
-
-    let mut out = Map::new();
-    out.insert("title".into(), json!(title));
-    out.insert("columns".into(), Value::Array(out_columns));
-    if !views.is_empty() {
-        out.insert("views".into(), Value::Array(views));
-    }
-    out.insert("rows".into(), Value::Array(rows));
     Ok(Parsed {
-        title,
-        body: Body::Data(Value::Object(out)),
-        links,
+        body: Body::Table(Table { cols, rows }),
+        refs,
     })
-}
-
-/// 행 하나가 한 줄인 모양
-pub fn format(v: &Value) -> String {
-    v.as_object().map(json::document).unwrap_or_default()
 }

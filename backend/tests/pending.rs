@@ -1,0 +1,231 @@
+//! 커밋하지 않은 편집이 서버가 꺼져도 남는지 실제 프로세스로 본다
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use donote_backend::docs::check::Docs;
+use donote_backend::docs::repo::{Author, Repo};
+use serde_json::{Value, json};
+
+const WAIT: Duration = Duration::from_secs(30);
+const PATH: &str = "/pages/p_a.jsonl";
+const PAGE: &str = "{\"v\":1,\"title\":\"글\",\"icon\":null,\"parent\":null}\n{\"id\":\"b_1\",\"t\":\"text\",\"c\":[\"처음\"]}\n";
+
+struct Server {
+    dir: PathBuf,
+    port: u16,
+    child: Option<Child>,
+    cookie: String,
+}
+
+fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let start = Instant::now();
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(start.elapsed() < WAIT, "기다리다 끝남: {what}");
+        std::thread::sleep(Duration::from_millis(30));
+    }
+}
+
+fn http(port: u16, method: &str, path: &str, headers: &str, body: &[u8]) -> Option<(u16, String)> {
+    let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
+    s.set_read_timeout(Some(WAIT)).ok()?;
+    let head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: {}\r\n{headers}\r\n",
+        body.len()
+    );
+    s.write_all(head.as_bytes()).ok()?;
+    s.write_all(body).ok()?;
+    let mut out = vec![];
+    s.read_to_end(&mut out).ok()?;
+    let out = String::from_utf8_lossy(&out).into_owned();
+    let status = out.split(' ').nth(1)?.parse().ok()?;
+    Some((status, out))
+}
+
+impl Server {
+    fn new(name: &str) -> Server {
+        let dir =
+            std::env::temp_dir().join(format!("donote-pending-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let repo = Repo::open(dir.join("docs")).unwrap();
+        repo.commit(
+            None,
+            &Docs::from([(PATH.into(), PAGE.into())]),
+            Author::Manual,
+            "처음",
+        )
+        .unwrap();
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        Server {
+            dir,
+            port,
+            child: None,
+            cookie: String::new(),
+        }
+    }
+
+    fn start(&mut self, seconds: &str) {
+        let child = Command::new(env!("CARGO_BIN_EXE_donote-backend"))
+            .env("PORT", self.port.to_string())
+            .env("DATA_DIR", &self.dir)
+            .env("COMMIT_SECONDS", seconds)
+            .env("INITIAL_USERNAME", "tester")
+            .env("INITIAL_PASSWORD", "secret-pw")
+            .env("RUST_LOG", "error")
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        self.child = Some(child);
+        let port = self.port;
+        until("backend", || http(port, "GET", "/api/health", "", b""));
+        let login = br#"{"username":"tester","password":"secret-pw"}"#;
+        let kind = "Content-Type: application/json\r\n";
+        let (status, text) = http(port, "POST", "/api/auth/login", kind, login).unwrap();
+        assert_eq!(status, 200);
+        let line = text
+            .lines()
+            .find(|l| l.to_lowercase().starts_with("set-cookie"));
+        let cookie = line.unwrap().split_once(": ").unwrap().1;
+        self.cookie = cookie.split(';').next().unwrap().to_string();
+    }
+
+    /// 갑자기 꺼진다
+    fn kill(&mut self) {
+        if let Some(mut c) = self.child.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    fn call(&self, method: &str, path: &str, body: Option<Value>) -> (u16, Value) {
+        let mut headers = format!("Cookie: {}\r\n", self.cookie);
+        let body = body.map(|b| b.to_string()).unwrap_or_default();
+        if !body.is_empty() {
+            headers += "Content-Type: application/json\r\n";
+        }
+        let (status, text) = http(self.port, method, path, &headers, body.as_bytes()).unwrap();
+        let body = text.split_once("\r\n\r\n").unwrap().1;
+        (status, serde_json::from_str(body).unwrap_or(Value::Null))
+    }
+
+    fn block(&self) -> Value {
+        self.call("GET", "/api/pages/p_a", None).1["blocks"][0].clone()
+    }
+
+    fn write(&self, s: &str) {
+        let rev = self.block()["rev"].clone();
+        let block = json!({ "id": "b_1", "t": "text", "c": [s] });
+        let body = json!({ "ops": [{ "op": "set", "rev": rev, "block": block }] });
+        let (status, v) = self.call("POST", "/api/pages/p_a/ops", Some(body));
+        assert_eq!(status, 200, "{v}");
+    }
+
+    fn repo(&self) -> Repo {
+        Repo::open(self.dir.join("docs")).unwrap()
+    }
+
+    fn committed(&self) -> String {
+        self.repo().snapshot().unwrap().docs[PATH].text.clone()
+    }
+
+    fn log(&self) -> Vec<String> {
+        let out = Command::new("git")
+            .arg("-C")
+            .arg(self.dir.join("docs"))
+            .args(["log", "--format=%an|%s", "main"])
+            .output()
+            .unwrap();
+        let text = String::from_utf8(out.stdout).unwrap();
+        text.lines().map(String::from).collect()
+    }
+
+    fn pending(&self) -> i64 {
+        let db = rusqlite::Connection::open(self.dir.join("donote.db")).unwrap();
+        db.query_row("SELECT COUNT(*) FROM pending", [], |r| r.get(0))
+            .unwrap()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.kill();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn edits_survive_a_restart() {
+    let mut s = Server::new("restart");
+    s.start("3600");
+    s.write("고침");
+    assert_eq!((s.committed().as_str(), s.pending()), (PAGE, 1));
+    s.kill();
+
+    s.start("3600");
+    assert_eq!(s.block()["c"], json!(["고침"]));
+    assert_eq!(s.committed(), PAGE);
+    // 이어서 고쳐도 커밋 하나다
+    s.write("또 고침");
+    s.kill();
+    s.start("3600");
+    assert_eq!(s.block()["c"], json!(["또 고침"]));
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    assert!(s.committed().contains("또 고침"));
+    assert_eq!(s.pending(), 0);
+    assert_eq!(s.log(), ["manual|글: 고침", "manual|처음"]);
+}
+
+#[test]
+fn idle_edits_are_committed() {
+    let mut s = Server::new("idle");
+    s.start("1");
+    for i in 0..4 {
+        s.write(&format!("글 {i}"));
+        std::thread::sleep(Duration::from_millis(400));
+        // 멈추기 전에는 커밋하지 않는다
+        assert_eq!(s.log().len(), 1, "{i}");
+    }
+    until("커밋", || (s.log().len() == 2).then_some(()));
+    assert!(s.committed().contains("글 3"));
+    until("비우기", || (s.pending() == 0).then_some(()));
+    assert_eq!(s.block()["c"], json!(["글 3"]));
+
+    // 꺼지기 전에 남은 것도 다시 켜지면 커밋한다
+    s.kill();
+    s.start("3600");
+    s.write("마지막");
+    s.kill();
+    s.start("1");
+    until("커밋", || (s.log().len() == 3).then_some(()));
+    assert!(s.committed().contains("마지막"));
+}
+
+#[test]
+fn a_commit_cut_short_is_not_made_twice() {
+    let mut s = Server::new("cut");
+    s.start("3600");
+    s.write("고침");
+    s.kill();
+    // 커밋까지 하고 남긴 편집을 지우기 전에 꺼졌다
+    let repo = s.repo();
+    let now = repo.snapshot().unwrap();
+    let db = rusqlite::Connection::open(s.dir.join("donote.db")).unwrap();
+    let text: String = db
+        .query_row("SELECT text FROM pending", [], |r| r.get(0))
+        .unwrap();
+    drop(db);
+    let docs = Docs::from([(PATH.into(), text)]);
+    repo.commit(now.commit.as_deref(), &docs, Author::Manual, "글: 고침")
+        .unwrap();
+    s.start("1");
+    until("비우기", || (s.pending() == 0).then_some(()));
+    assert_eq!(s.log(), ["manual|글: 고침", "manual|처음"]);
+    assert_eq!(s.block()["c"], json!(["고침"]));
+}

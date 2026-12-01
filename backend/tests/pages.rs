@@ -1,0 +1,714 @@
+use std::process::Command;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, Response, header};
+use donote_backend::bootstrap;
+use donote_backend::core::app::{App, handle};
+use donote_backend::docs::check::Docs;
+use donote_backend::docs::repo::Author;
+use donote_backend::{pending, store};
+use serde_json::{Value, json};
+
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-----";
+
+struct Client {
+    app: Arc<App>,
+    cookie: String,
+}
+
+async fn bytes_of(res: Response<Body>) -> Vec<u8> {
+    axum::body::to_bytes(res.into_body(), 1 << 26)
+        .await
+        .unwrap()
+        .to_vec()
+}
+
+async fn json_of(res: Response<Body>) -> Value {
+    serde_json::from_slice(&bytes_of(res).await).unwrap_or(Value::Null)
+}
+
+impl Client {
+    async fn send(&self, method: &str, path: &str, kind: &str, body: Vec<u8>) -> Response<Body> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, &self.cookie);
+        if !kind.is_empty() {
+            b = b
+                .header(header::CONTENT_TYPE, kind)
+                .header(header::CONTENT_LENGTH, body.len());
+        }
+        handle(self.app.clone(), b.body(Body::from(body)).unwrap()).await
+    }
+
+    async fn get(&self, path: &str) -> Value {
+        let res = self.send("GET", path, "", vec![]).await;
+        assert_eq!(res.status(), 200, "{path}");
+        json_of(res).await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        let body = body.to_string().into_bytes();
+        let res = self.send("POST", path, "application/json", body).await;
+        (res.status().as_u16(), json_of(res).await)
+    }
+
+    async fn delete(&self, path: &str) -> (u16, Value) {
+        let res = self.send("DELETE", path, "", vec![]).await;
+        (res.status().as_u16(), json_of(res).await)
+    }
+
+    async fn ops(&self, page: &str, ops: Value) -> (u16, Value) {
+        self.post(&format!("/api/pages/{page}/ops"), json!({ "ops": ops }))
+            .await
+    }
+
+    async fn ok(&self, page: &str, ops: Value) -> Value {
+        let (status, v) = self.ops(page, ops).await;
+        assert_eq!(status, 200, "{v}");
+        v
+    }
+
+    async fn page(&self, id: &str) -> Value {
+        self.get(&format!("/api/pages/{id}")).await
+    }
+
+    async fn rev(&self, page: &str, block: &str) -> Value {
+        self.block(page, block).await["rev"].clone()
+    }
+
+    async fn block(&self, page: &str, block: &str) -> Value {
+        let p = self.page(page).await;
+        let list = p["blocks"].as_array().unwrap();
+        list.iter()
+            .find(|b| b["id"] == block)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+
+    async fn order(&self, page: &str) -> Vec<String> {
+        let p = self.page(page).await;
+        p["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+
+    async fn upload(&self, name: &str, content: &[u8]) -> (u16, Value) {
+        let mut body = format!(
+            "--XX\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: text/html\r\n\r\n"
+        )
+        .into_bytes();
+        body.extend(content);
+        body.extend(b"\r\n--XX--\r\n");
+        let kind = "multipart/form-data; boundary=XX";
+        let res = self.send("POST", "/api/files", kind, body).await;
+        (res.status().as_u16(), json_of(res).await)
+    }
+}
+
+fn git(args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(store::repo().dir())
+        .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{args:?}");
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+fn head() -> String {
+    git(&["rev-parse", "main"])
+}
+
+fn count() -> usize {
+    git(&["log", "--format=%H", "main"]).lines().count()
+}
+
+fn committed(path: &str) -> String {
+    store::repo().snapshot().unwrap().docs[path].text.clone()
+}
+
+fn flush() {
+    pending::flush(&store::write_lock()).unwrap();
+}
+
+/// 다른 쪽에서 커밋한 것처럼 문서 하나를 바꾼다
+fn outside(path: &str, from: &str, to: &str) {
+    let s = store::repo().snapshot().unwrap();
+    let mut docs: Docs = s.to_docs();
+    assert!(docs[path].contains(from));
+    let now = docs[path].replacen(from, to, 1);
+    docs.insert(path.into(), now);
+    store::repo()
+        .commit(s.commit.as_deref(), &docs, Author::Claude, "밖에서")
+        .unwrap()
+        .unwrap();
+}
+
+fn text(id: &str, s: &str) -> Value {
+    json!({ "id": id, "t": "text", "c": [s] })
+}
+
+const TABLE: &str = "{\"v\":1,\"cols\":[{\"id\":\"c_1\",\"t\":\"content\",\"name\":\"내용\"}]}\n{\"id\":\"r_1\",\"c_1\":[\"가위\"]}\n";
+
+// DB 연결이 프로세스에 하나라 이 파일의 시험은 함수 하나로 이어서 본다
+#[tokio::test]
+async fn pages_blocks_and_files() {
+    let dir = std::env::temp_dir().join(format!("donote-pages-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // SAFETY: 다른 스레드가 환경변수를 읽기 전이다 (이 파일의 시험은 이것뿐)
+    unsafe {
+        std::env::set_var("DATA_DIR", &dir);
+        std::env::set_var("INITIAL_USERNAME", "tester");
+        std::env::set_var("INITIAL_PASSWORD", "secret-pw");
+        std::env::set_var("COMMIT_SECONDS", "3600");
+    }
+    let app = Arc::new(bootstrap::app().await.unwrap());
+    let mut c = Client {
+        app,
+        cookie: String::new(),
+    };
+
+    // 로그인 없이는 모두 거부한다
+    for (method, path) in [
+        ("GET", "/api/pages"),
+        ("POST", "/api/pages"),
+        ("GET", "/api/pages/p_a"),
+        ("DELETE", "/api/pages/p_a"),
+        ("POST", "/api/pages/p_a/ops"),
+        ("POST", "/api/pages/p_a/leave"),
+        ("GET", "/api/search?q=a"),
+        ("POST", "/api/files"),
+        ("GET", "/api/files/unused"),
+        ("GET", "/api/files/abc"),
+        ("DELETE", "/api/files/abc"),
+    ] {
+        let res = c.send(method, path, "", vec![]).await;
+        assert_eq!(res.status(), 401, "{method} {path}");
+    }
+    let login = json!({ "username": "tester", "password": "secret-pw" }).to_string();
+    let path = "/api/auth/login";
+    let res = c
+        .send("POST", path, "application/json", login.into_bytes())
+        .await;
+    let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    c.cookie = cookie.split(';').next().unwrap().into();
+
+    pages(&c).await;
+    blocks(&c).await;
+    conflicts(&c).await;
+    moves(&c).await;
+    commits(&c).await;
+    files(&c, &dir).await;
+    broken(&c).await;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+async fn pages(c: &Client) {
+    let (status, v) = c
+        .post(
+            "/api/pages",
+            json!({ "title": "집", "icon": "house", "id": "p_house" }),
+        )
+        .await;
+    assert_eq!((status, &v["id"]), (201, &json!("p_house")));
+    let (status, v) = c.post("/api/pages", json!({ "title": "답사" })).await;
+    assert_eq!(status, 201);
+    let trip = v["id"].as_str().unwrap().to_string();
+    assert!(trip.starts_with("p_"));
+    for body in [
+        json!({}),
+        json!({ "title": 1 }),
+        json!({ "title": "가\n나" }),
+        json!({ "title": "a", "icon": "<svg>" }),
+        json!({ "title": "a", "id": "../a" }),
+        json!({ "title": "a", "id": "b_1" }),
+        json!([]),
+    ] {
+        assert_eq!(c.post("/api/pages", body.clone()).await.0, 400, "{body}");
+    }
+    let again = json!({ "title": "둘", "id": "p_house" });
+    assert_eq!(c.post("/api/pages", again).await.0, 409);
+
+    let tree = c.get("/api/pages").await;
+    assert_eq!(tree["nodes"][0]["title"], "답사");
+    assert_eq!(tree["nodes"][1]["icon"], "house");
+    // 아직 커밋하지 않았다
+    assert_eq!(store::repo().head().unwrap(), None);
+
+    // 제목과 아이콘
+    let p = c.page("p_house").await;
+    let put = |rev: &Value| json!([{ "op": "head", "rev": rev, "title": "우리 집" }]);
+    let done = c.ok("p_house", put(&p["head"])).await;
+    assert_ne!(done["head"], p["head"]);
+    // 같은 것을 다시 보내도 된다
+    c.ok("p_house", put(&p["head"])).await;
+    let other = json!([{ "op": "head", "rev": p["head"], "title": "다른 집", "icon": null }]);
+    let (status, v) = c.ops("p_house", other.clone()).await;
+    assert_eq!((status, &v["error"]), (409, &json!("changed")));
+    assert_eq!(v["head"]["title"], "우리 집");
+    let now = json!([{ "op": "head", "rev": v["head"]["rev"], "title": "집" }]);
+    c.ok("p_house", now).await;
+    // 내용이 같으면 rev 도 같다
+    assert_eq!(c.get("/api/pages").await["rev"], tree["rev"]);
+
+    assert_eq!(c.delete(&format!("/api/pages/{trip}")).await.0, 200);
+    assert_eq!(c.delete(&format!("/api/pages/{trip}")).await.0, 404);
+    assert_ne!(c.get("/api/pages").await["rev"], tree["rev"]);
+    assert_eq!(c.ops("p_none", json!([{ "op": "head" }])).await.0, 404);
+}
+
+async fn blocks(c: &Client) {
+    let put =
+        |id: &str, after: Value| json!({ "op": "insert", "after": after, "block": text(id, id) });
+    let v = c
+        .ok(
+            "p_house",
+            json!([
+                put("b_1", Value::Null),
+                put("b_2", json!("b_1")),
+                put("b_0", Value::Null)
+            ]),
+        )
+        .await;
+    assert_eq!(c.order("p_house").await, ["b_0", "b_1", "b_2"]);
+    assert_eq!(v["revs"]["b_1"], c.rev("p_house", "b_1").await);
+
+    // 다시 온 같은 넣기는 한 번만, 같은 id 의 다른 내용은 거절한다
+    c.ok("p_house", json!([put("b_1", Value::Null)])).await;
+    assert_eq!(c.order("p_house").await.len(), 3);
+    let other = json!([{ "op": "insert", "after": null, "block": text("b_1", "다름") }]);
+    assert_eq!(c.ops("p_house", other).await.0, 409);
+
+    // 바꾸기와 종류 바꾸기
+    let rev = c.rev("p_house", "b_1").await;
+    let to = json!({ "id": "b_1", "t": "heading", "level": 2, "c": ["제목"] });
+    let v = c
+        .ok("p_house", json!([{ "op": "set", "rev": rev, "block": to }]))
+        .await;
+    assert_ne!(v["revs"]["b_1"], rev);
+    assert_eq!(c.block("p_house", "b_1").await["level"], 2);
+
+    // 옮기기
+    let shift = |id: &str, after: Value| json!([{ "op": "move", "id": id, "after": after }]);
+    c.ok("p_house", shift("b_2", Value::Null)).await;
+    assert_eq!(c.order("p_house").await, ["b_2", "b_0", "b_1"]);
+    c.ok("p_house", shift("b_2", json!("b_1"))).await;
+    assert_eq!(c.order("p_house").await, ["b_0", "b_1", "b_2"]);
+
+    // 하위 페이지
+    let sub = json!([{
+        "op": "insert", "after": "b_2",
+        "block": { "id": "b_p", "t": "page", "page": "p_work" },
+        "page": { "title": "작업실", "icon": "lamp" },
+    }]);
+    c.ok("p_house", sub).await;
+    let p = c.page("p_work").await;
+    assert_eq!(
+        (&p["title"], &p["parent"]),
+        (&json!("작업실"), &json!("p_house"))
+    );
+    assert_eq!(p["path"][0]["title"], "집");
+    let tree = c.get("/api/pages").await;
+    assert_eq!(tree["nodes"][0]["children"][0]["id"], "p_work");
+
+    // 잘못된 연산은 하나라도 있으면 묶음 전체를 저장하지 않는다
+    let before = c.page("p_house").await;
+    let rev = c.rev("p_house", "b_2").await;
+    let page_rev = c.rev("p_house", "b_p").await;
+    for (op, want) in [
+        (json!({ "op": "burn" }), 400),
+        (json!("remove"), 400),
+        (json!({ "op": "remove", "id": "b_2" }), 400),
+        (json!({ "op": "remove", "rev": rev }), 400),
+        (json!({ "op": "insert", "block": text("b_x", "x") }), 400),
+        (
+            json!({ "op": "insert", "after": 1, "block": text("b_x", "x") }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": text("x", "x") }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "t": "text" } }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "code" } }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "page", "page": "p_x" } }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "page", "page": "p_house" }, "page": { "title": "x" } }),
+            409,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "table", "view": "table", "table": "t_x" } }),
+            400,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "pageref", "page": "p_none" } }),
+            422,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "text", "c": [{ "user": 99 }] } }),
+            422,
+        ),
+        (
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "file", "file": "nope", "as": "file" } }),
+            422,
+        ),
+        (
+            json!({ "op": "set", "rev": page_rev, "block": text("b_p", "x") }),
+            400,
+        ),
+        (
+            json!({ "op": "set", "rev": page_rev, "block": { "id": "b_p", "t": "page", "page": "p_x" } }),
+            400,
+        ),
+        (
+            json!({ "op": "set", "rev": rev, "block": { "id": "b_2", "t": "page", "page": "p_work" } }),
+            400,
+        ),
+        (json!({ "op": "move", "id": "b_2", "after": "b_2" }), 400),
+        (json!({ "op": "move", "id": "b_2" }), 400),
+        (json!({ "op": "move", "id": "b_2", "after": "b_none" }), 409),
+        (json!({ "op": "send", "id": "b_2", "to": "p_house" }), 400),
+        (json!({ "op": "send", "id": "b_2", "to": "p_none" }), 404),
+        (json!({ "op": "send", "id": "b_p", "to": "p_work" }), 400),
+    ] {
+        let first = json!({ "op": "insert", "after": null, "block": text("b_ok", "x") });
+        let (status, v) = c.ops("p_house", json!([first, op])).await;
+        assert_eq!(status, want, "{op} {v}");
+    }
+    assert_eq!(c.page("p_house").await, before);
+    for body in [
+        json!({}),
+        json!({ "ops": [] }),
+        json!({ "ops": 1 }),
+        json!([]),
+    ] {
+        assert_eq!(c.post("/api/pages/p_house/ops", body).await.0, 400);
+    }
+}
+
+async fn conflicts(c: &Client) {
+    let rev = c.rev("p_house", "b_2").await;
+    let set = |s: &str, rev: &Value| json!([{ "op": "set", "rev": rev, "block": text("b_2", s) }]);
+    c.ok("p_house", set("먼저", &rev)).await;
+    // 낡은 rev 는 409 이고 지금 내용을 준다
+    let (status, v) = c.ops("p_house", set("나중", &rev)).await;
+    assert_eq!((status, &v["error"]), (409, &json!("changed")));
+    assert_eq!(v["blocks"]["b_2"]["c"], json!(["먼저"]));
+    assert_eq!(c.block("p_house", "b_2").await["c"], json!(["먼저"]));
+    // 받은 rev 로 다시 보내면 저장된다
+    c.ok("p_house", set("나중", &v["blocks"]["b_2"]["rev"]))
+        .await;
+    // 이미 그 내용이면 rev 가 낡아도 된다
+    c.ok("p_house", set("나중", &rev)).await;
+    // 다른 블럭이 바뀌거나 자리가 바뀐 것은 부딪치지 않는다
+    let rev = c.rev("p_house", "b_2").await;
+    let b0 = c.rev("p_house", "b_0").await;
+    c.ok(
+        "p_house",
+        json!([
+            { "op": "set", "rev": b0, "block": text("b_0", "다른 블럭") },
+            { "op": "move", "id": "b_2", "after": null },
+        ]),
+    )
+    .await;
+    c.ok("p_house", set("그대로", &rev)).await;
+
+    // 지워진 블럭
+    let rev = c.rev("p_house", "b_0").await;
+    let drop = json!([{ "op": "remove", "id": "b_0", "rev": rev }]);
+    let stale = json!([{ "op": "remove", "id": "b_0", "rev": "0" }]);
+    let (status, v) = c.ops("p_house", stale).await;
+    assert_eq!(
+        (status, &v["blocks"]["b_0"]["c"]),
+        (409, &json!(["다른 블럭"]))
+    );
+    c.ok("p_house", drop.clone()).await;
+    c.ok("p_house", drop).await;
+    let gone = json!([{ "op": "set", "rev": rev, "block": text("b_0", "x") }]);
+    let (status, v) = c.ops("p_house", gone).await;
+    assert_eq!((status, &v["blocks"]["b_0"]), (409, &Value::Null));
+}
+
+async fn moves(c: &Client) {
+    // 표가 있는 페이지는 커밋으로 만들어 둔다
+    flush();
+    let s = store::repo().snapshot().unwrap();
+    let mut docs = s.to_docs();
+    let work = format!(
+        "{}{}\n",
+        docs["/pages/p_work.jsonl"], r#"{"id":"b_t","t":"table","view":"table","table":"t_1"}"#
+    );
+    docs.insert("/pages/p_work.jsonl".into(), work);
+    docs.insert("/tables/t_1.jsonl".into(), TABLE.into());
+    store::repo()
+        .commit(s.commit.as_deref(), &docs, Author::Claude, "표")
+        .unwrap();
+    c.post("/api/pages", json!({ "title": "보관", "id": "p_box" }))
+        .await;
+
+    // 다른 페이지로: 쌓인 편집과 따로, 두 파일을 한 커밋으로 바꾼다
+    c.ok(
+        "p_work",
+        json!([{ "op": "insert", "after": null, "block": text("b_w", "편집") }]),
+    )
+    .await;
+    let before = count();
+    let send = |id: &str, to: &str| json!([{ "op": "send", "id": id, "to": to }]);
+    c.ok("p_work", send("b_w", "p_box")).await;
+    assert_eq!(count(), before + 2);
+    assert_eq!(
+        git(&["show", "--format=%s", "--name-only", "main"]),
+        "보관 외 1: 고침\n\npages/p_box.jsonl\npages/p_work.jsonl"
+    );
+    assert_eq!(c.order("p_box").await, ["b_w"]);
+    // 다시 와도 된다
+    c.ok("p_work", send("b_w", "p_box")).await;
+    assert_eq!(count(), before + 2);
+
+    // 표 블럭을 옮기면 표 파일은 그대로다
+    let place = json!([{ "op": "send", "id": "b_t", "to": "p_box", "after": null }]);
+    c.ok("p_work", place).await;
+    assert_eq!(c.order("p_box").await, ["b_t", "b_w"]);
+    assert_eq!(committed("/tables/t_1.jsonl"), TABLE);
+    assert_eq!(
+        c.page("p_box").await["tables"]["t_1"]["rows"][0]["c_1"],
+        json!(["가위"])
+    );
+    assert_eq!(
+        c.get("/api/search?q=%EA%B0%80%EC%9C%84").await["results"][0]["id"],
+        "p_box"
+    );
+
+    // 하위 페이지를 옮기면 parent 도 바뀐다
+    c.ok("p_house", send("b_p", "p_box")).await;
+    assert_eq!(c.page("p_work").await["parent"], "p_box");
+    assert_eq!(c.order("p_house").await, ["b_2", "b_1"]);
+    // 자기 안으로는 옮길 수 없다
+    let inner = json!([{
+        "op": "insert", "after": null,
+        "block": { "id": "b_in", "t": "page", "page": "p_in" }, "page": { "title": "안" },
+    }]);
+    c.ok("p_work", inner).await;
+    assert_eq!(c.ops("p_box", send("b_p", "p_in")).await.0, 400);
+
+    // 참조하는 곳이 있으면 지우지 않는다. 함께 지워지는 페이지끼리는 막지 않는다
+    let refer = json!([{ "op": "insert", "after": null, "block": { "id": "b_r", "t": "pageref", "page": "p_in" } }]);
+    c.ok("p_house", refer).await;
+    let inside = json!([{ "op": "insert", "after": null, "block": { "id": "b_s", "t": "text", "c": [{ "page": "p_work" }] } }]);
+    c.ok("p_in", inside).await;
+    let rev = c.rev("p_box", "b_p").await;
+    let drop = json!([{ "op": "remove", "id": "b_p", "rev": rev }]);
+    for (status, v) in [
+        c.ops("p_box", drop.clone()).await,
+        c.delete("/api/pages/p_work").await,
+    ] {
+        assert_eq!((status, &v["error"]), (409, &json!("referenced")));
+        assert_eq!(v["pages"], json!([{ "id": "p_house", "title": "집" }]));
+    }
+    let rev = c.rev("p_house", "b_r").await;
+    c.ok(
+        "p_house",
+        json!([{ "op": "remove", "id": "b_r", "rev": rev }]),
+    )
+    .await;
+
+    // 블럭을 지우면 하위 페이지와 표 파일도 같은 커밋에서 지운다
+    flush();
+    let before = count();
+    c.ok("p_box", drop).await;
+    let rev = c.rev("p_box", "b_t").await;
+    c.ok(
+        "p_box",
+        json!([{ "op": "remove", "id": "b_t", "rev": rev }]),
+    )
+    .await;
+    assert_eq!(count(), before);
+    flush();
+    assert_eq!(count(), before + 1);
+    let left: Vec<String> = store::repo()
+        .snapshot()
+        .unwrap()
+        .docs
+        .keys()
+        .cloned()
+        .collect();
+    assert_eq!(left, ["/pages/p_box.jsonl", "/pages/p_house.jsonl"]);
+    let res = c.send("GET", "/api/pages/p_in", "", vec![]).await;
+    assert_eq!(res.status(), 404);
+}
+
+async fn commits(c: &Client) {
+    // 여러 번 고쳐도 떠날 때 커밋 하나다
+    let before = count();
+    for (i, s) in ["가", "나", "다"].iter().enumerate() {
+        let after = if i == 0 { Value::Null } else { json!("b_c0") };
+        let put = json!([{ "op": "insert", "after": after, "block": text(&format!("b_c{i}"), s) }]);
+        c.ok("p_house", put).await;
+    }
+    assert_eq!(count(), before);
+    assert_eq!(c.order("p_house").await[..3], ["b_c0", "b_c2", "b_c1"]);
+    assert_eq!(c.post("/api/pages/p_house/leave", json!({})).await.0, 200);
+    assert_eq!(count(), before + 1);
+    assert_eq!(
+        git(&["log", "-1", "--format=%an|%s", "main"]),
+        "manual|집: 고침"
+    );
+    assert!(committed("/pages/p_house.jsonl").contains("[\"다\"]"));
+    // 남은 것이 없으면 커밋하지 않는다
+    assert_eq!(c.post("/api/pages/p_house/leave", json!({})).await.0, 200);
+    assert_eq!(count(), before + 1);
+    // 도로 되돌린 편집도 남지 않는다
+    let rev = c.rev("p_house", "b_c0").await;
+    let v = c
+        .ok(
+            "p_house",
+            json!([{ "op": "set", "rev": rev, "block": text("b_c0", "라") }]),
+        )
+        .await;
+    let back = json!([{ "op": "set", "rev": v["revs"]["b_c0"], "block": text("b_c0", "가") }]);
+    c.ok("p_house", back).await;
+    flush();
+    assert_eq!(count(), before + 1);
+
+    // 편집을 쌓는 동안 다른 커밋이 들어오면 합친다
+    let rev = c.rev("p_house", "b_c1").await;
+    c.ok(
+        "p_house",
+        json!([{ "op": "set", "rev": rev, "block": text("b_c1", "내 편집") }]),
+    )
+    .await;
+    outside("/pages/p_house.jsonl", "[\"다\"]", "[\"밖에서\"]");
+    let seen = c.page("p_house").await.to_string();
+    assert!(seen.contains("내 편집") && seen.contains("밖에서"));
+    let put = json!([{ "op": "insert", "after": null, "block": text("b_c9", "더") }]);
+    c.ok("p_house", put).await;
+    flush();
+    let now = committed("/pages/p_house.jsonl");
+    assert!(now.contains("내 편집") && now.contains("밖에서") && now.contains("[\"더\"]"));
+    // 같은 블럭이 겹치면 편집을 잃지 않는다
+    let rev = c.rev("p_house", "b_c1").await;
+    c.ok(
+        "p_house",
+        json!([{ "op": "set", "rev": rev, "block": text("b_c1", "내 글") }]),
+    )
+    .await;
+    outside("/pages/p_house.jsonl", "내 편집", "남의 글");
+    assert_eq!(c.block("p_house", "b_c1").await["c"], json!(["내 글"]));
+    flush();
+    assert!(committed("/pages/p_house.jsonl").contains("내 글"));
+}
+
+async fn files(c: &Client, dir: &std::path::Path) {
+    // 내용으로 종류를 정한다
+    let (status, png) = c.upload("영수증 %221%22.txt", PNG).await;
+    assert_eq!(status, 201, "{png}");
+    let (_, svg) = c.upload("a.svg", b"<svg onload=\"alert(1)\"/>").await;
+    let (_, html) = c
+        .upload("a.png", b"<!doctype html><script>1</script>")
+        .await;
+    let (_, pdf) = c.upload("a.pdf", b"%PDF-1.7").await;
+    let id = |v: &Value| v["id"].as_str().unwrap().to_string();
+    let at = |v: &Value| format!("/api/files/{}", id(v));
+    for (f, kind, how) in [
+        (&png, "image/png", "inline"),
+        (&pdf, "application/pdf", "inline"),
+        (&svg, "application/octet-stream", "attachment"),
+        (&html, "application/octet-stream", "attachment"),
+    ] {
+        let res = c.send("GET", &at(f), "", vec![]).await;
+        assert_eq!(res.status(), 200);
+        let h = res.headers();
+        assert_eq!(h[header::CONTENT_TYPE], kind);
+        assert_eq!(h["x-content-type-options"], "nosniff");
+        assert!(h["content-disposition"].to_str().unwrap().starts_with(how));
+    }
+    let res = c.send("GET", &at(&png), "", vec![]).await;
+    let named = res.headers()["content-disposition"].to_str().unwrap();
+    assert!(
+        named.ends_with("''%EC%98%81%EC%88%98%EC%A6%9D%20%221%22.txt"),
+        "{named}"
+    );
+    assert_eq!(bytes_of(res).await, PNG);
+    assert_eq!(
+        std::fs::read(dir.join("files").join(id(&png))).unwrap(),
+        PNG
+    );
+    let max = 20 * 1024 * 1024;
+    assert_eq!(c.upload("a", &vec![0; max]).await.0, 201);
+    assert_eq!(c.upload("a", &vec![0; max + 1]).await.0, 413);
+    for path in ["/api/files/..%2fdonote.db", "/api/files/donote.db"] {
+        assert_eq!(c.send("GET", path, "", vec![]).await.status(), 404);
+    }
+
+    // 커밋하지 않은 편집이 가리키는 파일도 쓰는 파일이다
+    let put = json!([
+        { "op": "insert", "after": null, "block": { "id": "b_f1", "t": "file", "file": id(&png), "as": "thumb", "w": 320 } },
+        { "op": "insert", "after": null, "block": { "id": "b_f2", "t": "text", "c": ["붙임 ", { "file": id(&pdf) }] } },
+    ]);
+    c.ok("p_box", put).await;
+    assert_eq!(c.page("p_box").await["files"][id(&pdf)]["name"], "a.pdf");
+    let unused = c.get("/api/files/unused").await;
+    let list: Vec<&str> = unused["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["id"].as_str().unwrap())
+        .collect();
+    assert!(list.len() == 3 && list.contains(&id(&svg).as_str()));
+    assert_eq!(c.delete(&at(&png)).await.0, 409);
+    assert_eq!(c.delete(&at(&svg)).await.0, 200);
+    assert_eq!(c.delete(&at(&svg)).await.0, 404);
+    assert!(!dir.join("files").join(id(&svg)).exists());
+    // 블럭을 지우면 지울 수 있다
+    let rev = c.rev("p_box", "b_f2").await;
+    c.ok(
+        "p_box",
+        json!([{ "op": "remove", "id": "b_f2", "rev": rev }]),
+    )
+    .await;
+    assert_eq!(c.delete(&at(&pdf)).await.0, 200);
+    flush();
+
+    // 형식이 깨진 문서가 가리키는 파일도 지우지 않고, 저장도 하지 않는다
+    let clean = head();
+    let bad = store::repo().dir().join("pages/p_bad.jsonl");
+    std::fs::write(bad, format!("{{\"file\":\"{}\"", id(&html))).unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "x"]);
+    assert_eq!(c.delete(&at(&html)).await.0, 409);
+    let put = json!([{ "op": "insert", "after": null, "block": text("b_y", "x") }]);
+    assert_eq!(c.ops("p_box", put).await.0, 422);
+    git(&["reset", "-q", "--hard", &clean]);
+}
+
+async fn broken(c: &Client) {
+    // 문서가 아닌 파일이 섞여 있으면 쓰지 않고, 그 파일을 지우지도 않는다
+    std::fs::write(store::repo().dir().join("글.md"), "# 글\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "x"]);
+    let before = head();
+    let put = json!([{ "op": "insert", "after": null, "block": text("b_z", "x") }]);
+    let (status, v) = c.ops("p_box", put).await;
+    assert_eq!((status, &v["error"]), (503, &json!("locked")));
+    let new = json!({ "title": "새" });
+    assert_eq!(c.post("/api/pages", new).await.0, 503);
+    assert_eq!(c.post("/api/pages/p_box/leave", json!({})).await.0, 200);
+    assert_eq!(head(), before);
+    assert!(store::repo().dir().join("글.md").exists());
+}

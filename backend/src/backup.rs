@@ -1,5 +1,5 @@
 //! 문서 저장소를 하루 한 번 다른 저장소로 보낸다.
-//! 이미 있는 커밋만 읽으므로 쓰기 잠금을 잡지 않고, 보내는 동안에도 문서를 쓸 수 있다
+//! 쌓인 편집을 커밋한 뒤 잠금 없이 보내므로 보내는 동안에도 문서를 쓸 수 있다
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -62,10 +62,13 @@ pub fn due(now: Local, ok: Option<Local>, tried: Option<Local>) -> bool {
     !done && tried.is_none_or(|t| now - t >= RETRY)
 }
 
-/// 지금 커밋을 보낸다. 커밋이 없으면 false. 상대가 앞서 있으면 덮어쓰지 않고 실패한다
+/// 쌓인 편집까지 보낸다. 커밋이 없으면 false. 상대가 앞서 있으면 덮어쓰지 않고 실패한다
 pub async fn push(url: &str) -> Result<bool, Error> {
-    let Some(head) = blocking(|| Ok(store::repo().head().map_err(|e| e.to_string())?)).await?
-    else {
+    let head = blocking(|| {
+        drop(store::writer()?);
+        Ok(store::repo().head().map_err(|e| e.to_string())?)
+    });
+    let Some(head) = head.await? else {
         return Ok(false);
     };
     let target = format!("{head}:refs/heads/main");

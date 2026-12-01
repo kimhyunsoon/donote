@@ -9,6 +9,7 @@ pub const HOST: &str = "0.0.0.0";
 
 const AGENT_URL: &str = "http://127.0.0.1:4448";
 const JOB_SECONDS: u64 = 600;
+const COMMIT_SECONDS: u64 = 30;
 
 pub struct Config {
     pub port: u16,
@@ -23,6 +24,8 @@ pub struct Config {
     pub work_dir: String,
     /// 작업 하나의 시간 제한(초)
     pub job_seconds: u64,
+    /// 편집이 이만큼(초) 멈추면 커밋한다
+    pub commit_seconds: u64,
     /// 문서를 백업할 git 저장소. 없으면 백업하지 않는다
     pub backup_url: Option<String>,
     /// 백업에 쓰는 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더
@@ -47,6 +50,9 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         job_seconds: c::env_nonempty("JOB_SECONDS")
             .and_then(|s| s.parse().ok())
             .unwrap_or(JOB_SECONDS),
+        commit_seconds: c::env_nonempty("COMMIT_SECONDS")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(COMMIT_SECONDS),
         backup_url: c::env_nonempty("BACKUP_URL"),
         backup_ssh_dir: c::env_nonempty("BACKUP_SSH_DIR"),
         data_dir,

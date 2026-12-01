@@ -30,6 +30,8 @@ impl Author {
 pub enum Error {
     /// 읽은 뒤에 다른 커밋이 들어왔다
     Stale,
+    /// 문서가 아닌 파일이 있어 커밋하면 그것을 지우게 된다
+    Foreign(Vec<String>),
     Git(String),
 }
 
@@ -43,12 +45,16 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
         match self {
             Error::Stale => f.write_str("documents changed"),
+            Error::Foreign(list) => write!(f, "not documents: {}", list.join(", ")),
             Error::Git(m) => write!(f, "git: {m}"),
         }
     }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+/// 경로 → 내용
+pub type Tree = BTreeMap<String, Option<Vec<u8>>>;
 
 pub struct Repo {
     dir: PathBuf,
@@ -161,7 +167,7 @@ impl Repo {
         }
         let files = match &head {
             Some(c) => self.read(c)?,
-            None => BTreeMap::new(),
+            None => Tree::new(),
         };
         let s = Arc::new(Snapshot::new(head, files));
         *cache = Some(s.clone());
@@ -224,10 +230,12 @@ impl Repo {
         self.git(&all)
     }
 
-    /// 커밋의 일반 파일. 경로 → (내용 해시, 내용)
-    fn read(&self, commit: &str) -> Result<BTreeMap<String, (String, Vec<u8>)>> {
+    /// 커밋의 파일. 일반 파일이 아닌 것은 내용이 None
+    pub fn read(&self, commit: &str) -> Result<Tree> {
+        check_id(commit)?;
         let list = self.git(&["ls-tree", "-r", "-z", commit])?;
         let mut entries = vec![];
+        let mut files = Tree::new();
         for e in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
             let Ok(e) = std::str::from_utf8(e) else {
                 continue;
@@ -241,6 +249,8 @@ impl Repo {
                 (parts.next(), parts.next(), parts.next())
             {
                 entries.push((format!("/{path}"), oid.to_string()));
+            } else {
+                files.insert(format!("/{path}"), None);
             }
         }
         let input = entries.iter().fold(String::new(), |mut s, (_, oid)| {
@@ -249,8 +259,7 @@ impl Repo {
         });
         let out = self.git_with_input(&["cat-file", "--batch"], input.into_bytes())?;
         let mut reader = BufReader::new(out.as_slice());
-        let mut files = BTreeMap::new();
-        for (path, oid) in entries {
+        for (path, _) in entries {
             // "<oid> blob <size>\n<내용>\n"
             let mut head = String::new();
             reader.read_line(&mut head)?;
@@ -263,7 +272,7 @@ impl Repo {
             let mut bytes = vec![0; size + 1];
             reader.read_exact(&mut bytes)?;
             bytes.pop();
-            files.insert(path, (oid, bytes));
+            files.insert(path, Some(bytes));
         }
         Ok(files)
     }
@@ -282,10 +291,31 @@ impl Repo {
         if now.commit.as_deref() != base {
             return Err(Error::Stale);
         }
+        if !now.other.is_empty() {
+            return Err(Error::Foreign(now.other.clone()));
+        }
         if now.same_as(docs) {
             return Ok(None);
         }
+        self.write_tree(base, docs, author, message)
+    }
 
+    /// 옛 형식의 저장소를 새 형식으로 바꾼 커밋
+    pub fn replace(&self, base: &str, docs: &Docs, message: &str) -> Result<Option<String>> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        if self.head()?.as_deref() != Some(base) {
+            return Err(Error::Stale);
+        }
+        self.write_tree(Some(base), docs, Author::Manual, message)
+    }
+
+    fn write_tree(
+        &self,
+        base: Option<&str>,
+        docs: &Docs,
+        author: Author,
+        message: &str,
+    ) -> Result<Option<String>> {
         // fast-import 는 전부 쓴 뒤에 ref 를 한 번에 옮기므로 중간에 끊겨도 원본이 남는다
         let when = chrono::Utc::now().timestamp();
         let mut s = Vec::new();
@@ -301,8 +331,7 @@ impl Repo {
         writeln!(s, "deleteall")?;
         for (path, text) in docs {
             let name = path.trim_start_matches('/');
-            // 이름의 따옴표는 git 의 C 문자열로 적는다. 역슬래시와 제어 문자는 검사기가 거부했다
-            writeln!(s, "M 100644 inline \"{}\"", name.replace('"', "\\\""))?;
+            writeln!(s, "M 100644 inline {name}")?;
             write!(s, "data {}\n{text}\n", text.len())?;
         }
         writeln!(s, "done")?;

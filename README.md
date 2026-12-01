@@ -1,6 +1,6 @@
 # donote
 
-혼자 쓰는 문서 앱. 문서는 보기만 하고, 고치는 일은 프롬프트로 시킨다.
+혼자 쓰는 문서 앱. 페이지는 블럭으로 이루어진다.
 
 ## 개발
 
@@ -20,17 +20,27 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 ## 문서
 
-문서는 데이터 폴더의 `docs/` git 저장소(브랜치 main)에 있다. 마크다운(`*.md`), 표(`*.table.json`), 일정(`*.cal.json`) 세 가지이고, 예시는 `backend/tests/examples` 에 있다. 저장하는 글은 모두 `backend/src/docs/check.rs` 의 검사기를 지난다. 화면은 작업 폴더가 아니라 커밋을 읽는다.
+문서는 데이터 폴더의 `docs/` git 저장소(브랜치 main)에 있다. 페이지는 `pages/<id>.jsonl`(첫 줄은 머리, 블럭 하나가 한 줄), 표는 `tables/<id>.jsonl`(첫 줄은 열, 행 하나가 한 줄)이고 예시는 `backend/tests/examples` 에 있다. 하위 페이지의 자리는 부모의 page 블럭이, 표의 자리는 하나뿐인 table 블럭이 정한다. 블럭 id 는 저장소 전체에서 하나뿐이다. 저장하는 글은 모두 `backend/src/docs/check.rs` 의 검사기를 지난다.
 
-체크박스, 표의 check/select/multi/file 칸, 일정의 상태와 끝, 마크다운에 파일 붙이기만 화면에서 바로 바꾼다. 보던 내용의 해시(rev)가 다르면 409 이고, 수정 하나가 커밋 하나(작성자 `manual`)다. 화면은 `stores/edits.svelte.ts` 의 줄에 세워 한 번에 하나씩 보내고, 저장되기 전까지는 받은 문서 위에 얹어 보인다.
+화면의 편집은 `POST /api/pages/:id/ops` 로 온 연산 묶음(insert, set, remove, move, send, head)이다. 묶음은 모두 저장되거나 모두 저장되지 않는다. 바꾸거나 지울 때는 보던 블럭의 해시(rev)를 함께 보내고, 다르면 409 와 지금 내용을 돌려준다. 다른 페이지가 참조하는 페이지는 지울 수 없다.
+
+받은 편집은 DB 의 `pending` 표에 바로 남기고, 화면은 커밋 위에 이것을 얹어 읽는다(`backend/src/pending.rs`). 편집이 30초 멈추거나, 페이지를 떠나거나(`/leave`), 요청을 시작하거나, 백업할 때 커밋 하나(작성자 `manual`)로 묶는다. 커밋을 만드는 나머지 경로는 `store::writer()` 로 쌓인 편집을 먼저 커밋한 뒤에만 쓴다. 다른 페이지로 옮기는 묶음은 쌓인 편집과 따로 바로 커밋한다.
+
+저장소에 문서가 아닌 파일이 있으면 아무것도 쓰지 않는다. 옛 형식(`.md`, `.cal.json`)의 저장소는 `donote-convert` 로 바꾼다. 전후를 견준 결과가 다르면 커밋하지 않는다.
+
+```sh
+cd backend
+cargo run --bin donote-convert -- <데이터 폴더>           # 견준 결과만 본다
+cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
+```
 
 올린 파일은 데이터 폴더의 `files/<id>` 에 있고 이름과 종류는 DB 의 `files` 표에 있다. 종류는 내용으로 정하고, 이미지와 PDF 만 화면에서 연다. 문서가 가리키는 파일은 지울 수 없다.
 
 ## 요청
 
-프롬프트 하나가 작업 하나이고 한 번에 하나씩 처리한다(`backend/src/jobs`). 문서 사본을 만들어 실행기(`donote-agent`, `backend/src/agent`)에 시키고, 결과를 검사기에 통과시킨 뒤 커밋한다(작성자 `claude`, 본문에 작업 번호). 처리하는 동안 문서가 바뀌었으면 파일 단위로 합치고, 겹치면 원본을 그대로 둔다. 되돌리기는 그 커밋만 거꾸로 합친 새 커밋이다.
+프롬프트 하나가 작업 하나이고 한 번에 하나씩 처리한다(`backend/src/jobs`). 문서 사본을 만들어 실행기(`donote-agent`, `backend/src/agent`)에 시키고, 결과를 검사기에 통과시킨 뒤 커밋한다(작성자 `claude`, 본문에 작업 번호). 처리하는 동안 문서가 바뀌었으면 줄 단위로 합치고, 겹치면 원본을 그대로 둔다. 되돌리기는 그 커밋만 거꾸로 합친 새 커밋이다.
 
-실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다.
+실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다. 화면에서는 요청을 보낼 수 없다.
 
 시험(`backend/tests/jobs.rs`)은 backend 와 실행기를 실제로 띄우고 claude 만 `tests/fake/claude.sh` 로 바꾼다.
 
@@ -40,6 +50,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 | `WORK_DIR` | 둘 다 | backend 는 데이터 폴더의 `work`, 실행기는 `/work` |
 | `AGENT_URL` | backend | `http://127.0.0.1:4448` |
 | `JOB_SECONDS` | backend | 600 |
+| `COMMIT_SECONDS` | backend | 30 |
 | `DONOTE_MODEL` | 실행기 | `sonnet` |
 | `CLAUDE_BIN`, `RULES_FILE` | 실행기 | `claude`, `/app/rules.md` |
 | `BACKUP_URL` | backend | 없음. 없으면 백업하지 않는다 |
@@ -47,7 +58,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 ## 백업
 
-문서 저장소의 main 을 하루 한 번(한국 시간 4시 뒤) `BACKUP_URL` 로 push 한다. 실패하면 한 시간마다 다시 하고, 상대를 덮어쓰지 않는다. 쓰기 잠금을 잡지 않으므로 push 중에도 문서를 쓸 수 있다. 마지막 성공 시각은 설정 화면에 보인다. 올린 파일과 DB 는 여기에 들어가지 않는다.
+문서 저장소의 main 을 하루 한 번(한국 시간 4시 뒤) `BACKUP_URL` 로 push 한다. 실패하면 한 시간마다 다시 하고, 상대를 덮어쓰지 않는다. 쌓인 편집을 커밋한 뒤 잠금 없이 보내므로 push 중에도 문서를 쓸 수 있다. 마지막 성공 시각은 설정 화면에 보인다. 올린 파일과 DB 는 여기에 들어가지 않는다.
 
 ## 배포
 

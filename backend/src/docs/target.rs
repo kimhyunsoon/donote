@@ -14,24 +14,11 @@ pub enum Target {
     Bad,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Use {
-    Link,
-    Image,
-    /// 표의 doc 열. 마크다운 문서만 가리킨다
-    DocCell,
-    FileCell,
-}
-
 pub struct Link {
-    /// 오류 문장 앞에 붙는 위치
-    pub at: String,
-    pub raw: String,
     pub target: Target,
-    pub used: Use,
 }
 
-/// 링크 주소 읽기. frontend/src/lib/target.ts 와 같은 규칙이다
+/// 링크 주소 읽기
 pub fn of(dest: &str) -> Target {
     if dest.starts_with('#') {
         return Target::Outside;
