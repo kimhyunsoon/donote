@@ -29,19 +29,26 @@
   const image = $derived(file !== undefined && isImage(file));
   const thumb = $derived(image && block.as === 'thumb' && failed !== block.file);
 
+  function stand(): void {
+    frame?.closest<HTMLElement>('[data-block]')?.focus({ preventScroll: true });
+  }
+
   // 모양이 바뀌면 막대가 옮겨 가므로 누르던 것을 다시 잡는다
   async function show(as: FileBlock['as']): Promise<void> {
     const inside = frame?.contains(document.activeElement);
     onshow(as);
     await tick();
-    if (inside) frame?.querySelector<HTMLElement>('[role=radio][aria-checked=true]')?.focus({ preventScroll: true });
+    if (!inside) return;
+    // 블럭에 서야 막대가 보이고, 보여야 초점을 둘 수 있다
+    stand();
+    frame?.querySelector<HTMLElement>('[role=radio][aria-checked=true]')?.focus({ preventScroll: true });
   }
 
   function key(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || e.isComposing) return;
     e.preventDefault();
     e.stopPropagation();
-    frame?.closest<HTMLElement>('[data-block]')?.focus({ preventScroll: true });
+    stand();
   }
 
   function pull(e: PointerEvent): void {
