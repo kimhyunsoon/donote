@@ -118,7 +118,7 @@
 <style>
   .holder { padding: 5px 0; }
   .thumb { position: relative; width: fit-content; max-width: 100%; border-radius: 2px; outline: 1px solid transparent; outline-offset: 2px; }
-  :global(.blk:focus-within) .thumb, .pulling { outline-color: color-mix(in srgb, var(--sub) 55%, transparent); }
+  :global(.blk:focus-within) .thumb, .pulling { outline-color: var(--edgeon); }
   .thumb :global(a.thumb:focus-visible) { outline: none; }
   .pull { position: absolute; right: -9px; top: 0; bottom: 0; width: 18px; cursor: ew-resize; touch-action: none; }
   .pull::after { content: ''; position: absolute; right: 1px; top: 50%; width: 8px; height: min(30px, 60%); transform: translateY(-50%); border-radius: 8px; background: var(--acc); box-shadow: 0 0 0 2px var(--bg); }

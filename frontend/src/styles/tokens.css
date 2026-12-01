@@ -16,6 +16,9 @@
   --menb: #e4f0f8;
   --dim: rgba(20, 21, 22, 0.32);
   --shadow: 0 16px 44px rgba(20, 21, 22, 0.12);
+  /* 사진의 가장자리와 초점 */
+  --edge: #e2e4e5;
+  --edgeon: #c9ccce;
   /* 사진을 크게 보는 화면은 두 화면에서 같다 */
   --view: #0c0d0e;
   --viewink: #f2f0f2;
@@ -76,6 +79,8 @@
   --menb: #2f4656;
   --dim: rgba(0, 0, 0, 0.55);
   --shadow: 0 16px 44px rgba(0, 0, 0, 0.36);
+  --edge: transparent;
+  --edgeon: #767676;
 
   --g1: #abdfd0;
   --g2: #b1d3f1;

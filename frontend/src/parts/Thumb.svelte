@@ -20,7 +20,8 @@
 </a>
 
 <style>
-  .thumb { display: block; max-width: 100%; cursor: zoom-in; }
-  /* 사진의 가장자리까지 그대로 보인다 */
+  .thumb { position: relative; display: block; max-width: 100%; cursor: zoom-in; }
+  /* 화면을 찍은 사진에 함께 찍힌 진한 테두리를 덮는다. 원본과 크게 보기는 그대로다 */
+  .thumb::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--edge); pointer-events: none; }
   img { display: block; max-width: 100%; height: auto; }
 </style>
