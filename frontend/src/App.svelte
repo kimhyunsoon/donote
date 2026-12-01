@@ -14,7 +14,9 @@
   import { sync } from './stores/sync.svelte';
   import { viewport } from './stores/viewport.svelte';
   import Confirm from './ui/Confirm.svelte';
+  import { viewer } from './stores/viewer.svelte';
   import Toast from './ui/Toast.svelte';
+  import Viewer from './ui/Viewer.svelte';
 
   void checkSession();
 
@@ -78,5 +80,6 @@
   {/if}
 </div>
 {#if blocked}<OfflineScreen />{/if}
+{#if session.state === 'in' && viewer.key !== null}<Viewer />{/if}
 <Confirm />
 <Toast />

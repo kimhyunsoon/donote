@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateLabel } from '../lib/dates';
-  import { fileUrl, isImage } from '../lib/files';
+  import { isImage } from '../lib/files';
   import { own, type Block, type Page } from '../lib/page';
   import { viewport } from '../stores/viewport.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
@@ -9,6 +9,7 @@
   import FileChip from './FileChip.svelte';
   import PageLink from './PageLink.svelte';
   import Pieces from './Pieces.svelte';
+  import Thumb from './Thumb.svelte';
   import TableCards from './TableCards.svelte';
   import TableView from './TableView.svelte';
 
@@ -51,9 +52,7 @@
   {@const file = own(page.files, block.file)}
   <div class="blk">
     {#if block.as === 'thumb' && file && isImage(file) && failed !== block.file}
-      <a class="thumb" href={fileUrl(block.file)} target="_blank" rel="noopener noreferrer" aria-label="{file.name} 크게 보기">
-        <img src={fileUrl(block.file)} alt={file.name} loading="lazy" style:width={block.w ? `${block.w}px` : undefined} onerror={() => (failed = block.file)} />
-      </a>
+      <div class="thumb"><Thumb id={block.file} {file} width={block.w} onfail={() => (failed = block.file)} /></div>
     {:else}
       <FileChip id={block.file} {file} block />
     {/if}
@@ -83,6 +82,5 @@
   .when { margin-right: 10px; }
   .text { min-height: calc(1.65em + 10px); }
   .table { padding: 10px 0 14px; }
-  .thumb { display: inline-block; max-width: 100%; }
-  img { display: block; max-width: 100%; border-radius: var(--r); }
+  .thumb { width: fit-content; max-width: 100%; }
 </style>

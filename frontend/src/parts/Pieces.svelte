@@ -14,7 +14,9 @@
 <style>
   .pieces { white-space: pre-wrap; overflow-wrap: anywhere; }
   /* 글 사이에서는 줄 높이를 지키고 누르는 곳만 넓힌다 */
-  .pieces :global(a.file) { position: relative; min-height: 0; padding: 1px 8px; border-radius: 6px; }
-  .pieces :global(a.file)::after { content: ''; position: absolute; inset: calc((26px - var(--tap)) / 2) 0; }
+  .pieces :global(.file) { overflow: visible; border-radius: 6px; }
+  .pieces :global(.file > .main), .pieces :global(.file > .save) { position: relative; min-height: 0; }
+  .pieces :global(.file > .main) { padding: 1px 8px; }
+  .pieces :global(a.main)::after, .pieces :global(a.save)::after { content: ''; position: absolute; inset: calc((26px - var(--tap)) / 2) 0; }
   .when { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; white-space: nowrap; }
 </style>

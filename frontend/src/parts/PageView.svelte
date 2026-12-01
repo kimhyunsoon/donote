@@ -56,11 +56,13 @@
       <div class="body" bind:this={list}>
         {#each editor.blocks as b, i (b.id)}
           {@const conflict = editor.conflicts.get(b.id)}
-          {#if conflict}
-            <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
-          {:else}
-            <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} />
-          {/if}
+          <div data-block={b.id}>
+            {#if conflict}
+              <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
+            {:else}
+              <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} />
+            {/if}
+          </div>
         {/each}
       </div>
     </article>

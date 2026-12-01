@@ -430,7 +430,7 @@
   .color .ev { align-self: stretch; margin: 0; font-size: var(--fs-tiny); }
   .thumb { position: relative; outline: 2px solid var(--acc); outline-offset: 3px; border-radius: var(--r); }
   .pull { position: absolute; right: -8px; top: 62px; width: 8px; height: 30px; border-radius: 8px; background: var(--acc); }
-  .viewer { border-radius: var(--r2); padding: 16px; background: #0c0d0e; color: #f2f0f2; }
+  .viewer { border-radius: var(--r2); padding: 16px; background: var(--view); color: var(--viewink); }
   .viewer .row + .row { margin-top: 12px; }
   .sidep { width: 70px; opacity: 0.4; }
   .dockrow { display: flex; justify-content: center; overflow-x: auto; padding: 4px 4px 60px; }
