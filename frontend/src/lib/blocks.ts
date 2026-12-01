@@ -1,5 +1,6 @@
-import type { Block, TextBlock } from './page';
-import { lengthOf, oneLine, textOf, tidy } from './pieces';
+import { isImage, thumbWidth, type FileMeta } from './files';
+import type { Block, FileBlock, Piece, TextBlock } from './page';
+import { lengthOf, oneLine, settled, textOf } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
 export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' }>;
@@ -12,7 +13,7 @@ export type Shape =
 
 const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
 
-export function newId(prefix: 'b' | 'p'): string {
+export function newId(prefix: 'b' | 'p' | 'u'): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return `${prefix}_${Array.from(bytes, (b) => CHARS[b % 36]).join('')}`;
 }
@@ -53,7 +54,7 @@ export function nextShape(b: Written): Shape {
 /** 저장하는 값만 */
 export function bare(b: Block): Record<string, unknown> {
   const { rev: _, ...rest } = b;
-  return 'c' in rest ? { ...rest, c: tidy(rest.c) } : rest;
+  return 'c' in rest ? { ...rest, c: settled(rest.c) } : rest;
 }
 
 const FIELDS = ['t', 'level', 'on', 'at', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
@@ -65,12 +66,34 @@ export function shapeKey(b: Block): string {
 }
 
 export function textKey(b: Block): string {
-  return 'c' in b ? JSON.stringify(tidy(b.c)) : '';
+  return 'c' in b ? JSON.stringify(settled(b.c)) : '';
 }
 
-/** 같은 내용이면 같은 글자 */
+/** 저장할 내용이 같으면 같은 글자. 올리는 중인 것은 보지 않는다 */
 export function keyOf(b: Block): string {
   return shapeKey(b) + textKey(b);
+}
+
+/** 올리는 중인 것 */
+export function upsOf(b: Block): string[] {
+  if (b.t === 'upload') return [b.up];
+  return 'c' in b ? b.c.flatMap((p) => (typeof p !== 'string' && 'up' in p ? [p.up] : [])) : [];
+}
+
+/** 다 올린 자리에 파일을 놓는다 */
+export function landed(list: readonly Block[], up: string, file: string, meta: FileMeta): Block[] {
+  return list.map((b): Block => {
+    if (b.t === 'upload') return b.up === up ? fileBlock(b.id, file, meta) : b;
+    if (!('c' in b) || !upsOf(b).includes(up)) return b;
+    return { ...b, c: b.c.map((p): Piece => (typeof p !== 'string' && 'up' in p && p.up === up ? { file } : p)) };
+  });
+}
+
+/** 이미지는 썸네일이 된다 */
+export function fileBlock(id: string, file: string, meta: FileMeta): FileBlock {
+  const b: FileBlock = { id, rev: '', t: 'file', file, as: isImage(meta) ? 'thumb' : 'file' };
+  const w = b.as === 'thumb' ? thumbWidth(meta) : undefined;
+  return w === undefined ? b : { ...b, w };
 }
 
 /** 글자만. 글이 없는 블럭은 빈 글, 블럭이 없으면 null */

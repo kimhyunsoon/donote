@@ -1,4 +1,5 @@
 import { newId, ownsDocument } from '../lib/blocks';
+import { settled } from '../lib/pieces';
 import { numbersOf, own, titleOf, type Block, type Page, type Piece } from '../lib/page';
 
 type Names = Pick<Page, 'pages' | 'files' | 'users'>;
@@ -12,7 +13,8 @@ function plain(pieces: readonly Piece[], names: Names): string {
       if (typeof p === 'string') return p;
       if ('user' in p) return `@${own(names.users, String(p.user)) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
-      return 'file' in p ? (own(names.files, p.file)?.name ?? '') : p.remind.replace('T', ' ');
+      if ('file' in p) return own(names.files, p.file)?.name ?? '';
+      return 'remind' in p ? p.remind.replace('T', ' ') : '';
     })
     .join('');
 }
@@ -41,8 +43,10 @@ export function pasted(text: string): { blocks: Block[]; names: Names } | null {
   if (!copied || text.replace(/\r\n?/g, '\n') !== copied.text) return null;
   const blocks = copied.blocks.flatMap((b): Block[] => {
     if (b.t === 'page') return [{ id: newId('b'), rev: '', t: 'pageref', page: b.page }];
-    if (ownsDocument(b)) return [];
-    return [{ ...b, id: newId('b'), rev: '' }];
+    // 올리는 중인 것은 원래 자리에만 있다
+    if (ownsDocument(b) || b.t === 'upload') return [];
+    const copy = { ...b, id: newId('b'), rev: '' };
+    return ['c' in copy ? { ...copy, c: settled(copy.c) } : copy];
   });
   return blocks.length > 0 ? { blocks, names: copied.names } : null;
 }

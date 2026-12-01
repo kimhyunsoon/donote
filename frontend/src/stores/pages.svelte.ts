@@ -57,6 +57,11 @@ class Pages {
     if (done && this.editor !== e && this.#kept.get(e.id) === e) this.#forget(e.id);
   }
 
+  /** 떠난 페이지에서 올리던 것을 모두 놓았다 */
+  #landed(e: Editor): void {
+    if (this.editor !== e) this.#leaving = Promise.all([this.#leaving, this.#close(e)]);
+  }
+
   #forget(id: string): void {
     this.#kept.get(id)?.close();
     this.#kept.delete(id);
@@ -96,7 +101,7 @@ class Pages {
   #lost(id: string): void {
     const e = this.#kept.get(id);
     if (e && (e.dirty || e.writing !== null)) {
-      e.state = 'gone';
+      e.lose();
       return;
     }
     this.#forget(id);
@@ -119,8 +124,9 @@ class Pages {
       if (late()) return;
       if (page.blocks === null) this.#broken = page;
       else {
-        this.editor = new Editor(page, () => void library.load(), () => this.#lost(id));
-        this.#kept.set(id, this.editor);
+        const e = new Editor(page, () => void library.load(), () => this.#lost(id), () => this.#landed(e));
+        this.editor = e;
+        this.#kept.set(id, e);
       }
       this.state = 'ready';
     } catch (e) {

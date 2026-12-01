@@ -1,5 +1,6 @@
 <script lang="ts">
   import { mount, unmount, untrack } from 'svelte';
+  import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
   import { clean, follow, oneLine, samePieces, splice, textOf } from '../lib/pieces';
   import Pieces from '../parts/Pieces.svelte';
@@ -23,13 +24,15 @@
     /** 글이나 커서가 바뀐 뒤. 조합 중에도 부른다 */
     onmoved?: (at: number) => void;
     onpaste?: (text: string, at: dom.Span) => void;
+    /** 파일을 붙여 넣었다 */
+    onfiles?: (got: Incoming) => void;
     onfocus?: () => void;
     onblur?: () => void;
     /** 조합을 시작하거나 끝낸 뒤 */
     oncompose?: (on: boolean) => void;
   }
   let {
-    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur, oncompose,
+    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, oncompose,
   }: Props = $props();
 
   let composing = false;
@@ -45,7 +48,8 @@
         if (typeof p === 'string') return '';
         if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
-        return 'user' in p ? (own(page.users, String(p.user)) ?? '') : p.remind;
+        if ('user' in p) return own(page.users, String(p.user)) ?? '';
+        return 'up' in p ? p.up : p.remind;
       })
       .join('\n'),
   );
@@ -212,6 +216,11 @@
   function paste(e: ClipboardEvent): void {
     e.preventDefault();
     const text = clean(e.clipboardData?.getData('text/plain') ?? '');
+    const got = incoming(e.clipboardData);
+    if (!readonly && onfiles && got.files.length + got.folders.length > 0 && !isTextFirst(text, got)) {
+      onfiles(got);
+      return;
+    }
     const at = el && dom.selection(el);
     if (readonly || !at || text === '') return;
     if (onpaste) onpaste(text, at);

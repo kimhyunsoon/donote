@@ -3,8 +3,8 @@ import type { ColumnType } from './columns';
 import type { FileMeta } from './files';
 import type { Kind } from './kinds';
 
-/** 글 조각 */
-export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string };
+/** 글 조각. up 은 올리는 중인 파일이고 저장하지 않는다 */
+export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string } | { up: string };
 
 interface Base {
   id: string;
@@ -19,8 +19,10 @@ export type RemindBlock = Base & { t: 'remind'; at: string; c: Piece[] };
 export type PageBlock = Base & { t: 'page'; page: string };
 export type PageRefBlock = Base & { t: 'pageref'; page: string };
 export type FileBlock = Base & { t: 'file'; file: string; as: 'thumb' | 'file'; w?: number };
+/** 올리는 중인 파일. 화면에만 있고 저장하지 않는다 */
+export type UploadBlock = Base & { t: 'upload'; up: string };
 export type TableBlock = Base & { t: 'table'; view: 'table' | 'calendar'; table: string };
-export type Block = TextBlock | HeadingBlock | CheckBlock | RemindBlock | PageBlock | PageRefBlock | FileBlock | TableBlock;
+export type Block = TextBlock | HeadingBlock | CheckBlock | RemindBlock | PageBlock | PageRefBlock | FileBlock | TableBlock | UploadBlock;
 
 export interface Column {
   id: string;

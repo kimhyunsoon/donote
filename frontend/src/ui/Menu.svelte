@@ -69,7 +69,7 @@
       onpointermove={() => (wanted = i)}
       onclick={() => onpick(item.id)}
     >
-      {#if item.icon}<Icon name={item.icon} />{/if}
+      {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" />{:else if item.icon}<Icon name={item.icon} />{/if}
       <span class="name">{item.label}</span>
       {#if item.checked}<Icon name="check" size={17} />{/if}
       {#if item.key}<span class="key">{item.key}</span>{:else if item.end}<span class="end num">{item.end}</span>{/if}
@@ -85,6 +85,7 @@
   .on { background: var(--sel); }
   .danger { color: var(--danger); }
   .name { flex: 1; min-width: 0; }
+  img { width: 30px; height: 30px; margin: -3px -5px; border-radius: var(--rc); object-fit: cover; background: var(--panel); flex-shrink: 0; }
   .end { color: var(--sub); font-size: var(--fs-small); white-space: nowrap; }
   .empty { padding: 8px 10px; color: var(--sub); font-size: var(--fs-menu); }
 </style>

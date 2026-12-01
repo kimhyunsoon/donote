@@ -7,6 +7,7 @@
   import Settings from '../shell/Settings.svelte';
   import { pages } from '../stores/pages.svelte';
   import { href, router } from '../stores/route.svelte';
+  import UploadCard from '../shell/UploadCard.svelte';
   import { toast } from '../stores/toast.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
@@ -92,6 +93,8 @@
     {/if}
   </main>
 </div>
+
+<UploadCard />
 
 <div class="dock">
   {#if panel}

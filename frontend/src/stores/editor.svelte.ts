@@ -1,11 +1,14 @@
 import { ApiError, api } from '../lib/api';
 import {
-  allowsBreaks, blank, isEmpty, isWritten, keyOf, newId, nextShape, ownsDocument, reshape, type Shape, type Written,
+  allowsBreaks, blank, fileBlock, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
 } from '../lib/blocks';
-import { applied, diff, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
-import type { Block, Page, PageName, Piece } from '../lib/page';
-import { clean, lengthOf, oneLine, slice, tidy } from '../lib/pieces';
+import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
+import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
+import type { Block, FileBlock, Page, PageName, Piece } from '../lib/page';
+import { clean, lengthOf, oneLine, slice, splice, tidy } from '../lib/pieces';
 import { network } from './network.svelte';
+import { toast } from './toast.svelte';
+import { uploads } from './uploads.svelte';
 
 const TYPING = 400;
 /** 한 번에 보내는 연산 */
@@ -85,6 +88,8 @@ export class Editor {
   /** 저장한 뒤에 다시 읽을지 */
   #stale = false;
   #births = new Map<string, Head>();
+  /** 조합이 끝나면 놓을 파일 */
+  #arrived = new Map<string, StoredFile>();
   /** 저장됐는지 모른 채 보낸 블럭의 내용 */
   #sent = new Map<string, Set<string>>();
   #undo: Step[] = [];
@@ -97,12 +102,14 @@ export class Editor {
   #closed = false;
   #onnames: () => void;
   #onlost: () => void;
+  #onlanded: () => void;
 
-  /** onlost 는 다시 읽으니 페이지가 없을 때 */
-  constructor(page: Page, onnames: () => void, onlost: () => void) {
+  /** onlost 는 다시 읽으니 페이지가 없을 때, onlanded 는 올리던 것을 모두 놓았을 때 */
+  constructor(page: Page, onnames: () => void, onlost: () => void, onlanded: () => void) {
     this.id = page.id;
     this.#onnames = onnames;
     this.#onlost = onlost;
+    this.#onlanded = onlanded;
     this.#adopt(page);
     this.title = page.title;
     this.icon = page.icon;
@@ -140,8 +147,13 @@ export class Editor {
     }
     this.#redo = [];
     this.#group = { id: typing, at: now };
-    this.blocks = blocks;
+    this.#put(blocks);
     this.#changed(typing === '' ? 0 : TYPING);
+  }
+
+  #put(blocks: Block[]): void {
+    this.blocks = blocks;
+    uploads.follow(this, new Set(blocks.flatMap(upsOf)));
   }
 
   #replace(id: string, ...put: Block[]): Block[] {
@@ -357,6 +369,117 @@ export class Editor {
     return { id, at: at + 1 };
   }
 
+  // 파일
+
+  /** 이 블럭 다음에 올린다. null 이면 맨 앞. 빈 글 블럭이면 그 자리에 놓는다 */
+  attach(after: string | null, files: readonly File[], swap = true): Target {
+    const made = files.map((f): Block => ({ id: newId('b'), rev: '', t: 'upload', up: uploads.make(this, f).id }));
+    return this.#drop(after, made, swap);
+  }
+
+  /** 글 사이에 올린다 */
+  attachText(id: string, at: number, files: readonly File[]): Target {
+    const b = this.#written(id);
+    if (!b) return this.attach(this.get(id) ? id : (this.blocks.at(-1)?.id ?? null), files);
+    const put = files.map((f): Piece => ({ up: uploads.make(this, f).id }));
+    this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, put) } as Block));
+    return { id, at: at + put.length };
+  }
+
+  /** 이미 올린 파일. 비었으면 파일 블럭이 되고, 글이 있으면 글 사이에 넣는다 */
+  addFile(id: string, at: number, file: StoredFile): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    this.#knowFile(file);
+    if (isEmpty(b)) return this.#drop(id, [fileBlock(newId('b'), file.id, file)], true);
+    this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, [{ file: file.id }]) } as Block));
+    return { id, at: at + 1 };
+  }
+
+  #drop(after: string | null, made: readonly Block[], swap: boolean): Target {
+    const i = after === null ? -1 : this.#at(after);
+    const b = this.blocks[i];
+    if (!swap || !isWritten(b) || !isEmpty(b) || this.conflicts.has(b.id)) {
+      this.#commit([...this.blocks.slice(0, i + 1), ...made, ...this.blocks.slice(i + 1)]);
+      const last = made.at(-1);
+      return last ? { id: last.id, at: 0 } : null;
+    }
+    // 이어서 쓸 자리를 남긴다
+    const next = this.blocks[i + 1];
+    const tail = isWritten(next) && isEmpty(next) && !this.conflicts.has(next.id) ? [] : [blank()];
+    this.#commit(this.#replace(b.id, ...made, ...tail));
+    return { id: (tail[0] ?? (next as Block)).id, at: 0 };
+  }
+
+  #knowFile({ id, ...meta }: StoredFile): void {
+    this.page = { ...this.page, files: { ...this.page.files, [id]: meta } };
+  }
+
+  #file(id: string): FileBlock | undefined {
+    const b = this.get(id);
+    return b?.t === 'file' ? b : undefined;
+  }
+
+  showAs(id: string, as: FileBlock['as']): void {
+    const b = this.#file(id);
+    if (!b || b.as === as) return;
+    const { w: _, ...rest } = b;
+    const meta = this.page.files[b.file];
+    const w = as === 'thumb' && meta ? thumbWidth(meta) : undefined;
+    this.#commit(this.#replace(id, w === undefined ? { ...rest, as } : { ...rest, as, w }));
+  }
+
+  resize(id: string, width: number): void {
+    const b = this.#file(id);
+    const w = Math.min(MAX_THUMB, Math.max(MIN_THUMB, Math.round(width)));
+    if (b?.as === 'thumb' && b.w !== w) this.#commit(this.#replace(id, { ...b, w }));
+  }
+
+  /** 이 블럭들에 올리는 중인 것이 있는지 */
+  uploading(ids: readonly string[]): boolean {
+    return this.blocks.some((b) => ids.includes(b.id) && upsOf(b).length > 0);
+  }
+
+  /** 다 올렸다 */
+  uploaded(up: string, file: StoredFile): void {
+    const at = this.blocks.find((b) => upsOf(b).includes(up));
+    // 조합 중인 글은 다시 그리면 조합이 끊긴다
+    if (at && at.id === this.#held) this.#arrived.set(up, file);
+    else this.#land(up, file);
+  }
+
+  #land(up: string, file: StoredFile): void {
+    this.#arrived.delete(up);
+    const after = this.around?.();
+    this.#knowFile(file);
+    this.#past((blocks) => landed(blocks, up, file.id, file));
+    uploads.forget(up);
+    this.#put(landed(this.blocks, up, file.id, file));
+    after?.();
+    this.#changed(0);
+    if (uploads.open(this).length === 0) this.#onlanded();
+  }
+
+  /** 그사이 지워진 파일을 뺀다. 뺀 것이 있으면 true */
+  #dropFiles(gone: readonly string[]): boolean {
+    const saved = new Map(this.#saved.map((b) => [b.id, b]));
+    const without = (blocks: readonly Block[]): Block[] =>
+      blocks.flatMap((b): Block[] => {
+        if (b.t === 'file' && gone.includes(b.file)) return saved.has(b.id) ? [saved.get(b.id) as Block] : [];
+        if (!('c' in b)) return [b];
+        const c = b.c.filter((p) => typeof p === 'string' || !('file' in p) || !gone.includes(p.file));
+        return [c.length === b.c.length ? b : ({ ...b, c: tidy(c) } as Block)];
+      });
+    const next = without(this.blocks);
+    if (next.length === this.blocks.length && next.every((b, i) => b === this.blocks[i])) return false;
+    const after = this.around?.();
+    this.#past(without);
+    this.#put(next);
+    after?.();
+    toast.show('그사이 지워진 파일이 있어서 빼고 저장했어요');
+    return true;
+  }
+
   /** 새 하위 페이지가 저장됐는지 */
   born(page: string): boolean {
     return !this.#births.has(page);
@@ -395,7 +518,7 @@ export class Editor {
       if (sameBlocks(blocks, this.blocks)) continue;
       to.push({ blocks: this.blocks, caret: this.caret });
       this.#group = { id: '', at: 0 };
-      this.blocks = blocks;
+      this.#put(blocks);
       this.#changed(0);
       const { caret } = step;
       return caret && this.get(caret.id) ? caret : null;
@@ -411,8 +534,8 @@ export class Editor {
     let to: Block | null = b;
     // 지워진 블럭의 id 는 다른 곳에 남아 있을 수 있다
     if (which === 'mine') to = c.saved ? b : { ...b, id: newId('b'), rev: '' };
-    else to = c.saved;
-    this.blocks = this.#replace(id, ...(to ? [to] : []));
+    else to = c.saved && keepUps(b, c.saved);
+    this.#put(this.#replace(id, ...(to ? [to] : [])));
     // 되돌려도 고른 것은 바뀌지 않는다
     const keep = new Set(to ? [to.id] : []);
     this.#past((blocks) => pin(blocks.filter((x) => x.id !== id || to?.id === id), this.blocks, keep));
@@ -433,9 +556,9 @@ export class Editor {
     return this.#ops().length > 0 || this.#undecided;
   }
 
-  /** 내 것과 저장된 것 가운데 아직 정하지 못한 것이 있는지 */
+  /** 내 것과 저장된 것 가운데 아직 정하지 못한 것이나 올리는 중인 것이 있는지 */
   get #undecided(): boolean {
-    return this.conflicts.size > 0 || this.titleConflict !== null || this.#late !== null;
+    return this.conflicts.size > 0 || this.titleConflict !== null || this.#late !== null || uploads.open(this).length > 0;
   }
 
   /** 페이지 이름이 이 페이지에 보이는지 */
@@ -451,6 +574,7 @@ export class Editor {
   release(id: string): void {
     if (this.#held !== id) return;
     this.#held = null;
+    for (const [up, file] of [...this.#arrived]) this.#land(up, file);
     if (this.#owed) void this.refresh().catch(() => undefined);
   }
 
@@ -459,7 +583,10 @@ export class Editor {
     const there = (list: readonly Block[]): readonly Block[] => (this.#lateGone ? list.filter((b) => b.id !== this.#late) : list);
     const saved = new Map(this.#saved.map((b) => [b.id, b]));
     // 정하지 못한 것은 보내지 않는다
-    const mine = this.blocks.flatMap((b) => (this.conflicts.has(b.id) || b.id === this.#late ? (saved.get(b.id) ?? []) : [b]));
+    const mine = this.blocks.flatMap((b) => {
+      if (b.t === 'upload') return [];
+      return this.conflicts.has(b.id) || b.id === this.#late ? (saved.get(b.id) ?? []) : [b];
+    });
     const ops: (Op | Record<string, unknown>)[] = diff(there(this.#saved), there(mine), this.#births);
     if (this.#late === 'title') return ops;
     const title = this.titleConflict === null ? this.title.trim() : this.#head.title;
@@ -559,13 +686,14 @@ export class Editor {
           const pulled = await this.#pull().catch(() => false);
           if (pulled) continue;
         }
+        if (e.code === 'missing_files' && merges++ < MAX_MERGES && this.#dropFiles(e.body.files as string[])) continue;
         return this.#fail(e);
       }
     }
   }
 
   #fail(e: ApiError): false {
-    if (e.status === 404) this.state = 'gone';
+    if (e.status === 404) this.lose();
     else if (e.status === 400 || e.status === 413 || e.status === 422) this.state = 'rejected';
     else {
       this.state = 'failed';
@@ -595,7 +723,7 @@ export class Editor {
   async #pull(): Promise<boolean> {
     const page = await api<Page>(`/api/pages/${this.id}`);
     if (page.blocks === null) {
-      this.state = 'gone';
+      this.lose();
       return false;
     }
     const base = this.#saved;
@@ -606,13 +734,13 @@ export class Editor {
     const was = this.#head;
     const after = this.around?.();
     // 아직 저장하지 않은 글이 가리키는 이름도 남긴다
-    this.#adopt({ ...page, blocks: saved, pages: { ...this.page.pages, ...page.pages } });
+    this.#adopt({ ...page, blocks: saved, pages: { ...this.page.pages, ...page.pages }, files: { ...this.page.files, ...page.files }, users: { ...this.page.users, ...page.users } });
     this.#late = got?.late ? held : null;
     this.#lateGone = got?.gone ?? false;
     this.#owed = (got?.late ?? false) || (got?.moved ?? false);
     // 되돌려도 다른 곳의 변경은 남게 한다
     if (merged.changed) this.#past((past) => rebase(base, past, saved));
-    this.blocks = merged.blocks;
+    this.#put(merged.blocks);
     this.conflicts = merged.conflicts;
     this.#retitle(page, was);
     after?.();
@@ -667,7 +795,7 @@ export class Editor {
   #gone(ids: readonly string[]): void {
     this.touched = true;
     this.#saved = this.#saved.filter((b) => !ids.includes(b.id));
-    this.blocks = this.blocks.filter((b) => !ids.includes(b.id));
+    this.#put(this.blocks.filter((b) => !ids.includes(b.id)));
     this.conflicts = new Map([...this.conflicts].filter(([k]) => !ids.includes(k)));
     this.#forget();
     this.#onnames();
@@ -676,6 +804,7 @@ export class Editor {
   /** 연결이 돌아오면 이어서 보낸다 */
   resume(): void {
     this.#tries = 0;
+    uploads.resume(this);
     if (this.state === 'failed' || this.#ops().length > 0) void this.flush();
   }
 
@@ -692,8 +821,15 @@ export class Editor {
     if (this.touched) post('leave');
   }
 
+  /** 지워졌거나 열 수 없게 된 페이지 */
+  lose(): void {
+    this.state = 'gone';
+    uploads.drop(this);
+  }
+
   close(): void {
     this.#closed = true;
+    uploads.drop(this);
     clearTimeout(this.#timer);
   }
 }

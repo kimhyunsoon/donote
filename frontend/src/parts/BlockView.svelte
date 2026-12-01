@@ -10,6 +10,7 @@
   import PageLink from './PageLink.svelte';
   import Pieces from './Pieces.svelte';
   import Thumb from './Thumb.svelte';
+  import UploadRow from './UploadRow.svelte';
   import TableCards from './TableCards.svelte';
   import TableView from './TableView.svelte';
 
@@ -57,6 +58,8 @@
       <FileChip id={block.file} {file} block />
     {/if}
   </div>
+{:else if block.t === 'upload'}
+  <div class="blk"><UploadRow up={block.up} /></div>
 {:else if block.t === 'table'}
   {@const table = own(page.tables, block.table)}
   <div class="blk table">

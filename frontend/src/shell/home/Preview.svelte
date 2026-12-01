@@ -48,7 +48,7 @@
           {/if}
         </div>
       {/if}
-    {:else}
+    {:else if b.t !== 'upload'}
       <p class="clamp"><Pieces page={names} pieces={b.c} /></p>
     {/if}
   {/each}

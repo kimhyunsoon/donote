@@ -19,6 +19,29 @@ export function tidy(pieces: readonly Piece[]): Piece[] {
   return out;
 }
 
+/** 저장할 글. 올리는 중인 것은 뺀다 */
+export function settled(pieces: readonly Piece[]): Piece[] {
+  return tidy(pieces.filter((p) => typeof p === 'string' || !('up' in p)));
+}
+
+/** 다른 곳에서 바뀐 글에 올리는 중인 것을 옮긴다 */
+export function graft(from: readonly Piece[], to: readonly Piece[]): Piece[] {
+  if (!from.some((p) => typeof p !== 'string' && 'up' in p)) return [...to];
+  const [before, after] = [textOf(settled(from)), textOf(to)];
+  let out = [...to];
+  let at = 0;
+  let put = 0;
+  for (const p of from) {
+    if (typeof p === 'string') at += p.length;
+    else if (!('up' in p)) at += 1;
+    else {
+      const to = follow(before, after, at) + put++;
+      out = splice(out, to, to, [p]);
+    }
+  }
+  return out;
+}
+
 export function slice(pieces: readonly Piece[], from: number, to = Infinity): Piece[] {
   const out: Piece[] = [];
   let at = 0;

@@ -1,25 +1,25 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, api } from '../lib/api';
-  import type { Uploaded } from '../lib/upload';
+  import type { StoredFile } from '../lib/files';
   import FileChip from '../parts/FileChip.svelte';
   import { confirm } from '../stores/confirm.svelte';
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
 
-  let list = $state.raw<Uploaded[] | null>(null);
+  let list = $state.raw<StoredFile[] | null>(null);
   let error = $state('');
 
   async function load(): Promise<void> {
     error = '';
     try {
-      list = (await api<{ files: Uploaded[] }>('/api/files/unused')).files;
+      list = (await api<{ files: StoredFile[] }>('/api/files/unused')).files;
     } catch (e) {
       error = e instanceof ApiError ? e.message : '파일을 불러오지 못했어요';
     }
   }
 
-  async function remove(f: Uploaded): Promise<void> {
+  async function remove(f: StoredFile): Promise<void> {
     if (!(await confirm.ask({ title: '이 파일을 지울까요', detail: `${f.name} 을 지우면 되돌릴 수 없어요.`, action: '지우기', danger: true }))) return;
     const before = list;
     list = list?.filter((x) => x.id !== f.id) ?? null;

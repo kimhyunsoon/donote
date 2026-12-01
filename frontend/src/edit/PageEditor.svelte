@@ -4,10 +4,13 @@
   import { ApiError } from '../lib/api';
   import { isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
   import { WRITE_ITEMS } from '../lib/block-menu';
-  import { filterItems } from '../lib/menu';
-  import { iconOf, numbersOf, titleOf, type Block, type PageName } from '../lib/page';
+  import { fileUrl, isImage, opensInline, saveFile, type StoredFile } from '../lib/files';
+  import { incoming, sortOut, type Incoming } from '../lib/incoming';
+  import { filterItems, type MenuItem } from '../lib/menu';
+  import { iconOf, numbersOf, own, titleOf, type Block, type PageName } from '../lib/page';
   import { keepPlace } from '../lib/keep-place';
   import { follow, lengthOf, splice, textOf } from '../lib/pieces';
+  import { pickFiles } from '../lib/upload';
   import { confirm } from '../stores/confirm.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
@@ -15,6 +18,7 @@
   import { pages } from '../stores/pages.svelte';
   import { router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
+  import { viewer } from '../stores/viewer.svelte';
   import BlockMenu from '../ui/BlockMenu.svelte';
   import Button from '../ui/Button.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
@@ -25,7 +29,8 @@
   import * as clipboard from './clipboard';
   import BlockEdit from './BlockEdit.svelte';
   import * as dom from './dom';
-  import { dragBlock, type Drop } from './drag';
+  import { dragBlock, placeAt, rollBy, type Drop } from './drag';
+  import FilePicker from './FilePicker.svelte';
   import Line from './Line.svelte';
   import { dragPick } from './pick';
   import PagePicker from './PagePicker.svelte';
@@ -61,7 +66,7 @@
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref'; id: string; at: number } | null>(null);
+  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file'; id: string; at: number } | null>(null);
   /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
@@ -120,7 +125,7 @@
       const b = editor.get(id);
       return isWritten(b) && !editor.conflicts.has(id) ? textOf(b.c) : null;
     };
-    const typing = slash?.id ?? (open?.what === 'ref' ? open.id : null);
+    const typing = slash?.id ?? (open?.what === 'ref' || open?.what === 'file' ? open.id : null);
     const typed = typing === null ? null : textIn(typing);
     const at = document.activeElement;
     const row = at instanceof HTMLElement && body?.contains(at) ? at.closest<HTMLElement>('[data-block]') : null;
@@ -136,7 +141,7 @@
         const to = shift(slash.at);
         slash = to !== null && now?.[to] === '/' ? { ...slash, at: to } : null;
       }
-      if (open?.what === 'ref') {
+      if (open?.what === 'ref' || open?.what === 'file') {
         const to = shift(open.at);
         open = to === null ? null : { ...open, at: to };
       } else if (open?.what === 'block' || open?.what === 'send') {
@@ -153,7 +158,10 @@
             const text = textOf(dom.read(line));
             dom.select(line, follow(written, text, span.from), follow(written, text, span.to));
           }
-        } else if (document.activeElement === document.body && !editor.get(row.dataset.block ?? '')) {
+        } else if (document.activeElement === document.body && editor.get(row.dataset.block ?? '')) {
+          // 누르던 것이 다른 것으로 바뀌었다
+          rows[row.dataset.block ?? '']?.focus(0);
+        } else if (document.activeElement === document.body) {
           const i = order.indexOf(row.dataset.block ?? '');
           const near = order.slice(0, Math.max(0, i)).findLast((id) => editor.get(id)) ?? editor.blocks[0]?.id;
           if (near !== undefined) rows[near]?.focus(-1);
@@ -385,6 +393,8 @@
       else rows[b.id]?.focus(-1);
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       void remove(group(b.id));
+    } else if (where === 'block' && e.key === ' ' && b.t === 'file') {
+      openFile(b.id);
     } else if (where === 'block' && e.key === 'Enter') {
       void go(editor.blankAfter(b.id));
     } else if (where === 'block' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -437,6 +447,109 @@
       void go({ id: b.id, at: s.at });
     } else if (what === 'pageref') open = { what: 'ref', id: b.id, at: s.at };
     else if (what === 'page') void addPage(b.id);
+    else if (what === 'fileref') open = { what: 'file', id: b.id, at: s.at };
+    else if (what === 'upload') void chooseFiles(b.id, s.at);
+  }
+
+  // 파일
+
+  async function chooseFiles(id: string, at: number): Promise<void> {
+    const text = (): string | null => {
+      const b = editor.get(id);
+      return isWritten(b) ? textOf(b.c) : null;
+    };
+    const before = text() ?? '';
+    const files = accept({ files: await pickFiles(), folders: [] });
+    // 고르는 동안 다른 곳에서 글이 바뀔 수 있다
+    const now = text();
+    const to = now === null ? at : follow(before, now, at);
+    if (files.length === 0) void go({ id, at: to });
+    else if (now === null || now === '') void go(editor.attach(now === null ? (editor.blocks.at(-1)?.id ?? null) : id, files));
+    else void go(editor.attachText(id, to, files));
+  }
+
+  /** 올릴 수 있는 것. 나머지는 까닭을 알린다 */
+  function accept(got: Incoming): File[] {
+    const { files, why } = sortOut(got);
+    if (why !== '') toast.show(why, 6000);
+    return editor.state === 'gone' ? [] : files;
+  }
+
+  function addFiles(after: string | null, got: Incoming): void {
+    const files = accept(got);
+    if (files.length === 0) return;
+    slash = null;
+    range = null;
+    void go(editor.attach(after, files));
+  }
+
+  /** 글 칸이 아닌 곳에 서서 붙여 넣은 파일 */
+  function onpaste(e: ClipboardEvent): void {
+    const at = document.activeElement;
+    if (e.defaultPrevented || !(at instanceof HTMLElement) || !body?.contains(at)) return;
+    const id = at === body ? picked.at(-1) : at.closest<HTMLElement>('[data-block]')?.dataset.block;
+    const got = incoming(e.clipboardData);
+    if (id === undefined || got.files.length + got.folders.length === 0) return;
+    e.preventDefault();
+    addFiles(id, got);
+  }
+
+  function takes(e: DragEvent): boolean {
+    return e.dataTransfer?.types.includes('Files') === true && editor.state !== 'gone' && !document.querySelector('dialog[open]');
+  }
+
+  function ondragover(e: DragEvent): void {
+    if (!body || !e.dataTransfer || !takes(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const by = rollBy(e.clientY);
+    if (by !== 0) body.closest('[data-scroll]')?.scrollBy(0, by);
+    drop = { ids: [], y: placeAt(body, e.clientY).line };
+  }
+
+  function ondragleave(e: DragEvent): void {
+    // 창 밖으로 나갔다
+    if (e.relatedTarget === null) drop = null;
+  }
+
+  function ondrop(e: DragEvent): void {
+    drop = null;
+    if (!body || !takes(e)) return;
+    e.preventDefault();
+    const only = editor.blocks[0];
+    const alone = editor.blocks.length === 1 && isWritten(only) && lengthOf(only.c) === 0;
+    const { after } = placeAt(body, e.clientY);
+    const files = accept(incoming(e.dataTransfer));
+    if (files.length > 0) void go(alone ? editor.attach(only.id, files) : editor.attach(after, files, false));
+  }
+
+  function openFile(id: string): void {
+    const b = editor.get(id);
+    const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
+    if (b?.t !== 'file' || !meta) return;
+    if (isImage(meta)) viewer.open(`${b.id}:${b.file}:0`);
+    else if (opensInline(meta)) window.open(fileUrl(b.file), '_blank', 'noopener,noreferrer');
+    else saveFile(b.file, meta.name);
+  }
+
+  /** 파일 블럭의 메뉴에만 있는 것 */
+  function fileItems(ids: readonly string[]): MenuItem[] {
+    const b = ids.length === 1 ? editor.get(ids[0] as string) : undefined;
+    const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
+    if (b?.t !== 'file' || !meta) return [];
+    const out: MenuItem[] = [];
+    if (isImage(meta)) {
+      out.push({ id: 'open', label: '보기', icon: 'eye', key: 'Space' });
+      out.push(b.as === 'thumb' ? { id: 'file', label: '파일로 바꾸기', icon: 'file' } : { id: 'thumb', label: '썸네일로 바꾸기', icon: 'image' });
+    } else if (opensInline(meta)) out.push({ id: 'open', label: '새 창에서 열기', icon: 'eye', key: 'Space' });
+    out.push({ id: 'save', label: '받기', icon: 'download-simple', ...(!opensInline(meta) && { key: 'Space' }) });
+    return out;
+  }
+
+  function pickFile(file: StoredFile): void {
+    const o = open;
+    open = null;
+    if (o?.what === 'file') void go(editor.addFile(o.id, o.at, file));
   }
 
   async function addPage(after: string): Promise<void> {
@@ -461,7 +574,7 @@
   function closeRef(): void {
     const o = open;
     open = null;
-    if (o?.what === 'ref') void go({ id: o.id, at: o.at });
+    if (o?.what === 'ref' || o?.what === 'file') void go({ id: o.id, at: o.at });
   }
 
   function paste(id: string, text: string, at: dom.Span): void {
@@ -502,6 +615,13 @@
     }
     open = null;
     if (what === 'remove') void remove(ids);
+    else if (what === 'open') openFile(id);
+    else if (what === 'file' || what === 'thumb') editor.showAs(id, what);
+    else if (what === 'save') {
+      const b = editor.get(id);
+      const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
+      if (b?.t === 'file' && meta) saveFile(b.file, meta.name);
+    } else if (editor.uploading(ids)) toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요');
     else if (ids.some((i) => editor.conflicts.has(i))) toast.show('어느 글을 쓸지 먼저 골라 주세요');
     else if (what === 'move') open = { what: 'send', id, ids };
   }
@@ -568,6 +688,10 @@
 
   async function send(ids: readonly string[], to: PageName): Promise<void> {
     open = null;
+    if (editor.uploading(ids)) {
+      toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요');
+      return;
+    }
     range = null;
     try {
       if (!(await editor.send(ids, to.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
@@ -613,7 +737,7 @@
   const icon = $derived(editor.icon !== null && Object.hasOwn(PAGE_ICONS, editor.icon) ? (editor.icon as PageIcon) : undefined);
 </script>
 
-<svelte:document oncopy={oncopy} oncut={oncopy} />
+<svelte:document oncopy={oncopy} oncut={oncopy} {onpaste} {ondragover} {ondragleave} {ondrop} />
 
 <svelte:window {onpointerdown} />
 
@@ -633,6 +757,7 @@
       onchange={(c) => editor.setTitle(textOf(c))}
       onkey={titleKey}
       onenter={enterTitle}
+      onfiles={(got) => addFiles(null, got)}
       onfocus={() => (current = null)}
       oncompose={(on) => (on ? self.hold('title') : self.release('title'))}
     />
@@ -660,6 +785,10 @@
         ontyped={(at) => ontyped(b, at)}
         onmoved={(at) => onmoved(b, at)}
         onpaste={(text, at) => paste(b.id, text, at)}
+        onfiles={(got) => addFiles(b.id, got)}
+        onshow={(as) => editor.showAs(b.id, as)}
+        onresize={(w) => editor.resize(b.id, w)}
+        onremove={() => void remove([b.id])}
         onfocus={() => {
           current = b.id;
           range = null;
@@ -694,7 +823,7 @@
   {@const ids = open.ids}
   {#key id}
     <Popover label="블럭 메뉴" anchor={gripOf(id) as HTMLElement} width={280} onclose={() => (open = null)}>
-      <BlockMenu focus onpick={(what) => pickBlock(id, ids, what)} onclose={() => (open = null)} />
+      <BlockMenu focus own={fileItems(ids)} onpick={(what) => pickBlock(id, ids, what)} onclose={() => (open = null)} />
     </Popover>
   {/key}
 {:else if open?.what === 'send' && rows[open.id]?.element()}
@@ -704,6 +833,8 @@
   <PagePicker label="옮길 페이지" anchor={rows[id]?.element() as HTMLElement} except={editor.id} without={inner} onpick={(p) => void send(ids, p)} onclose={() => (open = null)} />
 {:else if open?.what === 'ref' && rows[open.id]?.element()}
   <PagePicker label="참조할 페이지" anchor={rows[open.id]?.element() as HTMLElement} except={editor.id} onpick={pickRef} onclose={closeRef} />
+{:else if open?.what === 'file' && rows[open.id]?.element()}
+  <FilePicker anchor={rows[open.id]?.element() as HTMLElement} onpick={pickFile} onclose={closeRef} />
 {/if}
 
 {#if referenced}<Referenced list={referenced} onclosed={() => (referenced = null)} />{/if}

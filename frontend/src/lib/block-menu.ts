@@ -16,7 +16,7 @@ export const BLOCK_ITEMS: MenuItem[] = [
 ];
 
 /** 글에서 고를 수 있는 것 */
-export const WRITE_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => !['remind', 'upload', 'fileref'].includes(i.id));
+export const WRITE_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => i.id !== 'remind');
 
 /** 요청 글에서 '/' 로 여는 것 */
 export const REQUEST_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['upload', 'fileref', 'pageref'].includes(i.id)).sort(

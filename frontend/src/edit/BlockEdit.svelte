@@ -1,11 +1,14 @@
 <script lang="ts">
   import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
-  import type { Block, Page, Piece } from '../lib/page';
+  import type { Incoming } from '../lib/incoming';
+  import type { Block, FileBlock, Page, Piece } from '../lib/page';
   import BlockView from '../parts/BlockView.svelte';
+  import UploadRow from '../parts/UploadRow.svelte';
   import type { Conflict } from '../lib/merge';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import type { Span } from './dom';
+  import FileEdit from './FileEdit.svelte';
   import Line from './Line.svelte';
 
   interface Props {
@@ -26,6 +29,10 @@
     ontyped: (at: number) => void;
     onmoved: (at: number) => void;
     onpaste: (text: string, at: Span) => void;
+    onfiles: (got: Incoming) => void;
+    onshow: (as: FileBlock['as']) => void;
+    onresize: (w: number) => void;
+    onremove: () => void;
     onfocus: () => void;
     onblur: () => void;
     oncompose: (on: boolean) => void;
@@ -35,11 +42,11 @@
     onresolve: (which: 'mine' | 'saved') => void;
   }
   let {
-    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur, oncompose, onblockkey, ongrip, onresolve,
+    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onblockkey, ongrip, onresolve,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
-    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표',
+    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표', upload: '올리는 중인 파일',
   };
   const TITLES = ['큰 제목', '중간 제목', '작은 제목'];
 
@@ -97,8 +104,12 @@
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} /></span>
       {:else if block.t === 'bullet' || block.t === 'number'}<span class="num">{block.t === 'bullet' ? '-' : `${number}.`}</span>{/if}
-      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfocus} {onblur} {oncompose} /></div>
+      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfiles} {onfocus} {onblur} {oncompose} /></div>
     </div>
+  {:else if block.t === 'file'}
+    <FileEdit {page} {block} {onshow} {onresize} />
+  {:else if block.t === 'upload'}
+    <div class="up"><UploadRow up={block.up} {onremove} /></div>
   {:else}
     <BlockView {page} {block} {number} />
   {/if}
@@ -116,6 +127,7 @@
   .h3 { margin-top: 10px; }
   .h1 > .grip { top: 13px; }
   .h2 > .grip { top: 10px; }
+  .up { padding: 5px 0; }
   .moving { opacity: 0.4; }
   .row { display: flex; align-items: flex-start; gap: 10px; }
   .bullet .row, .number .row { gap: 8px; }

@@ -1,6 +1,6 @@
-import { allowsBreaks, bare, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey } from './blocks';
+import { allowsBreaks, bare, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey, upsOf } from './blocks';
 import type { Block } from './page';
-import { oneLine } from './pieces';
+import { graft, oneLine } from './pieces';
 
 export type Op =
   | { op: 'insert'; after: string | null; block: Record<string, unknown>; page?: { title: string; icon: string | null } }
@@ -90,6 +90,22 @@ export interface Merged {
   changed: boolean;
 }
 
+/** 다른 곳의 블럭을 받되 내가 올리는 중인 것은 남긴다 */
+export function keepUps(my: Block, now: Block): Block {
+  return 'c' in my && 'c' in now ? ({ ...now, c: graft(my.c, now.c) } as Block) : now;
+}
+
+/** 같은 파일의 모양과 크기를 따로 합친다 */
+function mixFiles(was: Block, my: Block, now: Block): Block | null {
+  if (was.t !== 'file' || my.t !== 'file' || now.t !== 'file') return null;
+  if (my.file !== was.file || now.file !== was.file) return null;
+  const { w: _, ...rest } = now;
+  const as = my.as !== was.as ? my.as : now.as;
+  // 크기는 썸네일인 채로 바꾼 쪽의 것
+  const w = my.as === 'thumb' && my.w !== was.w ? my.w : now.w;
+  return as === 'thumb' && w !== undefined ? { ...rest, as, w } : { ...rest, as };
+}
+
 const ids = (list: readonly Block[]): string[] => list.map((x) => x.id);
 
 /** 둘 다 가진 블럭의 순서가 다른지 */
@@ -160,7 +176,7 @@ export function merge(
     }
     const theyChanged = was !== undefined && keyOf(was) !== keyOf(now) && !sent.get(id)?.has(keyOf(now));
     if (!iChanged) {
-      out.set(id, now);
+      out.set(id, keepUps(my, now));
       if (was && keyOf(was) !== keyOf(now)) changed = true;
     } else if (!theyChanged || keyOf(my) === keyOf(now)) {
       out.set(id, my);
@@ -173,9 +189,9 @@ export function merge(
         conflicts.set(id, { saved: now });
       } else if ('c' in my && 'c' in now) {
         const shape = shapeKey(my) !== shapeKey(was as Block) ? my : now;
-        const c = myText ? my.c : now.c;
+        const c = myText ? my.c : graft(my.c, now.c);
         out.set(id, { ...shape, id, rev: now.rev, c: allowsBreaks(shape.t) ? c : oneLine(c) } as Block);
-      } else out.set(id, my);
+      } else out.set(id, mixFiles(was as Block, my, now) ?? my);
     }
   }
   for (const [id, now] of s) {
@@ -238,7 +254,7 @@ export function rebase(base: readonly Block[], past: readonly Block[], saved: re
     const was = b.get(old.id);
     const now = s.get(old.id);
     if (was && !now) continue;
-    out.push(now && (!was || keyOf(was) !== keyOf(now)) ? now : old);
+    out.push(now && (!was || keyOf(was) !== keyOf(now)) ? keepUps(old, now) : old);
   }
   for (const now of saved) if (!p.has(now.id) && !b.has(now.id)) out.push(now);
   const wanted = new Set(ids(out));
@@ -256,5 +272,6 @@ export function pin(list: readonly Block[], now: readonly Block[], keep: Readonl
 }
 
 export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
-  return a.length === b.length && a.every((x, i) => x.id === b[i]?.id && keyOf(x) === keyOf(b[i] as Block));
+  const key = (x: Block): string => keyOf(x) + upsOf(x).join(' ');
+  return a.length === b.length && a.every((x, i) => x.id === b[i]?.id && key(x) === key(b[i] as Block));
 }

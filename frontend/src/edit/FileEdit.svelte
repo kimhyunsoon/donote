@@ -1,0 +1,107 @@
+<script lang="ts">
+  import { fileUrl, isImage, MIN_THUMB, opensInline, saveUrl } from '../lib/files';
+  import { own, type FileBlock, type Page } from '../lib/page';
+  import FileChip from '../parts/FileChip.svelte';
+  import Thumb from '../parts/Thumb.svelte';
+  import { viewer } from '../stores/viewer.svelte';
+  import Segmented from '../ui/Segmented.svelte';
+
+  interface Props {
+    page: Page;
+    block: FileBlock;
+    onshow: (as: FileBlock['as']) => void;
+    onresize: (w: number) => void;
+  }
+  let { page, block, onshow, onresize }: Props = $props();
+
+  let failed = $state<string | null>(null);
+  let img: HTMLImageElement | undefined = $state();
+  let frame: HTMLElement | undefined = $state();
+  /** 끄는 동안의 너비 */
+  let pulled = $state<number | null>(null);
+
+  const file = $derived(own(page.files, block.file));
+  const image = $derived(file !== undefined && isImage(file));
+  const thumb = $derived(image && block.as === 'thumb' && failed !== block.file);
+
+  function pull(e: PointerEvent): void {
+    if (e.button !== 0 || !img || !frame) return;
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    const from = { x: e.clientX, w: img.getBoundingClientRect().width };
+    const most = frame.getBoundingClientRect().width;
+    let moved = false;
+    const move = (m: PointerEvent): void => {
+      if (!moved && Math.abs(m.clientX - from.x) < 2) return;
+      moved = true;
+      pulled = Math.round(Math.min(most, Math.max(MIN_THUMB, from.w + m.clientX - from.x)));
+    };
+    const stop = (): void => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', stop);
+      window.removeEventListener('keydown', key, true);
+      pulled = null;
+    };
+    const up = (): void => {
+      const w = pulled;
+      stop();
+      if (w !== null) onresize(w);
+    };
+    const key = (k: KeyboardEvent): void => {
+      if (k.key !== 'Escape') return;
+      k.preventDefault();
+      k.stopPropagation();
+      stop();
+    };
+    handle.setPointerCapture(e.pointerId);
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', stop);
+    window.addEventListener('keydown', key, true);
+  }
+</script>
+
+{#snippet bar()}
+  {#if file}
+    <div class="bar" contenteditable="false">
+      {#if image}
+        <Segmented label="모양" options={[{ value: 'thumb', label: '썸네일' }, { value: 'file', label: '파일' }]} value={block.as} onchange={onshow} />
+        <button type="button" class="act" onclick={() => viewer.open(`${block.id}:${block.file}:0`)}>보기</button>
+      {:else if opensInline(file)}
+        <a class="act" href={fileUrl(block.file)} target="_blank" rel="noopener noreferrer" draggable="false">열기</a>
+      {/if}
+      <a class="act" href={saveUrl(block.file)} download={file.name} draggable="false">받기</a>
+    </div>
+  {/if}
+{/snippet}
+
+<div class="frame" bind:this={frame}>
+  {#if thumb && file}
+    <div class="thumb" class:pulling={pulled !== null}>
+      <Thumb bind:img id={block.file} {file} width={pulled ?? block.w} tabindex={-1} onfail={() => (failed = block.file)} />
+      <button type="button" class="pull" tabindex="-1" aria-label="크기 조절" onpointerdown={pull}></button>
+      <div class="over">{@render bar()}</div>
+    </div>
+  {:else}
+    <div class="row"><FileChip id={block.file} {file} block alone />{@render bar()}</div>
+  {/if}
+</div>
+
+<style>
+  .frame { padding: 5px 0; }
+  .thumb { position: relative; width: fit-content; max-width: 100%; border-radius: var(--r); outline: 2px solid transparent; outline-offset: 3px; }
+  :global(.blk:focus-within) .thumb, .pulling { outline-color: var(--acc); }
+  .pull { position: absolute; right: -9px; top: 0; bottom: 0; width: 18px; cursor: ew-resize; touch-action: none; }
+  .pull::after { content: ''; position: absolute; right: 1px; top: 50%; width: 8px; height: min(30px, 60%); transform: translateY(-50%); border-radius: 8px; background: var(--acc); box-shadow: 0 0 0 2px var(--bg); }
+  .over { position: absolute; left: 8px; top: 8px; z-index: 2; }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .bar { display: flex; align-items: center; gap: 2px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--raise); font-size: var(--fs-menu); flex-shrink: 0; }
+  .over .bar { box-shadow: var(--shadow); }
+  .bar :global(.seg) { border: 0; padding: 0; }
+  .act { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: calc(var(--r) - 2px); color: var(--sub); white-space: nowrap; }
+  .act:hover { background: var(--sel); color: var(--ink); }
+  .bar, .pull { visibility: hidden; }
+  :global(.blk:hover) .bar, :global(.blk:focus-within) .bar, :global(.blk:hover) .pull, :global(.blk:focus-within) .pull { visibility: visible; }
+  .pulling .bar { visibility: hidden; }
+</style>

@@ -10,6 +10,27 @@ interface Handlers {
   onend: (after: string | null | undefined) => void;
 }
 
+/** 이 높이에 놓으면 어느 블럭 다음인지. null 은 맨 앞 */
+export function placeAt(body: HTMLElement, y: number): { after: string | null; line: number } {
+  const top = body.getBoundingClientRect().top;
+  const rows = [...body.querySelectorAll<HTMLElement>(':scope > [data-block]')];
+  let after: string | null = null;
+  let line = 0;
+  for (const el of rows) {
+    const r = el.getBoundingClientRect();
+    if (y < r.top + r.height / 2) break;
+    after = el.dataset.block ?? null;
+    line = r.bottom - top;
+  }
+  if (after === null && rows[0]) line = rows[0].getBoundingClientRect().top - top;
+  return { after, line };
+}
+
+/** 위아래 가장자리에서 화면을 굴릴 만큼 */
+export function rollBy(y: number): number {
+  return (y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - (innerHeight - EDGE) : 0) / 5;
+}
+
 const START = 5;
 const EDGE = 70;
 
@@ -24,27 +45,17 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly stri
   let frame = 0;
 
   function find(): void {
-    const top = body.getBoundingClientRect().top;
-    const rows = [...body.querySelectorAll<HTMLElement>(':scope > [data-block]')];
-    let prev: string | null = null;
-    let line = 0;
-    for (const el of rows) {
-      const r = el.getBoundingClientRect();
-      if (y < r.top + r.height / 2) break;
-      prev = el.dataset.block ?? null;
-      line = r.bottom - top;
-    }
-    if (prev === null && rows[0]) line = rows[0].getBoundingClientRect().top - top;
-    after = prev;
-    on.onmove({ ids, y: line });
+    const at = placeAt(body, y);
+    after = at.after;
+    on.onmove({ ids, y: at.line });
   }
 
   // 위아래 가장자리에서는 화면을 굴린다
   function roll(): void {
     frame = requestAnimationFrame(roll);
-    const by = y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - (innerHeight - EDGE) : 0;
+    const by = rollBy(y);
     if (by === 0 || !scroller) return;
-    scroller.scrollBy(0, by / 5);
+    scroller.scrollBy(0, by);
     find();
   }
 
