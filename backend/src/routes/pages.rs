@@ -106,12 +106,13 @@ async fn save(
     let (out, body) = blocking(move || {
         let out = edits::apply(commit, tab.as_deref(), change)?;
         let mut body = out.body();
-        if let Outcome::Saved(now) = &out
-            && let Some(p) = now.page(&id)
+        if let Outcome::Saved(s) = &out
+            && let Some(p) = s.after.page(&id)
         {
-            body["rev"] = json!(now.page_rev(&id));
+            body["rev"] = json!(s.after.page_rev(&id));
             body["head"] = json!(crate::docs::library::head_rev(p));
             body["revs"] = edit::revs(p);
+            body["tables"] = edit::table_revs(p, &s.before, &s.after);
         }
         Ok((out, body))
     })
@@ -151,7 +152,7 @@ async fn remove(req: Req) -> HResult {
     save(&req, id.clone(), false, move |d| d.delete(&id)).await
 }
 
-/// 블럭 연산 `{ops: [...]}`
+/// 블럭과 표의 연산 `{ops: [...]}`
 async fn ops(req: Req) -> HResult {
     let list = match req.field_opt("ops") {
         Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAX_OPS => a,

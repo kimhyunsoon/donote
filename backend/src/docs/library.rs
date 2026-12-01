@@ -211,6 +211,10 @@ impl Snapshot {
         self.docs.get(&paths::table(id))?.table()
     }
 
+    pub fn table_rev(&self, id: &str) -> Option<&str> {
+        Some(self.docs.get(&paths::table(id))?.rev.as_str())
+    }
+
     /// 화면에서 이 문서를 보는 페이지. 표는 그 표가 놓인 페이지
     pub fn home<'a>(&'a self, doc: &'a Doc) -> Option<&'a Doc> {
         match doc.kind {
@@ -380,7 +384,7 @@ impl Snapshot {
             let ("table", tid) = t else { continue };
             let data = self
                 .table(tid)
-                .map(|t| json!({ "cols": t.cols, "rows": t.rows }));
+                .map(|t| json!({ "rev": self.table_rev(tid), "cols": t.cols, "rows": t.rows }));
             tables.insert(tid.into(), json!(data));
             if let Some(d) = self.docs.get(&paths::table(tid)) {
                 targets.extend(d.targets());

@@ -39,6 +39,14 @@ impl Table {
         to_lines(&self.head(), self.rows.iter())
     }
 
+    pub fn position(&self, id: &str) -> Option<usize> {
+        self.rows.iter().position(|r| super::id_of(r) == Some(id))
+    }
+
+    pub fn col(&self, id: &str) -> Option<&Object> {
+        self.cols.iter().find(|c| super::id_of(c) == Some(id))
+    }
+
     pub fn has_datetime(&self) -> bool {
         self.cols.iter().any(|c| type_of(c) == "datetime")
     }
@@ -189,6 +197,26 @@ fn cell(
         return None;
     }
     Some(v.clone())
+}
+
+/// 화면이 보낸 열
+pub fn one(v: &Value) -> Result<Object, String> {
+    let mut errors = vec![];
+    column(v, "열", &mut errors).ok_or_else(|| errors.join(" / "))
+}
+
+/// 화면이 보낸 칸. 빈 칸이면 None
+pub fn value(col: &Object, v: &Value) -> Result<Option<Value>, String> {
+    if v.is_null() {
+        return Ok(None);
+    }
+    let mut errors = vec![];
+    let out = cell(col, v, "칸", &mut vec![], &mut errors);
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(errors.join(" / "))
+    }
 }
 
 pub fn parse(text: &str) -> Result<Parsed, Vec<String>> {

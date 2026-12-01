@@ -13,6 +13,7 @@ pub mod paths;
 pub mod repo;
 pub mod scan;
 pub mod table;
+pub mod table_edit;
 pub mod target;
 pub mod values;
 

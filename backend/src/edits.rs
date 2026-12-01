@@ -1,4 +1,6 @@
 //! 화면의 편집 한 묶음을 검사해 남긴다
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 
 use crate::docs::edit::{Draft, Refused};
@@ -11,9 +13,14 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 const TRIES: usize = 5;
 
+/// 저장하기 전과 뒤의 문서
+pub struct Saved {
+    pub before: Arc<Snapshot>,
+    pub after: Snapshot,
+}
+
 pub enum Outcome {
-    /// 저장한 뒤의 문서
-    Saved(Box<Snapshot>),
+    Saved(Box<Saved>),
     Refused(Refused),
     /// 저장소 전체가 검사를 통과하지 못했다
     Invalid(Vec<String>),
@@ -58,20 +65,24 @@ pub fn apply(
         if !commit {
             pending::save(&lock, &next)?;
             socket::notify(tab, &notice::between(&now, &next));
-            return Ok(Outcome::Saved(Box::new(next)));
+            return Ok(saved(now, next));
         }
         let message = pending::message(&now, &next);
         let docs = next.to_docs();
         match store::repo().commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
             Ok(_) => {
                 socket::notify(tab, &notice::between(&now, &next));
-                return Ok(Outcome::Saved(Box::new(next)));
+                return Ok(saved(now, next));
             }
             Err(Git::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
         }
     }
     Ok(Outcome::Busy)
+}
+
+fn saved(before: Arc<Snapshot>, after: Snapshot) -> Outcome {
+    Outcome::Saved(Box::new(Saved { before, after }))
 }
 
 impl Outcome {

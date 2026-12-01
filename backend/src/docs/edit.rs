@@ -7,7 +7,8 @@ use super::content::Target;
 use super::library::{Snapshot, head_rev, rev_of, with_rev};
 use super::page::{self, Page, owned};
 use super::paths::{self, Kind};
-use super::{Object, id_of};
+use super::table::Table;
+use super::{Object, id_of, table_edit};
 
 #[derive(Debug, PartialEq)]
 pub enum Refused {
@@ -33,7 +34,11 @@ pub struct Draft<'a> {
     base: &'a Snapshot,
     /// 바뀐 페이지. None 은 지운 것이다
     pages: BTreeMap<String, Option<Page>>,
+    /// 바뀐 표
+    tables: BTreeMap<String, Table>,
     tables_gone: BTreeSet<String>,
+    /// 일시 열을 지운 표
+    undated: BTreeSet<String>,
     /// 다른 페이지로 옮긴 것이 있다
     pub crossed: bool,
 }
@@ -43,7 +48,9 @@ impl<'a> Draft<'a> {
         Draft {
             base,
             pages: BTreeMap::new(),
+            tables: BTreeMap::new(),
             tables_gone: BTreeSet::new(),
+            undated: BTreeSet::new(),
             crossed: false,
         }
     }
@@ -59,6 +66,13 @@ impl<'a> Draft<'a> {
         let now = self.page(id).ok_or(Refused::Missing)?.clone();
         let slot = self.pages.entry(id.to_string()).or_insert(Some(now));
         slot.as_mut().ok_or(Refused::Missing)
+    }
+
+    fn table(&self, id: &str) -> Option<&Table> {
+        if self.tables_gone.contains(id) {
+            return None;
+        }
+        self.tables.get(id).or_else(|| self.base.table(id))
     }
 
     /// 지워지지 않은 모든 페이지 id
@@ -121,6 +135,10 @@ impl<'a> Draft<'a> {
             return Err(bad("op"));
         };
         let text = |k: &str| m.get(k).and_then(Value::as_str);
+        if let Some(op) = text("op").filter(|op| table_edit::is_op(op)) {
+            let table = text("table").ok_or_else(|| bad("table"))?;
+            return self.edit_table(table, op, m);
+        }
         let id = || text("id").ok_or_else(|| bad("id"));
         let rev = || text("rev").ok_or_else(|| bad("rev"));
         let after = || m.get("after").ok_or_else(|| bad("after"));
@@ -140,6 +158,47 @@ impl<'a> Draft<'a> {
             Some("head") => self.head(page, rev()?, m),
             _ => Err(bad("op")),
         }
+    }
+
+    /// 표가 다른 페이지로 옮겨졌어도 고친다
+    fn edit_table(&mut self, id: &str, op: &str, m: &Object) -> Result<()> {
+        let Some(now) = self.table(id) else {
+            return Err(Refused::Changed(json!({ "table": id, "now": null })));
+        };
+        let dated = now.has_datetime();
+        let mut next = now.clone();
+        table_edit::apply(&mut next, id, op, m)?;
+        if dated && !next.has_datetime() {
+            self.undated.insert(id.to_string());
+        }
+        self.tables.insert(id.to_string(), next);
+        Ok(())
+    }
+
+    /// 일시 열이 없어진 표는 표로 보인다. 그사이 일시 열이 없어진 표를 캘린더로 바꿀 수는 없다
+    fn settle_views(&mut self) -> Result<()> {
+        let calendar = |b: &&Object| b.get("view").is_some_and(|v| v == "calendar");
+        for page in self.ids() {
+            let touched = self.pages.contains_key(&page);
+            let blocks = self.page(&page).map_or(&[][..], |p| &p.blocks);
+            let found: Vec<(String, String)> = blocks
+                .iter()
+                .filter(calendar)
+                .filter_map(|b| Some((id_of(b)?.to_string(), owned(b)?.1.to_string())))
+                .filter(|(_, t)| touched || self.tables.contains_key(t))
+                .filter(|(_, t)| self.table(t).is_some_and(|t| !t.has_datetime()))
+                .collect();
+            for (block, table) in found {
+                if !self.undated.contains(&table) {
+                    return Err(self.changed(&page, &[&block]));
+                }
+                let p = self.page_mut(&page)?;
+                if let Some(b) = p.blocks.iter_mut().find(|b| id_of(b) == Some(&block)) {
+                    b.insert("view".into(), json!("table"));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// 같은 연산이 다시 와도 한 번만 넣는다
@@ -340,8 +399,12 @@ impl<'a> Draft<'a> {
     }
 
     /// 바뀐 문서. 지운 페이지를 다른 곳이 참조하고 있으면 거부한다
-    pub fn finish(self) -> Result<Vec<(String, Option<String>)>> {
+    pub fn finish(mut self) -> Result<Vec<(String, Option<String>)>> {
+        self.settle_views()?;
         let mut out: Vec<(String, Option<String>)> = vec![];
+        for (id, t) in &self.tables {
+            out.push((paths::table(id), Some(t.to_text())));
+        }
         for (id, p) in &self.pages {
             out.push((paths::page(id), p.as_ref().map(Page::to_text)));
         }
@@ -385,6 +448,20 @@ pub fn revs(page: &Page) -> Value {
     page.blocks
         .iter()
         .filter_map(|b| Some((id_of(b)?.to_string(), json!(rev_of(b)))))
+        .collect::<Map<String, Value>>()
+        .into()
+}
+
+/// 응답에 주는 표별 해시. `was` 는 이 묶음을 적용하기 전의 것이다
+pub fn table_revs(page: &Page, before: &Snapshot, after: &Snapshot) -> Value {
+    page.blocks
+        .iter()
+        .filter_map(owned)
+        .filter(|(t, _)| *t == "table")
+        .map(|(_, id)| {
+            let revs = json!({ "was": before.table_rev(id), "rev": after.table_rev(id) });
+            (id.to_string(), revs)
+        })
         .collect::<Map<String, Value>>()
         .into()
 }

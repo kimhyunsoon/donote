@@ -194,6 +194,10 @@ fn ids(v: &Value) -> Vec<&str> {
     out
 }
 
+const TABLE: &str = "{\"v\":1,\"cols\":[{\"id\":\"c_1\",\"t\":\"content\",\"name\":\"내용\"},{\"id\":\"c_2\",\"t\":\"money\",\"name\":\"금액\"}]}
+{\"id\":\"r_1\",\"c_1\":[\"가위\"]}
+{\"id\":\"r_2\",\"c_2\":1}
+";
 const PAGE: &str = "{\"v\":1,\"title\":\"글\",\"icon\":null,\"parent\":null}\n";
 
 // DB 연결이 프로세스에 하나라 이 파일의 시험은 함수 하나로 이어서 본다
@@ -215,7 +219,13 @@ async fn devices_edit_together() {
         .collect();
     let docs = Docs::from([
         ("/pages/p_a.jsonl".into(), format!("{PAGE}{blocks}")),
-        ("/pages/p_b.jsonl".into(), PAGE.into()),
+        (
+            "/pages/p_b.jsonl".into(),
+            format!(
+                "{PAGE}{{\"id\":\"b_t\",\"t\":\"table\",\"view\":\"table\",\"table\":\"t_1\"}}\n"
+            ),
+        ),
+        ("/tables/t_1.jsonl".into(), TABLE.into()),
     ]);
     store::repo()
         .commit(None, &docs, Author::Manual, "처음")
@@ -238,6 +248,7 @@ async fn devices_edit_together() {
     let b = Device::login(port, "other", "bbbb").await;
     notices(&a, &b).await;
     blocks_at_once(&a, &b).await;
+    tables_at_once(&a, &b).await;
     gone_and_sent(&a, &b).await;
     sessions(port).await;
     stuck(&a, &b).await;
@@ -453,6 +464,90 @@ async fn blocks_at_once(a: &Device, b: &Device) {
         v = notice(&mut y).await;
     }
     assert_eq!(v["rev"], b.page("p_a").await["rev"]);
+}
+
+/// 표의 변경은 그 표가 놓인 블럭으로 알린다. 같은 칸은 늦은 쪽이 거부되고 다른 칸은 모두 저장된다
+async fn tables_at_once(a: &Device, b: &Device) {
+    let (mut x, mut y) = (a.open().await, b.open().await);
+    let cell = |row: &str, col: &str, t: &str, was: Value, value: Value| json!([{ "op": "cell", "table": "t_1", "row": row, "col": col, "t": t, "was": was, "value": value }]);
+    let name = |s: &str| cell("r_1", "c_1", "content", json!(["가위"]), json!([s]));
+    let cost = |n: i64| cell("r_1", "c_2", "money", json!(null), json!(n));
+
+    // 내용은 싣지 않고, 알림을 받았을 때는 이미 저장돼 있다
+    a.ok("p_b", name("비밀 가위")).await;
+    let n = notice(&mut y).await;
+    let page = b.page("p_b").await;
+    assert_eq!(
+        n,
+        json!({ "page": "p_b", "blocks": ["b_t"], "rev": page["rev"] })
+    );
+    assert_eq!(
+        page["tables"]["t_1"]["rows"][0]["c_1"],
+        json!(["비밀 가위"])
+    );
+    quiet(&mut x).await;
+    // 바뀐 것이 없거나 거부된 저장은 알리지 않는다
+    a.ok("p_b", name("비밀 가위")).await;
+    assert_eq!(a.ops("p_b", name("다름")).await.0, 409);
+    quiet(&mut y).await;
+
+    // 같은 행의 다른 칸
+    let (p, q) = tokio::join!(
+        a.ok(
+            "p_b",
+            cell(
+                "r_1",
+                "c_1",
+                "content",
+                json!(["비밀 가위"]),
+                json!(["가위"])
+            )
+        ),
+        b.ok("p_b", cost(10))
+    );
+    assert_eq!((p, q), ((), ()));
+    notice(&mut x).await;
+    notice(&mut y).await;
+    let row = a.page("p_b").await["tables"]["t_1"]["rows"][0].clone();
+    assert_eq!(row, json!({ "id": "r_1", "c_1": ["가위"], "c_2": 10 }));
+
+    // 같은 칸
+    let set = |n: i64| cell("r_2", "c_2", "money", json!(1), json!(n));
+    let ((s1, v1), (s2, v2)) = tokio::join!(a.ops("p_b", set(2)), b.ops("p_b", set(3)));
+    let mut both = [s1, s2];
+    both.sort();
+    assert_eq!(both, [200, 409]);
+    let lost = if s1 == 409 { v1 } else { v2 };
+    let now = a.page("p_b").await["tables"]["t_1"]["rows"][1]["c_2"].clone();
+    assert_eq!((&lost["table"], &lost["now"]), (&json!("t_1"), &now));
+    let (won, beaten) = if s1 == 200 {
+        (&mut x, &mut y)
+    } else {
+        (&mut y, &mut x)
+    };
+    assert_eq!(ids(&notice(beaten).await), ["b_t"]);
+    quiet(won).await;
+
+    // 같은 이름의 열을 함께 만들면 하나만 된다
+    let add = |id: &str| json!([{ "op": "col_insert", "table": "t_1", "after": null, "cells": {}, "col": { "id": id, "t": "datetime", "name": "일시" } }]);
+    let ((s1, _), (s2, _)) = tokio::join!(a.ops("p_b", add("c_a")), b.ops("p_b", add("c_b")));
+    let mut both = [s1, s2];
+    both.sort();
+    assert_eq!(both, [200, 409]);
+
+    // 한쪽이 열을 지우는 동안 그 열의 칸을 고치면 먼저 온 쪽만 된다
+    let t = a.page("p_b").await["tables"]["t_1"].clone();
+    let col = t["cols"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == "c_2");
+    let gone = json!([{ "op": "col_remove", "table": "t_1", "id": "c_2", "was": col, "cells": { "r_1": 10, "r_2": now } }]);
+    let more = cell("r_2", "c_2", "money", now.clone(), json!(50));
+    let ((s1, _), (s2, _)) = tokio::join!(a.ops("p_b", gone), b.ops("p_b", more));
+    let mut both = [s1, s2];
+    both.sort();
+    assert_eq!(both, [200, 409]);
 }
 
 /// 한쪽이 지우거나 옮긴 블럭을 고치면 거부하고 지금 모양을 알려 준다
