@@ -32,11 +32,13 @@
     onfiles?: (got: Incoming) => void;
     onfocus?: () => void;
     onblur?: () => void;
+    /** 글 사이의 리마인더를 눌렀다 */
+    onremind?: (at: number, when: string, el: HTMLElement) => void;
     /** 조합을 시작하거나 끝낸 뒤 */
     oncompose?: (on: boolean) => void;
   }
   let {
-    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, oncompose,
+    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, onremind, oncompose,
   }: Props = $props();
 
   let composing = false;
@@ -63,6 +65,12 @@
   }
 
   function onclick(e: MouseEvent): void {
+    const atom = (e.target as Element).closest<HTMLElement>('.atom');
+    const piece = atom ? dom.atomOf(atom) : undefined;
+    if (el && onremind && atom?.parentNode && e.button === 0 && !composing && typeof piece === 'object' && 'remind' in piece) {
+      onremind(dom.offsetOf(el, atom, 0) - 1, piece.remind, atom);
+      return;
+    }
     // 글을 고르던 중이면 열지 않는다
     if (e.button !== 0 || e.detail !== 1 || e.shiftKey || composing || getSelection()?.isCollapsed === false) return;
     const link = linkAt(e);
@@ -268,6 +276,7 @@
   class="line"
   class:empty
   class:over
+  class:times={onremind !== undefined}
   bind:this={el}
   contenteditable={readonly ? 'false' : 'true'}
   role="textbox"
@@ -298,6 +307,10 @@
 <style>
   .line { position: relative; min-height: 1.65em; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); }
   .line.over { cursor: pointer; }
+  .line.times :global(.when) { cursor: pointer; border-radius: var(--rc); transition: background var(--t-fast) var(--ease); }
+  @media (hover: hover) {
+    .line.times :global(.when:hover) { background: var(--sel); }
+  }
   .line.empty::before { content: attr(data-placeholder); position: absolute; color: var(--sub); opacity: 0.75; pointer-events: none; }
   .line :global(.atom) { white-space: normal; }
 </style>

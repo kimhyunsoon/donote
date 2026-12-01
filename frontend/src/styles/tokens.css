@@ -58,6 +58,15 @@
 
   --gutter: clamp(40px, 7.8vw, 112px);
   --page: 820px;
+  /* 움직임의 길이와 속도 */
+  --t-fast: 0.12s;
+  --t: 0.2s;
+  --t-slow: 0.36s;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+  /* 바뀐 곳을 비추는 색 */
+  --lit: #fdf3cf;
+
   /* 누르는 칸의 높이 */
   --tap: 40px;
 }
@@ -79,6 +88,7 @@
   --menb: #2f4656;
   --dim: rgba(0, 0, 0, 0.55);
   --shadow: 0 16px 44px rgba(0, 0, 0, 0.36);
+  --lit: #4d452a;
   --edge: transparent;
   --edgeon: #767676;
 

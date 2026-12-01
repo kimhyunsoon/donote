@@ -20,6 +20,10 @@ export function render(root: HTMLElement, pieces: readonly Piece[], draw: Draw):
   addTail(root);
 }
 
+export function atomOf(node: Node): Piece | undefined {
+  return atoms.get(node);
+}
+
 export function addTail(root: HTMLElement): void {
   const last = root.lastChild;
   if (last instanceof HTMLBRElement) return;

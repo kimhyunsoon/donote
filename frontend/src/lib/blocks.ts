@@ -3,13 +3,14 @@ import type { Block, FileBlock, Piece, TextBlock } from './page';
 import { lengthOf, oneLine, settled, textOf } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
-export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' }>;
+export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'remind' }>;
 
 /** 블럭의 종류와 종류에 딸린 값 */
 export type Shape =
   | { t: 'text' | 'bullet' | 'number' }
   | { t: 'heading'; level: 1 | 2 | 3 }
-  | { t: 'check'; on: boolean };
+  | { t: 'check'; on: boolean }
+  | { t: 'remind'; at: string };
 
 const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -19,7 +20,7 @@ export function newId(prefix: 'b' | 'p' | 'u' | 'r' | 'c' | 'k'): string {
 }
 
 export function isWritten(b: Block | null | undefined): b is Written {
-  return !!b && 'c' in b && b.t !== 'remind';
+  return !!b && 'c' in b;
 }
 
 /** 다른 문서를 가진 블럭. 편집만으로는 지우지 않는다 */
@@ -36,6 +37,11 @@ export function isEmpty(b: Written): boolean {
   return lengthOf(b.c) === 0;
 }
 
+/** 그 자리에 다른 것을 놓아도 잃는 것이 없는 블럭 */
+export function isBlank(b: Block | null | undefined): boolean {
+  return isWritten(b) && b.t !== 'remind' && isEmpty(b);
+}
+
 export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = []): Written {
   return { id: newId('b'), rev: '', ...shape, c } as Written;
 }
@@ -48,7 +54,7 @@ export function reshape(b: Written, shape: Shape): Written {
 /** 이어서 쓰는 블럭의 모양. 제목 다음은 텍스트다 */
 export function nextShape(b: Written): Shape {
   if (b.t === 'check') return { t: 'check', on: false };
-  return { t: b.t === 'heading' ? 'text' : b.t };
+  return { t: b.t === 'heading' || b.t === 'remind' ? 'text' : b.t };
 }
 
 /** 저장하는 값만 */

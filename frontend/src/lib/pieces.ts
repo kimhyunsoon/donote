@@ -60,9 +60,20 @@ export function splice(pieces: readonly Piece[], from: number, to: number, put: 
   return tidy([...slice(pieces, 0, from), ...put, ...slice(pieces, to)]);
 }
 
+/** 그 자리의 리마인더를 바꾸거나 뺀다. 리마인더가 아니거나 같으면 null */
+export function swapRemind(pieces: readonly Piece[], at: number, when: string | null): Piece[] | null {
+  const [p] = slice(pieces, at, at + 1);
+  if (p === undefined || typeof p === 'string' || !('remind' in p) || p.remind === when) return null;
+  return splice(pieces, at, at + 1, when === null ? [] : [{ remind: when }]);
+}
+
 /** 글자만. 글자가 아닌 조각은 한 글자로 센다 */
 export function textOf(pieces: readonly Piece[]): string {
   return pieces.map((p) => (typeof p === 'string' ? p : '￼')).join('');
+}
+
+export function keyOfPieces(pieces: readonly Piece[]): string {
+  return JSON.stringify(pieces);
 }
 
 export function samePieces(a: readonly Piece[], b: readonly Piece[]): boolean {

@@ -15,11 +15,8 @@ export const BLOCK_ITEMS: MenuItem[] = [
   { id: 'fileref', label: '파일 참조', icon: 'image', words: ['file reference', 'fileref', 'reference', 'image'] },
 ];
 
-/** 글에서 고를 수 있는 것 */
-export const WRITE_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => i.id !== 'remind');
-
 /** 표의 내용 칸에서 고를 수 있는 것 */
-export const CELL_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['pageref', 'upload', 'fileref'].includes(i.id));
+export const CELL_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['remind', 'pageref', 'upload', 'fileref'].includes(i.id));
 
 /** 요청 글에서 '/' 로 여는 것 */
 export const REQUEST_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['upload', 'fileref', 'pageref'].includes(i.id)).sort(

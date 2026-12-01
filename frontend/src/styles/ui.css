@@ -85,3 +85,14 @@
 .cal > .o { color: var(--sub); }
 .cal .now { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--acc); color: var(--on); font-weight: 600; }
 .ev { display: block; border-radius: var(--rc); padding: 1px 6px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 방금 바뀐 곳 */
+[data-block].lit { position: relative; }
+[data-block].lit::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: lit 2.6s var(--ease) both; }
+tr.lit > td, li.lit { animation: litbg 2.6s var(--ease); }
+@keyframes lit { 0% { opacity: 0; } 8%, 55% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes litbg { 8%, 55% { background: var(--lit); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-block].lit::after { animation: none; }
+  tr.lit > td, li.lit { animation: none; background: var(--lit); }
+}

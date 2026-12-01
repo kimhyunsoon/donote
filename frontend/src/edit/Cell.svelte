@@ -3,9 +3,9 @@
   import { CELL_ITEMS } from '../lib/block-menu';
   import { type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
-  import { filterItems } from '../lib/menu';
+  import { filterItems, type MenuItem } from '../lib/menu';
   import { kindOf, kindsIn, labelOf, money, piecesOf, type CellValue, type Column, type PageName, type Piece } from '../lib/page';
-  import { clean, follow, lengthOf, splice, textOf } from '../lib/pieces';
+  import { clean, follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import type { CellAt } from '../lib/table';
   import { plainCell } from '../lib/table-view';
   import { dateLabel } from '../lib/dates';
@@ -13,10 +13,12 @@
   import CellView from '../parts/CellView.svelte';
   import type { Editor } from '../stores/editor.svelte';
   import { toast } from '../stores/toast.svelte';
+  import { users } from '../stores/users.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import DateTimePicker from '../ui/DateTimePicker.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import ReminderMenu from '../ui/ReminderMenu.svelte';
   import * as dom from './dom';
   import FilePicker from './FilePicker.svelte';
   import KindList from './KindList.svelte';
@@ -58,15 +60,16 @@
   let input: HTMLInputElement | undefined = $state();
 
   let editing = $state(false);
-  let open = $state.raw<{ what: 'kind' | 'kinds' | 'date' } | { what: 'ref' | 'file'; at: number; text: string } | null>(null);
-  let slash = $state.raw<{ at: number; query: string } | null>(null);
+  let open = $state.raw<{ what: 'kind' | 'kinds' | 'date' } | { what: 'ref' | 'file' | 'remind'; at: number; text: string } | { what: 'when'; at: number; text: string; el: HTMLElement } | null>(null);
+  let slash = $state.raw<{ mark: '/' | '@'; at: number; query: string } | null>(null);
   let menu: Menu | undefined = $state();
   let draft = $state('');
   let over = $state(false);
   let caret = 0;
   let before: CellValue | undefined;
 
-  const items = $derived(slash ? filterItems(CELL_ITEMS, slash.query) : []);
+  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
+  const items = $derived(slash ? filterItems(slash.mark === '/' ? CELL_ITEMS : names, slash.query) : []);
   const busy = $derived(editing || open !== null);
 
   // 고치는 동안 표가 칸의 자리를 붙들어 둔다. 화면을 그리는 중에 행을 다시 바꾸지 않게 그린 뒤에 알린다
@@ -177,7 +180,10 @@
 
   function ontyped(n: number): void {
     const text = textNow();
-    if (text[n - 1] === '/' && (n === 1 || /\s/.test(text[n - 2] ?? ''))) slash = { at: n - 1, query: '' };
+    const mark = text[n - 1];
+    if ((mark !== '/' && mark !== '@') || (n > 1 && !/\s/.test(text[n - 2] ?? ''))) return;
+    slash = { mark, at: n - 1, query: '' };
+    if (mark === '@') void users.load();
   }
 
   function onmoved(n: number): void {
@@ -185,7 +191,8 @@
     if (!slash) return;
     const typed = textNow().slice(slash.at, n);
     const query = typed.slice(1);
-    if (!typed.startsWith('/') || query.includes('\n') || query.startsWith(' ') || (query.endsWith(' ') && filterItems(CELL_ITEMS, query).length === 0)) slash = null;
+    const all = slash.mark === '/' ? CELL_ITEMS : names;
+    if (!typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ') || (query.endsWith(' ') && filterItems(all, query).length === 0)) slash = null;
     else if (query !== slash.query) slash = { ...slash, query };
   }
 
@@ -205,10 +212,31 @@
     const s = slash;
     slash = null;
     if (!s) return;
+    if (s.mark === '@') return mention(s, what);
     const rest = splice(pieces, s.at, s.at + 1 + s.query.length);
     editor.setCell(at, rest, true);
     if (what === 'upload') void choose(s.at);
-    else open = { what: what === 'pageref' ? 'ref' : 'file', at: s.at, text: textOf(rest) };
+    else open = { what: what === 'pageref' ? 'ref' : what === 'remind' ? 'remind' : 'file', at: s.at, text: textOf(rest) };
+  }
+
+  function mention(s: { at: number; query: string }, what: string): void {
+    const u = users.list.find((x) => String(x.id) === what);
+    if (!u) return;
+    editor.knowUser(u.id, u.username);
+    editor.setCell(at, splice(pieces, s.at, s.at + 1 + s.query.length, [{ user: u.id }, ' ']), true);
+    void resume(s.at + 2);
+  }
+
+  function remindOf(n: number): string | undefined {
+    const [p] = slice(pieces, n, n + 1);
+    return p !== undefined && typeof p !== 'string' && 'remind' in p ? p.remind : undefined;
+  }
+
+  function pickRemind(when: string | null): void {
+    const o = open;
+    open = null;
+    if (o?.what === 'remind' && when !== null) void resume(editor.addCellRemind(at, placeOf(o), when));
+    else if (o?.what === 'when') void resume(editor.setCellRemind(at, placeOf(o), when));
   }
 
   /** 고르는 동안 다른 곳에서 글이 바뀔 수 있다 */
@@ -424,6 +452,7 @@
       {onmoved}
       onfiles={(got) => addFiles(got, caret)}
       onblur={left}
+      onremind={(n, _, el) => (open = { what: 'when', at: n, text: textNow(), el })}
       oncompose={(on) => (on ? editor.hold(block, at) : editor.release(block))}
     />
   {:else if editing}
@@ -433,13 +462,22 @@
   {/if}
 
   {#if slash && root}
-    <Popover label="넣을 것" anchor={root} focus={false} width={280} onclose={() => (slash = null)}>
-      <Menu bind:this={menu} label="넣을 것" {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
+    {@const label = slash.mark === '/' ? '넣을 것' : '부를 사용자'}
+    <Popover {label} anchor={root} focus={false} width={280} onclose={() => (slash = null)}>
+      <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
     </Popover>
   {:else if open?.what === 'ref' && root}
     <PagePicker label="참조할 페이지" anchor={root} except={editor.id} onpick={pickRef} onclose={closePicker} />
   {:else if open?.what === 'file' && root}
     <FilePicker anchor={root} onpick={pickFile} onclose={closePicker} />
+  {:else if open?.what === 'remind' && root}
+    <Popover label="리마인더" anchor={root} width={360} onclose={closePicker}>
+      <ReminderMenu focus onpick={pickRemind} onclose={closePicker} />
+    </Popover>
+  {:else if open?.what === 'when' && remindOf(open.at) !== undefined}
+    <Popover label="리마인더" anchor={open.el} width={360} onclose={closePicker}>
+      <ReminderMenu focus value={remindOf(open.at)} onpick={pickRemind} onremove={() => pickRemind(null)} onclose={closePicker} />
+    </Popover>
   {:else if open?.what === 'kind' && root}
     <Popover label={label} anchor={root} width={300} onclose={() => (open = null)}>
       <KindPicker
