@@ -19,8 +19,8 @@ export default defineConfig({
     port: 4447,
     strictPort: true,
     proxy: {
-      // 로컬 개발: backend(:4446)로 API 프록시
-      '/api': 'http://localhost:4446',
+      // 로컬 개발: backend(:4446)로 API 와 소켓 프록시. 연 주소(Host)를 그대로 넘긴다
+      '/api': { target: 'http://localhost:4446', ws: true, changeOrigin: false },
     },
   },
   build: {
