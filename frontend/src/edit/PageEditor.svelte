@@ -73,6 +73,10 @@
   let drop = $state.raw<Drop | null>(null);
   let referenced = $state.raw<PageName[] | null>(null);
   let dragged = false;
+  let over: ReturnType<typeof setTimeout> | undefined;
+
+  /** 파일을 끄는 동안 브라우저는 이보다 자주 알린다 */
+  const OVER = 800;
 
   const numbers = $derived(numbersOf(editor.blocks));
   const picked = $derived.by(() => {
@@ -113,6 +117,7 @@
       // 사라진 칸은 초점이 빠졌다고 알리지 않기도 한다
       self.writing = null;
       if (self.around === around) self.around = null;
+      clearTimeout(over);
     };
   });
 
@@ -505,15 +510,23 @@
     const by = rollBy(e.clientY);
     if (by !== 0) body.closest('[data-scroll]')?.scrollBy(0, by);
     drop = { ids: [], y: placeAt(body, e.clientY).line };
+    // 끌기를 그만두면 아무 알림도 없을 수 있다
+    clearTimeout(over);
+    over = setTimeout(() => (drop = null), OVER);
+  }
+
+  function endDrag(): void {
+    clearTimeout(over);
+    drop = null;
   }
 
   function ondragleave(e: DragEvent): void {
     // 창 밖으로 나갔다
-    if (e.relatedTarget === null) drop = null;
+    if (e.relatedTarget === null) endDrag();
   }
 
   function ondrop(e: DragEvent): void {
-    drop = null;
+    endDrag();
     if (!body || !takes(e)) return;
     e.preventDefault();
     const only = editor.blocks[0];
