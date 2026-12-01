@@ -9,11 +9,14 @@ use super::check::{Docs, Known, whole};
 use super::content::{self, Target};
 use super::page::{Page, kind_of, owned};
 use super::paths::{self, Kind};
-use super::repo::Tree;
+use super::repo::{Times, Tree};
 use super::table::{Table, type_of};
 use super::{Object, Parsed, id_of, parse};
 
 const SEARCH_LIMIT: usize = 50;
+/// 홈에서 페이지마다 보이는 블럭과 표의 행
+const PREVIEW_BLOCKS: usize = 8;
+const PREVIEW_ROWS: usize = 3;
 
 pub struct Doc {
     pub kind: Kind,
@@ -97,6 +100,19 @@ pub struct View {
     pub page: Value,
     pub files: BTreeSet<String>,
     pub users: BTreeSet<i64>,
+}
+
+impl View {
+    /// 블럭과 칸의 글이 가리키는 파일과 사용자
+    fn gather<'a>(&mut self, values: impl Iterator<Item = &'a Value>) {
+        for v in values {
+            for piece in v.as_array().into_iter().flatten() {
+                let file = piece.get("file").and_then(Value::as_str);
+                self.files.extend(file.map(String::from));
+                self.users.extend(piece.get("user").and_then(Value::as_i64));
+            }
+        }
+    }
 }
 
 impl Snapshot {
@@ -350,6 +366,71 @@ impl Snapshot {
         out.page["tables"] = Value::Object(tables);
         out.page["pages"] = Value::Object(pages);
         Some(out)
+    }
+
+    /// 홈에서 보는 모든 페이지의 앞부분
+    pub fn previews(&self) -> View {
+        let mut out = View {
+            page: Value::Null,
+            files: BTreeSet::new(),
+            users: BTreeSet::new(),
+        };
+        let mut pages = Map::new();
+        for d in self.docs.values() {
+            let Some(page) = d.page() else { continue };
+            let blocks: Vec<&Object> = page
+                .blocks
+                .iter()
+                .filter(|b| kind_of(b) != "text" || !content::list(b, "c").is_empty())
+                .take(PREVIEW_BLOCKS)
+                .collect();
+            let mut tables = Map::new();
+            for b in &blocks {
+                out.gather(b.values());
+                let file = b.get("file").and_then(Value::as_str);
+                out.files.extend(file.map(String::from));
+                let Some(("table", id)) = owned(b) else {
+                    continue;
+                };
+                let data = self.table(id).map(|t| {
+                    let rows = &t.rows[..t.rows.len().min(PREVIEW_ROWS)];
+                    rows.iter().for_each(|r| out.gather(r.values()));
+                    let sums: Map<String, Value> = t
+                        .cols
+                        .iter()
+                        .filter(|c| type_of(c) == "money")
+                        .filter_map(id_of)
+                        .map(|c| {
+                            let cells = t.rows.iter().filter_map(|r| r.get(c)?.as_i64());
+                            (c.to_string(), json!(cells.sum::<i64>()))
+                        })
+                        .collect();
+                    json!({ "cols": t.cols, "rows": rows, "sums": sums })
+                });
+                tables.insert(id.into(), json!(data));
+            }
+            let mut v = self.named(&d.id);
+            v["blocks"] = blocks.into_iter().map(with_rev).collect();
+            v["tables"] = Value::Object(tables);
+            pages.insert(d.id.clone(), v);
+        }
+        out.page = json!({ "rev": self.rev(), "pages": pages });
+        out
+    }
+
+    /// 페이지와 그 페이지에 놓인 표 가운데 마지막으로 고친 때
+    pub fn touched(&self, id: &str, times: &Times) -> Option<i64> {
+        let page = self.page(id)?;
+        let tables = page
+            .blocks
+            .iter()
+            .filter_map(owned)
+            .filter(|(t, _)| *t == "table")
+            .map(|(_, t)| paths::table(t));
+        std::iter::once(paths::page(id))
+            .chain(tables)
+            .filter_map(|p| times.get(&p).copied())
+            .max()
     }
 
     /// 검색에 쓰는 글자만. 블럭 하나, 행 하나가 한 줄이다

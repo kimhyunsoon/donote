@@ -56,10 +56,14 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// 경로 → 내용
 pub type Tree = BTreeMap<String, Option<Vec<u8>>>;
 
+/// 경로 → 마지막으로 바뀐 때(초)
+pub type Times = BTreeMap<String, i64>;
+
 pub struct Repo {
     dir: PathBuf,
     write: Mutex<()>,
     cache: Mutex<Option<Arc<Snapshot>>>,
+    times: Mutex<Option<(String, Arc<Times>)>>,
 }
 
 impl Repo {
@@ -71,6 +75,7 @@ impl Repo {
             dir,
             write: Mutex::new(()),
             cache: Mutex::new(None),
+            times: Mutex::new(None),
         };
         if !repo.dir.join(".git").exists() {
             repo.git(&["init", "-q", "-b", "main", "."])?;
@@ -203,6 +208,39 @@ impl Repo {
             .filter(|p| !p.is_empty())
             .map(|p| format!("/{p}"))
             .collect())
+    }
+
+    /// 문서마다 마지막으로 바뀐 커밋의 때. 앞서 본 커밋이 있으면 그 뒤만 읽는다
+    pub fn times(&self, head: &str) -> Result<Arc<Times>> {
+        let mut cache = self.times.lock().unwrap_or_else(|e| e.into_inner());
+        let (from, known) = match cache.as_ref() {
+            Some((c, t)) if c == head => return Ok(t.clone()),
+            Some((c, t)) => (Some(c.clone()), t.as_ref().clone()),
+            None => (None, Times::new()),
+        };
+        let out = self.log(
+            from.as_deref(),
+            head,
+            &["--format=%x01%ct", "--name-only", "--no-renames", "-z"],
+        )?;
+        let mut times = known;
+        let mut seen = BTreeSet::new();
+        let mut at = 0;
+        for part in out.split(|b| *b == 0) {
+            let Ok(part) = std::str::from_utf8(part) else {
+                continue;
+            };
+            let part = part.trim_matches('\n');
+            if let Some(when) = part.strip_prefix('\x01') {
+                at = when.parse().unwrap_or(0);
+            } else if !part.is_empty() && seen.insert(part.to_string()) {
+                // 새 커밋부터 나온다
+                times.insert(format!("/{part}"), at);
+            }
+        }
+        let times = Arc::new(times);
+        *cache = Some((head.to_string(), times.clone()));
+        Ok(times)
     }
 
     /// `from` 뒤로 `to` 까지에서 본문의 마지막 줄이 `last` 인 커밋

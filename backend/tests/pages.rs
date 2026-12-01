@@ -202,6 +202,7 @@ async fn pages_blocks_and_files() {
 
     pages(&c).await;
     blocks(&c).await;
+    home(&c).await;
     conflicts(&c).await;
     moves(&c).await;
     commits(&c).await;
@@ -400,6 +401,52 @@ async fn blocks(c: &Client) {
     ] {
         assert_eq!(c.post("/api/pages/p_house/ops", body).await.0, 400);
     }
+}
+
+fn minutes_ago(v: &Value) -> i64 {
+    let at = chrono::NaiveDateTime::parse_from_str(v.as_str().unwrap(), "%Y-%m-%dT%H:%M").unwrap();
+    let now = chrono::Utc::now() + chrono::Duration::hours(9);
+    (now.naive_utc() - at).num_minutes()
+}
+
+async fn home(c: &Client) {
+    let (_, v) = c.post("/api/pages", json!({ "title": "시각" })).await;
+    let id = v["id"].as_str().unwrap().to_string();
+    let put: Vec<Value> = (0..12)
+        .map(|i| json!({ "op": "insert", "after": null, "block": text(&format!("b_home{i}"), if i == 11 { "" } else { "글" }) }))
+        .collect();
+    c.ok(&id, json!(put)).await;
+    let v = c.get("/api/home").await;
+    let p = &v["pages"][&id];
+    // 빈 글은 빼고 앞부분만
+    assert_eq!(p["blocks"].as_array().unwrap().len(), 8);
+    assert_eq!(p["blocks"][0]["id"], "b_home10");
+    assert!((0..2).contains(&minutes_ago(&p["at"])));
+    assert_eq!(c.page(&id).await["at"], p["at"]);
+
+    // 커밋한 뒤에는 그 문서를 바꾼 커밋의 때를 쓴다
+    flush();
+    let before = pending::times().unwrap();
+    let path = format!("/pages/{id}.jsonl");
+    assert!(before[&path] > 0);
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    c.ok(
+        "p_house",
+        json!([{ "op": "insert", "after": null, "block": text("b_hometmp", "글") }]),
+    )
+    .await;
+    flush();
+    let after = pending::times().unwrap();
+    assert_eq!(after[&path], before[&path]);
+    assert!(after["/pages/p_house.jsonl"] > before["/pages/p_house.jsonl"]);
+    let rev = c.rev("p_house", "b_hometmp").await;
+    c.ok(
+        "p_house",
+        json!([{ "op": "remove", "id": "b_hometmp", "rev": rev }]),
+    )
+    .await;
+    assert_eq!(c.delete(&format!("/api/pages/{id}")).await.0, 200);
+    flush();
 }
 
 async fn conflicts(c: &Client) {

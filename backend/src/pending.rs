@@ -1,6 +1,6 @@
 //! 아직 커밋하지 않은 편집. 받은 즉시 DB 에 남기고, 편집이 멈추면 커밋 하나로 묶는다.
 //! 화면은 커밋 위에 이것을 얹어 읽는다
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -35,12 +35,14 @@ struct Cached {
 struct Rows {
     base: Option<String>,
     changes: Vec<(String, Option<String>)>,
+    /// 마지막으로 고친 때(초)
+    at: BTreeMap<String, i64>,
 }
 
 fn rows() -> db::Result<Rows> {
     let rows = db::all(
         &db::conn(),
-        "SELECT path, text, base FROM pending ORDER BY path",
+        "SELECT path, text, base, at FROM pending ORDER BY path",
         &[],
     )?;
     let text = |r: &db::Row, k: &str| db::text(r, k).map(String::from);
@@ -50,10 +52,20 @@ fn rows() -> db::Result<Rows> {
             .iter()
             .map(|r| (text(r, "path").unwrap_or_default(), text(r, "text")))
             .collect(),
+        at: rows
+            .iter()
+            .filter_map(|r| Some((text(r, "path")?, db::int(r, "at")?)))
+            .collect(),
     })
 }
 
 fn put(base: Option<&str>, changes: &[(String, Option<String>)]) -> db::Result<()> {
+    let before = rows()?;
+    let now = chrono::Utc::now().timestamp();
+    let at = |path: &str, text: &Option<String>| {
+        let same = before.changes.iter().any(|(p, t)| p == path && t == text);
+        before.at.get(path).filter(|_| same).copied().unwrap_or(now)
+    };
     {
         let c = db::conn();
         db::transaction::<_, DbError>(&c, |c| {
@@ -61,8 +73,8 @@ fn put(base: Option<&str>, changes: &[(String, Option<String>)]) -> db::Result<(
             for (path, text) in changes {
                 db::run(
                     c,
-                    "INSERT INTO pending (path, text, base) VALUES (?, ?, ?)",
-                    params![path, text.clone(), base],
+                    "INSERT INTO pending (path, text, base, at) VALUES (?, ?, ?, ?)",
+                    params![path, text.clone(), base, at(path, text)],
                 )?;
             }
             Ok(())
@@ -131,6 +143,20 @@ pub fn current() -> Result<Arc<Snapshot>> {
         now: now.clone(),
     });
     Ok(now)
+}
+
+/// 문서마다 마지막으로 고친 때(초). 커밋과 아직 커밋하지 않은 편집에서 본다
+pub fn times() -> Result<BTreeMap<String, i64>> {
+    let rows = rows()?;
+    let mut out = match store::repo().head().map_err(|e| e.to_string())? {
+        Some(head) => {
+            let times = store::repo().times(&head).map_err(|e| e.to_string())?;
+            times.as_ref().clone()
+        }
+        None => BTreeMap::new(),
+    };
+    out.extend(rows.at);
+    Ok(out)
 }
 
 /// 검사를 통과한 문서를 남긴다. 커밋과 같아졌으면 남는 것이 없다

@@ -2,6 +2,7 @@
 use serde_json::{Value, json};
 
 use crate::docs::edit::{Draft, Refused};
+use crate::docs::library::Snapshot;
 use crate::docs::repo::{Author, Error as Git};
 use crate::{pending, store};
 
@@ -10,7 +11,8 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const TRIES: usize = 5;
 
 pub enum Outcome {
-    Saved,
+    /// 저장한 뒤의 문서
+    Saved(Box<Snapshot>),
     Refused(Refused),
     /// 저장소 전체가 검사를 통과하지 못했다
     Invalid(Vec<String>),
@@ -47,12 +49,12 @@ pub fn apply(
         }
         if !commit {
             pending::save(&lock, &next)?;
-            return Ok(Outcome::Saved);
+            return Ok(Outcome::Saved(Box::new(next)));
         }
         let message = pending::message(&now, &next);
         let docs = next.to_docs();
         match store::repo().commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
-            Ok(_) => return Ok(Outcome::Saved),
+            Ok(_) => return Ok(Outcome::Saved(Box::new(next))),
             Err(Git::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
         }
@@ -63,7 +65,7 @@ pub fn apply(
 impl Outcome {
     pub fn status(&self) -> u16 {
         match self {
-            Outcome::Saved => 200,
+            Outcome::Saved(_) => 200,
             Outcome::Refused(Refused::Missing) => 404,
             Outcome::Refused(Refused::Changed(_) | Refused::Referenced(_)) => 409,
             Outcome::Refused(Refused::Bad(_)) => 400,
@@ -74,7 +76,7 @@ impl Outcome {
 
     pub fn body(&self) -> Value {
         match self {
-            Outcome::Saved => json!({ "ok": true }),
+            Outcome::Saved(_) => json!({ "ok": true }),
             Outcome::Refused(Refused::Missing) => json!({ "error": "not_found" }),
             Outcome::Refused(Refused::Changed(now)) => {
                 let mut v = now.clone();

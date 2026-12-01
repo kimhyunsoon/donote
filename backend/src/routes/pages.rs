@@ -1,9 +1,10 @@
 use serde_json::{Map, Value, json};
 
 use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
-use crate::core::db;
+use crate::core::{dates, db};
 use crate::docs::check::random_id;
 use crate::docs::edit::{self, Draft, Refused};
+use crate::docs::library::View;
 use crate::docs::paths::Kind;
 use crate::edits::{self, Outcome};
 use crate::jobs::run::blocking;
@@ -21,10 +22,19 @@ async fn tree(_req: Req) -> HResult {
     Ok(Reply::ok(now.tree()))
 }
 
-fn view(id: &str) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sync>> {
-    let Some(mut v) = pending::current()?.view(id) else {
-        return Ok(None);
-    };
+type Error = Box<dyn std::error::Error + Send + Sync>;
+
+/// 한국 시각
+fn moment(at: Option<i64>) -> Value {
+    at.and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map(|t| t.with_timezone(&dates::TZ))
+        .map_or(Value::Null, |t| {
+            json!(t.format("%Y-%m-%dT%H:%M").to_string())
+        })
+}
+
+/// 가리키는 파일과 사용자의 이름을 넣는다
+fn with_names(mut v: View) -> Result<Value, Error> {
     let mut list = Map::new();
     for id in &v.files {
         if let Some(mut f) = files::find(id)? {
@@ -41,7 +51,34 @@ fn view(id: &str) -> Result<Option<Value>, Box<dyn std::error::Error + Send + Sy
         }
     }
     v.page["users"] = Value::Object(names);
-    Ok(Some(v.page))
+    Ok(v.page)
+}
+
+fn view(id: &str) -> Result<Option<Value>, Error> {
+    let now = pending::current()?;
+    let Some(mut v) = now.view(id) else {
+        return Ok(None);
+    };
+    v.page["at"] = moment(now.touched(id, &pending::times()?));
+    with_names(v).map(Some)
+}
+
+/// 홈에서 보는 모든 페이지의 앞부분
+async fn home(_req: Req) -> HResult {
+    let body = blocking(|| {
+        let now = pending::current()?;
+        let times = pending::times()?;
+        let mut v = now.previews();
+        if let Some(pages) = v.page["pages"].as_object_mut() {
+            for (id, p) in pages {
+                p["at"] = moment(now.touched(id, &times));
+            }
+        }
+        with_names(v)
+    })
+    .await
+    .map_err(internal)?;
+    Ok(Reply::ok(body))
 }
 
 async fn page(req: Req) -> HResult {
@@ -67,8 +104,8 @@ async fn save(
     let (out, body) = blocking(move || {
         let out = edits::apply(commit, change)?;
         let mut body = out.body();
-        if let Outcome::Saved = &out
-            && let Some(p) = pending::current()?.page(&id)
+        if let Outcome::Saved(now) = &out
+            && let Some(p) = now.page(&id)
         {
             body["head"] = json!(crate::docs::library::head_rev(p));
             body["revs"] = edit::revs(p);
@@ -141,5 +178,6 @@ pub fn register(r: &mut Routes) {
     r.add("DELETE", "", "/api/pages/:id", auth, remove);
     r.add("POST", "", "/api/pages/:id/ops", auth, ops);
     r.add("POST", "", "/api/pages/:id/leave", auth, leave);
+    r.add("GET", "", "/api/home", auth, home);
     r.add("GET", "", "/api/search", auth, search);
 }

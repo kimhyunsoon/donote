@@ -18,7 +18,8 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE TABLE IF NOT EXISTS pending (
   path TEXT PRIMARY KEY,
   text TEXT,                              -- 지운 문서는 NULL
-  base TEXT                               -- 첫 커밋 전이면 NULL
+  base TEXT,                              -- 첫 커밋 전이면 NULL
+  at   INTEGER                            -- 마지막으로 고친 때(초)
 );
 
 -- 프롬프트로 이어지는 대화
