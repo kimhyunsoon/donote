@@ -5,13 +5,16 @@
   import BlockView from '../parts/BlockView.svelte';
   import UploadRow from '../parts/UploadRow.svelte';
   import type { Conflict } from '../lib/merge';
+  import type { Caret, Editor } from '../stores/editor.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import type { Span } from './dom';
   import FileEdit from './FileEdit.svelte';
   import Line from './Line.svelte';
+  import TableEdit from './TableEdit.svelte';
 
   interface Props {
+    editor: Editor;
     page: Page;
     block: Block;
     number: number;
@@ -39,10 +42,14 @@
     /** 글 칸이 아닌 블럭과 손잡이에서 누른 키 */
     onblockkey: (e: KeyboardEvent, where: 'block' | 'grip') => void;
     ongrip: (e: PointerEvent) => void;
+    /** 표에서 위나 아래 블럭으로. 0 은 이 블럭 */
+    onleave: (by: -1 | 0 | 1) => void;
+    /** 되돌리는 키면 true */
+    onundo: (e: KeyboardEvent) => boolean;
     onresolve: (which: 'mine' | 'saved') => void;
   }
   let {
-    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onblockkey, ongrip, onresolve,
+    editor, page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onblockkey, ongrip, onleave, onundo, onresolve,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -51,18 +58,26 @@
   const TITLES = ['큰 제목', '중간 제목', '작은 제목'];
 
   let line: Line | undefined = $state();
+  let table: TableEdit | undefined = $state();
   let root: HTMLElement | undefined = $state();
   let grip: HTMLElement | undefined = $state();
 
   const label = $derived(block.t === 'heading' ? (TITLES[block.level - 1] as string) : NAMES[block.t]);
   const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : label);
 
-  export function focus(at: number): void {
+  export function focus(at: number, cell?: Caret['cell']): void {
     if (line) line.focus(at);
+    else if (cell && table) table.focusCell(cell.row, cell.col);
     else {
       root?.focus({ preventScroll: true });
       root?.scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  /** 표 안으로 들어간다. 표가 아니면 false */
+  export function enter(): boolean {
+    table?.enter();
+    return table !== undefined;
   }
 
   export function focusGrip(): void {
@@ -90,7 +105,7 @@
     // 안의 버튼에 서서도 되돌릴 수 있다
     if (e.target === root || (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && (e.target as Element).closest('button, a'))) onblockkey(e, 'block');
   }}
-  onfocusin={(e) => e.target === root && onfocus()}
+  onfocusin={(e) => (e.target === root || block.t === 'table') && onfocus()}
 >
   <button
     type="button"
@@ -114,6 +129,8 @@
     <FileEdit {page} {block} {onshow} {onresize} />
   {:else if block.t === 'upload'}
     <div class="up"><UploadRow up={block.up} {onremove} /></div>
+  {:else if block.t === 'table'}
+    <TableEdit bind:this={table} {editor} {block} {onleave} {onundo} />
   {:else}
     <BlockView {page} {block} {number} />
   {/if}
@@ -123,6 +140,7 @@
   .blk { border-radius: var(--rc); }
   .blk.still { padding: 0; }
   .blk.still > .grip { top: 9px; }
+  .blk.table > .grip { top: 22px; }
   .blk.upload > .grip { top: calc(50% - 10px); }
   /* 높은 사진에서는 위쪽에 둔다 */
   .blk.file > .grip { top: min(50% - 10px, 16px); }

@@ -108,7 +108,7 @@
     if (to === null) return;
     await tick();
     if (to === 'title') title?.focus(-1);
-    else rows[to.id]?.focus(to.at);
+    else rows[to.id]?.focus(to.at, to.cell);
   }
 
   onMount(() => {
@@ -165,7 +165,8 @@
           }
         } else if (document.activeElement === document.body && editor.get(row.dataset.block ?? '')) {
           // 누르던 것이 다른 것으로 바뀌었다
-          rows[row.dataset.block ?? '']?.focus(0);
+          const id = row.dataset.block ?? '';
+          rows[id]?.focus(0, self.caret?.id === id ? self.caret.cell : undefined);
         } else if (document.activeElement === document.body) {
           const i = order.indexOf(row.dataset.block ?? '');
           const near = order.slice(0, Math.max(0, i)).findLast((id) => editor.get(id)) ?? editor.blocks[0]?.id;
@@ -283,7 +284,7 @@
       }
     }
     range = null;
-    if (!t.closest('main') || t.closest('button:not(.rest), a, input, section, h1, .top')) return;
+    if (!t.closest('main') || t.closest('button:not(.rest), a, input, section, th, h1, .top')) return;
     dragPick(e, body, {
       onpick: (anchor, head) => {
         picking = true;
@@ -314,6 +315,13 @@
     const el = rows[b.id]?.element()?.querySelector<HTMLElement>('.line');
     if (x === undefined || !el || !isWritten(b)) rows[b.id]?.focus(by < 0 ? -1 : 0);
     else rows[b.id]?.focus(dom.offsetNear(el, x, by < 0 ? 'bottom' : 'top'));
+  }
+
+  function leaveTable(b: Block, by: -1 | 0 | 1): void {
+    const next = by === 0 ? b : neighbor(b.id, by);
+    if (next) by === 0 ? rows[b.id]?.focus(0) : enterBlock(next, by);
+    else if (by < 0) title?.focus(-1);
+    else void go(editor.blankAfter(b.id));
   }
 
   function step(id: string, by: -1 | 1, at: number): void {
@@ -384,6 +392,8 @@
     const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     if (by !== 0 && e.shiftKey && !e.altKey) {
       pick(b.id, (neighbor(b.id, by) ?? b).id);
+    } else if (e.shiftKey && e.key === 'Enter' && where === 'block' && b.t === 'table') {
+      void go(editor.blankAfter(b.id));
     } else if (e.shiftKey) {
       return;
     } else if (by !== 0 && e.altKey) {
@@ -400,6 +410,8 @@
       void remove(group(b.id));
     } else if (where === 'block' && e.key === ' ' && b.t === 'file') {
       openFile(b.id);
+    } else if (where === 'block' && e.key === 'Enter' && rows[b.id]?.enter()) {
+      // 표 안의 칸에 섰다
     } else if (where === 'block' && e.key === 'Enter') {
       void go(editor.blankAfter(b.id));
     } else if (where === 'block' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -504,6 +516,8 @@
   }
 
   function ondragover(e: DragEvent): void {
+    // 표의 칸이 받는다
+    if (e.defaultPrevented) return endDrag();
     if (!body || !e.dataTransfer || !takes(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
@@ -527,7 +541,7 @@
 
   function ondrop(e: DragEvent): void {
     endDrag();
-    if (!body || !takes(e)) return;
+    if (e.defaultPrevented || !body || !takes(e)) return;
     e.preventDefault();
     const only = editor.blocks[0];
     const alone = editor.blocks.length === 1 && isWritten(only) && lengthOf(only.c) === 0;
@@ -785,6 +799,7 @@
     {#each editor.blocks as b, i (b.id)}
       <BlockEdit
         bind:this={rows[b.id]}
+        {editor}
         page={editor.page}
         block={b}
         number={numbers[i] ?? 0}
@@ -812,6 +827,8 @@
         oncompose={(on) => (on ? self.hold(b.id) : self.release(b.id))}
         onblockkey={(e, where) => onblockkey(b, e, where)}
         ongrip={(e) => ongrip(b, e)}
+        onleave={(by) => leaveTable(b, by)}
+        onundo={isUndo}
         onresolve={(w) => void go(editor.resolve(b.id, w))}
       />
     {/each}
