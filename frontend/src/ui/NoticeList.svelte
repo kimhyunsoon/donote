@@ -3,24 +3,24 @@
     id: number;
     type: 'mention' | 'remind';
     /** 부른 사람. 리마인더에는 없다 */
-    by?: string;
-    page: string;
+    by: string | null;
+    title: string;
     text: string;
     at: string;
     read: boolean;
   }
 </script>
 
-<script lang="ts">
+<script lang="ts" generics="T extends PageNotice">
   import { dateLabel } from '../lib/dates';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
-    notices: readonly PageNotice[];
+    notices: readonly T[];
     /** 이미 제목이 있는 곳에 놓이면 뺀다 */
     titled?: boolean;
-    onopen: (notice: PageNotice) => void;
+    onopen: (notice: T) => void;
     onreadall: () => void;
   }
   let { notices, titled = true, onopen, onreadall }: Props = $props();
@@ -52,10 +52,10 @@
       <button type="button" class:unread={!n.read} onclick={() => onopen(n)}>
         <Icon name={n.type === 'mention' ? 'at' : 'bell-ringing'} />
         <span class="body">
-          <span class="text">{n.text}</span>
-          <span class="meta num">{n.by ? `${n.by}, ` : ''}{n.page}<span class="when">{dateLabel(n.at)}</span></span>
+          <span class="text">{n.text || (n.type === 'remind' ? '리마인더' : '멘션')}</span>
+          <span class="meta num">{n.by ? `${n.by}, ` : ''}{n.title || '제목 없음'}<span class="when">{dateLabel(n.at)}</span></span>
         </span>
-        {#if !n.read}<span class="dot" role="img" aria-label="읽지 않음"></span>{/if}
+        <span class="dot" class:gone={n.read} role="img" aria-label={n.read ? '읽음' : '읽지 않음'}></span>
       </button>
     {/each}
   </div>
@@ -64,6 +64,8 @@
 <style>
   .head { display: flex; align-items: center; min-height: var(--tap); padding-left: 10px; }
   h2 { font-size: 17px; }
+  .list button { transition: background var(--t-fast) var(--ease); }
+  .dot { transition: opacity var(--t) var(--ease); }
   button { width: 100%; display: flex; gap: 12px; padding: 10px; border-radius: var(--r); text-align: left; }
   button:focus-visible { outline-offset: -2px; }
   @media (hover: hover) {
@@ -71,10 +73,11 @@
   }
   .list button > :global(.ic) { margin-top: 2px; }
   .body { flex: 1; min-width: 0; }
-  .text { display: block; font-size: var(--fs-menu); color: var(--sub); }
+  .text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fs-menu); color: var(--sub); }
   .unread .text { color: var(--ink); font-weight: 500; }
   .meta { display: block; font-size: var(--fs-small); color: var(--sub); }
   .when { margin-left: 8px; white-space: nowrap; }
   .dot { width: 8px; height: 8px; margin-top: 8px; border-radius: 50%; background: var(--acc); flex-shrink: 0; }
+  .gone { opacity: 0; }
   .empty { padding: 28px 10px 32px; text-align: center; color: var(--sub); }
 </style>

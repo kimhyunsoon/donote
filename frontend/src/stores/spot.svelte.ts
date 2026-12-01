@@ -1,0 +1,40 @@
+import { tick } from 'svelte';
+import { lit } from './lit.svelte';
+import { pages } from './pages.svelte';
+import { router } from './route.svelte';
+
+export interface Spot {
+  block: string;
+  row?: string;
+  col?: string;
+}
+
+// 알림에서 찾아갈 곳. 페이지가 열리면 그 자리를 보인다
+class Spots {
+  #wanted: { page: string; spot: Spot } | null = null;
+
+  go(page: string, spot: Spot | null): void {
+    this.#wanted = spot ? { page, spot } : null;
+    if (pages.id === page && pages.editor) void this.show();
+    else router.go({ name: 'page', id: page });
+  }
+
+  /** 열린 페이지에 찾아갈 곳이 있으면 보인다 */
+  async show(): Promise<void> {
+    const w = this.#wanted;
+    if (!w || pages.editor?.id !== w.page) return;
+    this.#wanted = null;
+    await tick();
+    const { block, row, col } = w.spot;
+    const host = document.querySelector<HTMLElement>(`main [data-block="${block}"]`);
+    const find = (selector: string): HTMLElement | null => host?.querySelector<HTMLElement>(selector) ?? null;
+    const at = (row && (find(`[data-cell="${row} ${col}"]`) ?? find(`[data-row="${row}"]`))) || host;
+    if (!at) return;
+    at.scrollIntoView({ block: 'center', inline: 'nearest' });
+    // 걸러져 보이지 않는 행이면 표를 비춘다
+    if (row && at !== host) lit.show([], [row]);
+    else lit.show([block]);
+  }
+}
+
+export const spots = new Spots();

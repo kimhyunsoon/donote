@@ -14,6 +14,8 @@
   interface Props {
     /** 이 기기에서 알림을 켤 수 없으면 null */
     push: boolean | null;
+    /** 켤 수 없는 까닭 */
+    pushNote?: string;
     theme: Theme;
     home: HomeView;
     name: string;
@@ -24,7 +26,7 @@
     onhome: (home: HomeView) => void;
     onlogout: () => void;
   }
-  let { push, theme, home, name, claude, backup, onpush, ontheme, onhome, onlogout }: Props = $props();
+  let { push, pushNote = '', theme, home, name, claude, backup, onpush, ontheme, onhome, onlogout }: Props = $props();
 </script>
 
 {#snippet status(s: Status)}
@@ -33,7 +35,7 @@
 {/snippet}
 
 <div class="frame">
-  <SettingRow label="이 기기에서 알림 받기"><Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
+  <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
   <SettingRow label="화면">
     <Segmented label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
   </SettingRow>
@@ -48,6 +50,7 @@
 
 <style>
   .frame { padding: 8px 20px; }
+  .note { font-size: var(--fs-small); }
   .out { width: 100%; min-height: 54px; border-top: 1px solid var(--line); text-align: left; }
   @media (hover: hover) {
     .out:hover { text-decoration: underline; text-underline-offset: 4px; }

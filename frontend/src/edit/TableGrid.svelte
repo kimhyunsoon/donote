@@ -6,6 +6,7 @@
   import { cellKey } from '../lib/table';
   import { chosen, isFiltered, type TableLook } from '../lib/table-view';
   import { confirm } from '../stores/confirm.svelte';
+  import { lit } from '../stores/lit.svelte';
   import type { Editor } from '../stores/editor.svelte';
   import { tableLooks } from '../stores/table-looks.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -395,7 +396,7 @@
       </thead>
       <tbody bind:this={body}>
         {#each rows as r (r.id)}
-          <tr data-row={r.id} class:on={open?.what === 'row' && open.row === r.id} class:moving={drop?.row === r.id}>
+          <tr data-row={r.id} class:lit={lit.rows.has(r.id)} class:on={open?.what === 'row' && open.row === r.id} class:moving={drop?.row === r.id}>
             {#each table.cols as c (c.id)}
               <Cell
                 bind:this={cells[key(r.id, c.id)]}

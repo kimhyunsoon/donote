@@ -8,3 +8,9 @@ mount(App, { target: document.getElementById('app')! });
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js');
 }
+
+// 알림을 눌러 이 화면으로 돌아왔다
+navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ open?: unknown }>) => {
+  const { open } = e.data;
+  if (typeof open === 'string' && /^#\/(notice\/\d+)?$/.test(open)) location.hash = open;
+});

@@ -2,7 +2,9 @@
   import { plainOf } from '../lib/blocks';
   import { keepPlace } from '../lib/keep-place';
   import { iconOf, numbersOf, titleOf } from '../lib/page';
+  import { lit } from '../stores/lit.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { spots } from '../stores/spot.svelte';
   import { tick } from 'svelte';
   import { viewport } from '../stores/viewport.svelte';
   import Button from '../ui/Button.svelte';
@@ -18,6 +20,10 @@
   const numbers = $derived(numbersOf(editor?.blocks ?? []));
 
   let list: HTMLElement | undefined = $state();
+
+  $effect(() => {
+    if (editor) void spots.show();
+  });
 
   // 읽는 동안 다른 곳의 변경이 들어와도 보던 자리를 지킨다
   $effect(() => {
@@ -57,7 +63,7 @@
       <div class="body" bind:this={list}>
         {#each editor.blocks as b, i (b.id)}
           {@const conflict = editor.conflicts.get(b.id)}
-          <div data-block={b.id}>
+          <div data-block={b.id} class:lit={lit.blocks.has(b.id)}>
             {#if conflict}
               <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
             {:else}

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dateLabel } from '../lib/dates';
   import { kindOf, labelOf, money, own, piecesOf, type Page, type Row, type Table } from '../lib/page';
+  import { lit } from '../stores/lit.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import Tag from '../ui/Tag.svelte';
   import CheckMark from './CheckMark.svelte';
@@ -27,7 +28,7 @@
 <ul>
   {#each rows as r (r.id)}
     {@const amount = main ? own(r, main.id) : undefined}
-    <li class="card" data-row={r.id}>
+    <li class="card" class:lit={lit.rows.has(r.id)} data-row={r.id}>
       <div class="top">
         {#each checks as c (c.id)}
           {@const on = own(r, c.id) === true}
