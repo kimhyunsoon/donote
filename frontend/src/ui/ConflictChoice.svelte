@@ -5,7 +5,7 @@
   interface Props {
     /** 아직 저장하지 못한 내 글 */
     mine: string;
-    /** 지금 저장되어 있는 글. 지워졌으면 null */
+    /** 지금 저장되어 있는 글. 지우거나 다른 페이지로 옮겼으면 null */
     saved: string | null;
     savedAt: string | null;
     onpick: (which: 'mine' | 'saved') => void;
@@ -14,7 +14,7 @@
 </script>
 
 <section class="box" aria-label="다른 기기의 변경">
-  <p class="title">{saved === null ? '다른 기기에서 이 블럭을 지웠어요' : '다른 기기에서 먼저 바뀌었어요'}</p>
+  <p class="title">{saved === null ? '다른 기기에서 이 블럭을 지우거나 옮겼어요' : '다른 기기에서 먼저 바뀌었어요'}</p>
   <div class="two">
     <div class="side">
       <div class="lab">내가 쓴 글</div>
@@ -23,8 +23,8 @@
     </div>
     <div class="side">
       <div class="lab num">저장된 글{#if savedAt}<span>{dateLabel(savedAt)}</span>{/if}</div>
-      <div class="text" class:gone={saved === null}>{saved ?? '지워졌어요'}</div>
-      <Button onclick={() => onpick('saved')}>{saved === null ? '지운 채로 두기' : '저장된 글 쓰기'}</Button>
+      <div class="text" class:gone={saved === null}>{saved ?? '이 페이지에 없어요'}</div>
+      <Button onclick={() => onpick('saved')}>{saved === null ? '그대로 두기' : '저장된 글 쓰기'}</Button>
     </div>
   </div>
 </section>
