@@ -90,7 +90,7 @@
 {/if}
 
 <style>
-  .scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); overscroll-behavior: contain; }
+  .scroll { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--line); overscroll-behavior: contain; }
   table { table-layout: fixed; border-collapse: separate; border-spacing: 0; }
   th {
     position: sticky;
@@ -98,19 +98,19 @@
     z-index: 2;
     padding: 0;
     background: var(--bg);
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--line);
     font-weight: 500;
-    color: var(--text-sub);
+    color: var(--sub);
     text-align: left;
   }
   th:first-child { position: sticky; left: 0; background: var(--bg); }
   th:first-child { z-index: 3; }
   th button { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 38px; padding: 0 10px; font-size: 0.9rem; }
   th.number button { justify-content: flex-end; }
-  th button:hover { background: var(--hover); }
+  th button:hover { background: var(--sel); }
   th span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .grip { position: absolute; top: 0; right: 0; bottom: 0; display: flex; }
-  .empty { padding: 40px; color: var(--text-sub); text-align: center; }
+  .empty { padding: 40px; color: var(--sub); text-align: center; }
   @media (pointer: coarse) {
     th button { min-height: 44px; }
   }

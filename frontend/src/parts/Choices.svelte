@@ -27,17 +27,17 @@
 
 <style>
   .choices { display: flex; flex-wrap: wrap; gap: 6px; }
-  button { min-height: 32px; max-width: 100%; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.93rem; overflow-wrap: anywhere; text-align: left; }
+  button { min-height: 32px; max-width: 100%; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.93rem; overflow-wrap: anywhere; text-align: left; }
   @media (hover: hover) {
-    button:hover { border-color: var(--text-sub); }
+    button:hover { border-color: var(--sub); }
   }
-  .on { border-color: var(--text); box-shadow: inset 0 0 0 0.5px var(--text); font-weight: 600; }
-  .on.c0 { background: var(--tag0); }
-  .on.c1 { background: var(--tag1); }
-  .on.c2 { background: var(--tag2); }
-  .on.c3 { background: var(--tag3); }
-  .on.c4 { background: var(--tag4); }
-  .on.c5 { background: var(--tag5); }
+  .on { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); font-weight: 600; }
+  .on.c0 { background: var(--g4); color: var(--gi); }
+  .on.c1 { background: var(--g6); color: var(--gi); }
+  .on.c2 { background: var(--g1); color: var(--gi); }
+  .on.c3 { background: var(--g2); color: var(--gi); }
+  .on.c4 { background: var(--g7); color: var(--gi); }
+  .on.c5 { background: var(--g5); color: var(--gi); }
   @media (pointer: coarse), (max-width: 1023.98px) {
     button { min-height: 44px; padding: 0 16px; }
   }

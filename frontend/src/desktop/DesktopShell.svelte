@@ -1,54 +1,64 @@
 <script lang="ts">
-  import { onDestroy, tick } from 'svelte';
-  import Icon from '../parts/Icon.svelte';
-  import { chat as chatStore } from '../stores/chat.svelte';
-  import { CHAT, panes, TREE } from '../stores/panes.svelte';
-  import { prompt } from '../stores/prompt.svelte';
-  import { router } from '../stores/route.svelte';
-  import { viewport } from '../stores/viewport.svelte';
-  import ChatPane from './ChatPane.svelte';
-  import MainPane from './MainPane.svelte';
-  import Resizer from './Resizer.svelte';
-  import Sidebar from './Sidebar.svelte';
+  import DocContent from '../parts/DocContent.svelte';
+  import Markdown from '../parts/Markdown.svelte';
+  import { crumbsOf } from '../shell/crumbs';
+  import PageList from '../shell/PageList.svelte';
+  import SearchPanel from '../shell/SearchPanel.svelte';
+  import Settings from '../shell/Settings.svelte';
+  import { docs } from '../stores/docs.svelte';
+  import { library } from '../stores/library.svelte';
+  import { href, router } from '../stores/route.svelte';
+  import { tableView } from '../stores/table-view.svelte';
+  import Breadcrumb from '../ui/Breadcrumb.svelte';
+  import Dock, { type DockId } from '../ui/Dock.svelte';
+  import Logo from '../ui/Logo.svelte';
+  import NoticeList from '../ui/NoticeList.svelte';
+  import Segmented from '../ui/Segmented.svelte';
+  import CalendarDoc from './CalendarDoc.svelte';
+  import DocDrop from './DocDrop.svelte';
   import { hasFiles } from './drag';
+  import TableDocView from './TableDocView.svelte';
 
-  let chat: ChatPane | undefined = $state();
-  let sidebar: Sidebar | undefined = $state();
+  let panel = $state<'search' | 'notices' | null>(null);
+  let panelEl: HTMLElement | undefined = $state();
 
-  const chatVisible = $derived(prompt.open || (viewport.wide && panes.chatOpen));
+  const view = $derived(router.current);
+  const node = $derived(view.name === 'folder' ? library.find(view.path) : null);
+  // 표와 달력은 남는 자리를 다 쓰고 안에서만 스크롤한다
+  const full = $derived(view.name === 'doc' && docs.doc !== null && docs.doc.kind !== 'md' && docs.doc.data !== null);
+  const table = $derived(view.name === 'doc' && docs.doc?.kind === 'table' ? docs.doc : null);
+  const tableState = $derived(table ? tableView(table.path) : null);
+  const views = $derived(table && tableState ? tableState.views(table) : []);
+  const active = $derived<DockId | null>(panel ?? (view.name === 'home' || view.name === 'settings' ? view.name : null));
 
-  // 대화를 접어 두어도 처리 중이거나 새 답변이 있으면 알 수 있게 한다
-  const badge = $derived(chatVisible ? '' : chatStore.active.length > 0 ? ', 처리 중' : chatStore.finished ? ', 새 답변' : '');
-
-  async function openChat(): Promise<void> {
-    if (viewport.wide) panes.setChat(true);
-    prompt.open = true;
-    await tick();
-    chat?.focus();
+  function pick(id: DockId): void {
+    if (id === 'search' || id === 'notices') panel = panel === id ? null : id;
+    else if (id === 'home' || id === 'settings') {
+      panel = null;
+      router.go({ name: id });
+    }
   }
 
-  function closeChat(): void {
-    prompt.open = false;
-    if (viewport.wide) panes.setChat(false);
+  function closePanel(): void {
+    const id = panel;
+    panel = null;
+    document.querySelector<HTMLElement>(`[data-dock="${id}"]`)?.focus();
   }
 
-  async function ask(path: string | null): Promise<void> {
-    prompt.scopePath = path;
-    await openChat();
+  function onkeydown(e: KeyboardEvent): void {
+    if (e.isComposing) return;
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      panel = 'search';
+    } else if (e.key === 'Escape' && panel && !e.defaultPrevented) {
+      e.preventDefault();
+      closePanel();
+    }
   }
 
-  // 대화 주소로 들어오면 대화 칸을 연다. 가운데에는 보던 문서가 남는다
-  $effect(() => {
-    if (router.current.name === 'chat') prompt.open = true;
-  });
-
-  // 모바일에서는 대화가 화면에 보이므로 요청 시트까지 띄우지 않는다
-  onDestroy(() => {
-    if (router.current.name === 'chat' && prompt.draft === '') prompt.open = false;
-  });
-
-  function typing(t: EventTarget | null): boolean {
-    return t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+  function outside(e: PointerEvent): void {
+    const t = e.target as HTMLElement;
+    if (panel && !panelEl?.contains(t) && !t.closest('[data-dock]')) panel = null;
   }
 
   // 받지 않는 자리에 파일을 놓아도 브라우저가 그 파일로 옮겨 가지 않게 한다
@@ -57,102 +67,74 @@
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
   }
-
-  async function onkeydown(e: KeyboardEvent): Promise<void> {
-    if (e.isComposing) return;
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      await openChat();
-    } else if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target)) {
-      e.preventDefault();
-      panes.setTree(true);
-      await tick();
-      sidebar?.focusSearch();
-    } else if (e.key === 'Escape' && !e.defaultPrevented) {
-      if (!viewport.wide && prompt.open) closeChat();
-      else if (typing(e.target)) (e.target as HTMLElement).blur();
-    }
-  }
 </script>
 
-<svelte:window {onkeydown} ondragover={block} ondrop={block} />
+<svelte:window {onkeydown} onpointerdown={outside} ondragover={block} ondrop={block} />
 
-<div class="shell" style:--tree="{panes.treeWidth}px" style:--chat="{panes.chatWidth}px">
-  {#if panes.treeOpen}
-    <aside class="tree" aria-label="문서 목록">
-      <Sidebar bind:this={sidebar} onask={(p) => void ask(p)} />
-    </aside>
-    <Resizer
-      label="문서 목록 폭"
-      value={panes.treeWidth}
-      range={TREE}
-      direction={1}
-      onresize={(w) => panes.resizeTree(w)}
-      oncommit={() => panes.store()}
-    />
-  {/if}
-
-  <div class="main">
-    <MainPane onask={(p) => void ask(p)}>
-      {#snippet start()}
-        <button
-          class="tool"
-          aria-label={panes.treeOpen ? '문서 목록 접기' : '문서 목록 펴기'}
-          aria-expanded={panes.treeOpen}
-          onclick={() => panes.setTree(!panes.treeOpen)}><Icon name="side" /></button>
-      {/snippet}
-      {#snippet end()}
-        <button
-          class="tool"
-          aria-label={chatVisible ? '대화 접기' : `대화 펴기${badge}`}
-          aria-expanded={chatVisible}
-          onclick={() => (chatVisible ? closeChat() : void openChat())}><Icon name="chat" />{#if badge}<span class="dot" class:busy={chatStore.active.length > 0}></span>{/if}</button>
-      {/snippet}
-    </MainPane>
-  </div>
-
-  {#if chatVisible}
-    <aside class="chat" class:overlay={!viewport.wide} aria-label="대화">
-      <Resizer
-        label="대화 폭"
-        value={panes.chatWidth}
-        range={CHAT}
-        direction={-1}
-        onresize={(w) => panes.resizeChat(w)}
-        oncommit={() => panes.store()}
+<div class="shell" class:full>
+  <header class:home={view.name === 'home'}>
+    <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo /></a>
+    {#if view.name !== 'home'}<Breadcrumb items={crumbsOf(view)} />{/if}
+    <span class="grow"></span>
+    {#if tableState && views.length > 1}
+      <Segmented
+        label="보기"
+        options={views.map((v, i) => ({ value: String(i), label: v.name }))}
+        value={String(tableState.view)}
+        onchange={(v) => tableState.pick(Number(v))}
       />
-      <ChatPane bind:this={chat} onclose={closeChat} />
-    </aside>
+    {/if}
+  </header>
+
+  <main class={view.name}>
+    {#if view.name === 'settings'}
+      <Settings />
+    {:else if view.name === 'doc'}
+      <DocContent>
+        {#snippet md(doc)}<DocDrop {doc}><Markdown {doc} /></DocDrop>{/snippet}
+        {#snippet table(doc)}<TableDocView {doc} />{/snippet}
+        {#snippet cal(doc)}<CalendarDoc {doc} />{/snippet}
+      </DocContent>
+    {:else if view.name === 'folder'}
+      {#if node?.type === 'folder'}<h1 class="disp">{node.name}</h1>{/if}
+      <PageList nodes={node?.type === 'folder' ? node.children : null} />
+    {:else}
+      <p class="sub cap-home">페이지</p>
+      <PageList nodes={library.tree.nodes} />
+    {/if}
+  </main>
+</div>
+
+<div class="dock">
+  {#if panel}
+    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={panel === 'search' ? '찾기' : '알림'} bind:this={panelEl}>
+      {#if panel === 'search'}
+        <SearchPanel onpick={() => (panel = null)} />
+      {:else}
+        <NoticeList notices={[]} onopen={() => {}} onreadall={() => {}} />
+      {/if}
+    </div>
   {/if}
+  <Dock {active} unread={0} off={['new', 'ai']} onpick={pick} />
 </div>
 
 <style>
-  .shell { position: fixed; inset: 0; display: flex; }
-  /* 두 칸을 최대로 넓혀도 가운데가 남게 화면 비율로도 제한한다 */
-  .tree { width: min(var(--tree), 26vw); flex-shrink: 0; background: var(--side); min-height: 0; }
-  .main { flex: 1; min-width: 0; min-height: 0; }
-  .chat {
-    width: min(var(--chat), 40vw);
-    flex-shrink: 0;
-    display: flex;
-    min-height: 0;
-    background: var(--bg);
-  }
-  .chat.overlay {
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: min(var(--chat), 60vw);
-    box-shadow: var(--shadow);
-    z-index: 20;
-  }
-  .tool { position: relative; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 8px; color: var(--text-sub); }
-  .tool:hover { background: var(--hover); }
-  .dot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border: 1.5px solid var(--bg); border-radius: 50%; background: var(--focus); }
-  .dot.busy { animation: pulse 1.2s ease-in-out infinite; }
-  @keyframes pulse { 50% { opacity: 0.3; } }
-  @media (pointer: coarse) {
-    .tool { width: 44px; height: 44px; }
-  }
+  .shell { position: fixed; inset: 0; overflow-y: auto; }
+  .shell.full { display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 38px; min-height: 92px; padding: 14px 40px 0; flex-shrink: 0; }
+  header.home { padding: 29px var(--gutter) 0; min-height: 124px; align-items: flex-start; }
+  .brand { display: flex; align-items: center; min-height: 44px; border-radius: var(--rc); }
+  main { padding: 0 40px 120px; }
+  .home, .folder, .settings { padding: 0 var(--gutter) 140px; }
+  .folder, .settings { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; }
+  .home > :global(ul) { max-width: 560px; }
+  .cap-home { margin-bottom: 14px; }
+  .folder h1 { font-size: var(--fs-title); margin: 10px 0 20px; }
+  .doc { width: min(100%, 1144px); margin: 0 auto; }
+  .full .doc { flex: 1; min-height: 0; width: 100%; padding: 0 40px 104px; }
+  .dock { position: fixed; left: 0; right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
+  .dock > :global(*) { pointer-events: auto; }
+  .panel { width: min(var(--page), calc(100vw - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; animation: rise 0.14s ease-out; }
+  .panel.narrow { width: 420px; padding: 10px; }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
 </style>

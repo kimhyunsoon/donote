@@ -52,13 +52,13 @@
 
 <style>
   .pick { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 4px; border-radius: 10px; cursor: pointer; }
-  .pick:active { background: var(--hover); }
-  .pick:focus-within { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .pick:active { background: var(--sel); }
+  .pick:focus-within { outline: 2px solid var(--menc); outline-offset: -2px; }
   /* 화면에는 없지만 키보드와 화면 낭독기로 고를 수 있다 */
   input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .sub { padding: 6px 4px; font-size: 0.87rem; }
   .busy { padding: 6px 4px; font-weight: 600; }
-  li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; color: var(--text-sub); }
+  li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 4px; color: var(--sub); }
   li span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .wide { width: 100%; margin-top: 8px; }
 </style>

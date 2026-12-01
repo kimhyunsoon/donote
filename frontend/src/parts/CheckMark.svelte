@@ -16,10 +16,10 @@
     width: 17px;
     height: 17px;
     flex-shrink: 0;
-    border: 1.5px solid var(--text-sub);
+    border: 1.5px solid var(--sub);
     border-radius: 4px;
     vertical-align: -3px;
   }
-  .checked { background: var(--solid); border-color: var(--solid); }
-  svg { width: 14px; height: 14px; fill: none; stroke: var(--on-solid); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .checked { background: var(--acc); border-color: var(--acc); }
+  svg { width: 14px; height: 14px; fill: none; stroke: var(--on); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 </style>

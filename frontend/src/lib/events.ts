@@ -1,4 +1,4 @@
-import { cellOf, type EventItem, type GatheredEvent, type Row, type TableData } from './doc';
+import { cellOf, type EventItem, type Row, type TableData } from './doc';
 import { addDays, dayOf, timeOf } from './dates';
 
 /** 달력에 놓는 일정 하나. 문서의 일정, 표의 행, 전체 캘린더가 모두 이 모양으로 들어온다 */
@@ -15,10 +15,6 @@ export interface CalEntry extends EventItem {
 
 export function fromDoc(path: string, rev: string, events: EventItem[]): CalEntry[] {
   return events.map((e) => ({ ...e, key: e.id, path, rev }));
-}
-
-export function fromGathered(events: GatheredEvent[]): CalEntry[] {
-  return events.map((e) => ({ ...e, key: `${e.path}#${e.id}#${e.column ?? ''}` }));
 }
 
 export function nameOf(data: TableData, row: Row): string {

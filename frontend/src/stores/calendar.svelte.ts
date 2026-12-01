@@ -1,9 +1,5 @@
-import { ApiError, api } from '../lib/api';
-import { monthGrid, monthOf, addMonths, today, dayOf, sameMonth, firstDay, type Month } from '../lib/dates';
-import type { GatheredEvent } from '../lib/doc';
-import { withEvent, type Edit } from '../lib/edits';
-import { fromGathered, type CalEntry } from '../lib/events';
-import { pending } from './pending.svelte';
+import { monthOf, addMonths, today, dayOf, sameMonth, firstDay, type Month } from '../lib/dates';
+import type { CalEntry } from '../lib/events';
 
 /** 달력 하나의 보던 달, 고른 날, 연 일정. 두 틀이 같은 것을 본다 */
 export class CalState {
@@ -57,58 +53,6 @@ export function calState(key: string, entries: CalEntry[]): CalState {
   return s;
 }
 
-function applyTo(entries: CalEntry[], edit: Edit): CalEntry[] {
-  if (edit.kind !== 'event') return entries;
-  return entries.map((e) => (e.path === edit.path && e.id === edit.eventId ? withEvent(e, edit) : e));
+export function clearCalendars(): void {
+  states.clear();
 }
-
-// 캘린더 전체: 모든 일정 문서와 표의 날짜
-class Calendar {
-  readonly cal = new CalState();
-  /** 서버에서 받은 일정 */
-  #base = $state.raw<CalEntry[]>([]);
-  /** 화면에 보일 일정. 아직 저장 중인 수정을 얹었다 */
-  readonly entries = $derived(pending.list.reduce(applyTo, this.#base));
-  state = $state<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  error = $state('');
-  #range = '';
-  #seq = 0;
-
-  async load(force = false): Promise<void> {
-    const grid = monthGrid(this.cal.month);
-    const range = `from=${grid[0]}&to=${grid.at(-1)}`;
-    if (range === this.#range && this.state === 'ready' && !force) return;
-    this.#range = range;
-    if (this.state !== 'ready') this.state = 'loading';
-    const seq = ++this.#seq;
-    try {
-      const res = await api<{ events: GatheredEvent[] }>(`/api/events?${range}`);
-      // 먼저 떠난 요청이 늦게 오면 버린다
-      if (seq !== this.#seq) return;
-      this.#base = fromGathered(res.events);
-      this.state = 'ready';
-    } catch (e) {
-      if (seq !== this.#seq) return;
-      this.error = e instanceof ApiError ? e.message : '일정을 불러오지 못했어요';
-      this.state = 'error';
-    }
-  }
-
-  /** 수정이 저장되었다. 같은 문서의 일정은 새 해시로 이어 간다 */
-  settle(edit: Edit, sent: string, rev: string): void {
-    if (this.state === 'idle' || rev === '') return;
-    const same = (e: CalEntry): boolean => e.path === edit.path && e.rev === sent;
-    if (!this.#base.some(same)) return;
-    this.#base = applyTo(this.#base, edit).map((e) => (same(e) ? { ...e, rev } : e));
-  }
-
-  clear(): void {
-    this.#seq += 1;
-    this.#base = [];
-    this.state = 'idle';
-    this.#range = '';
-    states.clear();
-  }
-}
-
-export const calendar = new Calendar();

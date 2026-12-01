@@ -89,19 +89,19 @@
 
 <style>
   .bar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-  .views { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--hover); max-width: 100%; overflow-x: auto; }
-  .views button { min-height: 44px; padding: 0 16px; border-radius: 10px; color: var(--text-sub); white-space: nowrap; }
-  .views .on { background: var(--bg); color: var(--text); font-weight: 600; }
-  .count { color: var(--text-sub); font-size: 0.93rem; }
-  .options { display: flex; align-items: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--border); border-radius: 22px; white-space: nowrap; }
+  .views { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--sel); max-width: 100%; overflow-x: auto; }
+  .views button { min-height: 44px; padding: 0 16px; border-radius: 10px; color: var(--sub); white-space: nowrap; }
+  .views .on { background: var(--bg); color: var(--ink); font-weight: 600; }
+  .count { color: var(--sub); font-size: 0.93rem; }
+  .options { display: flex; align-items: center; gap: 6px; margin-left: auto; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 22px; white-space: nowrap; }
   ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
-  .card { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-height: 64px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 14px; text-align: left; }
-  .card:active { background: var(--hover); }
+  .card { display: flex; flex-direction: column; gap: 8px; width: 100%; height: 100%; min-height: 64px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; text-align: left; }
+  .card:active { background: var(--sel); }
   .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .name { font-weight: 700; font-size: 1.07rem; min-width: 0; overflow-wrap: anywhere; }
   .top > :global(.tag) { flex-shrink: 0; max-width: 45%; margin-top: 2px; }
   .extra { display: flex; flex-wrap: wrap; gap: 4px 18px; }
   .pair { display: flex; gap: 6px; min-width: 0; max-width: 100%; }
-  .label { color: var(--text-sub); flex-shrink: 0; }
-  .empty { padding: 20vh 0; color: var(--text-sub); text-align: center; }
+  .label { color: var(--sub); flex-shrink: 0; }
+  .empty { padding: 20vh 0; color: var(--sub); text-align: center; }
 </style>

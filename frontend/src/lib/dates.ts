@@ -83,14 +83,34 @@ export function dayLabel(day: string): string {
 }
 
 export function monthLabel(v: Month): string {
-  return `${v.y}년 ${v.m}월`;
+  return `${pad(v.y % 100)}년${pad(v.m)}월`;
 }
 
-/** 표의 칸에 보이는 날짜 */
+/** 화면에 보이는 날짜. `26년12월01일 14:00`, 시각이 없으면 `26년12월01일` */
 export function dateLabel(s: string): string {
+  const { y, m, d } = parts(s);
   const time = timeOf(s);
-  const day = dayOf(s).replaceAll('-', '. ');
-  return time ? `${day} ${time}` : day;
+  return `${pad(y % 100)}년${pad(m)}월${pad(d)}일${time ? ` ${time}` : ''}`;
+}
+
+/** 지금의 한국 시각 */
+export function now(): string {
+  const text = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Seoul',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date());
+  return text.replace(' ', 'T');
+}
+
+export function addMinutes(at: string, n: number): string {
+  const total = Number(at.slice(11, 13)) * 60 + Number(at.slice(14, 16)) + n;
+  const days = Math.floor(total / 1440);
+  const rest = total - days * 1440;
+  return `${addDays(dayOf(at), days)}T${pad(Math.floor(rest / 60))}:${pad(rest % 60)}`;
 }
 
 function shortDay(day: string): string {

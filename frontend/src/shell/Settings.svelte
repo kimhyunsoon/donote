@@ -1,0 +1,84 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { ApiError, api } from '../lib/api';
+  import { logout } from '../lib/auth';
+  import { dateLabel } from '../lib/dates';
+  import { applyTheme, currentTheme } from '../lib/theme';
+  import { prefs } from '../stores/prefs.svelte';
+  import { session } from '../stores/session.svelte';
+  import { toast } from '../stores/toast.svelte';
+  import SettingsView from '../ui/SettingsView.svelte';
+  import UnusedFiles from './UnusedFiles.svelte';
+
+  type Claude = 'ready' | 'login' | 'unreachable';
+  /** at 은 마지막으로 성공한 한국 시각 */
+  interface Backup {
+    on: boolean;
+    at: string | null;
+  }
+
+  const CHECKING = '확인하는 중';
+  const FAILED = '지금은 확인할 수 없어요';
+
+  let theme = $state(currentTheme());
+  let claude = $state<Claude | null>(null);
+  let backup = $state.raw<Backup | 'failed' | null>(null);
+
+  const claudeStatus = $derived.by(() => {
+    if (claude === null) return { text: CHECKING };
+    if (claude === 'ready') return { text: '연결됐어요' };
+    if (claude === 'login') return { text: '다시 로그인이 필요해요', bad: true };
+    return { text: FAILED, onretry: () => void loadClaude() };
+  });
+  const backupStatus = $derived.by(() => {
+    if (backup === null) return { text: CHECKING };
+    if (backup === 'failed') return { text: FAILED, onretry: () => void loadBackup() };
+    if (backup.at !== null) return { text: dateLabel(backup.at) };
+    return { text: backup.on ? '아직 백업하지 못했어요' : '백업하지 않아요' };
+  });
+
+  async function loadClaude(): Promise<void> {
+    claude = null;
+    claude = await api<{ state: Claude }>('/api/claude').then((r) => r.state, () => 'unreachable' as const);
+  }
+
+  async function loadBackup(): Promise<void> {
+    backup = null;
+    backup = await api<Backup>('/api/backup').catch(() => 'failed' as const);
+  }
+
+  async function leave(): Promise<void> {
+    try {
+      await logout();
+    } catch (e) {
+      toast.show(e instanceof ApiError ? e.message : '로그아웃하지 못했어요');
+    }
+  }
+
+  onMount(() => {
+    void loadClaude();
+    void loadBackup();
+  });
+</script>
+
+<h1 class="disp">설정</h1>
+<SettingsView
+  push={null}
+  {theme}
+  home={prefs.home}
+  name={session.username}
+  claude={claudeStatus}
+  backup={backupStatus}
+  onpush={() => {}}
+  ontheme={(t) => applyTheme((theme = t))}
+  onhome={(h) => prefs.setHome(h)}
+  onlogout={() => void leave()}
+/>
+<UnusedFiles />
+
+<style>
+  h1 { font-size: var(--fs-title); margin: 10px 0 26px; }
+  @media (max-width: 1023.98px) {
+    h1 { margin: 4px 0 16px; }
+  }
+</style>

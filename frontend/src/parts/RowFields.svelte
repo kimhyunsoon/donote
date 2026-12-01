@@ -43,8 +43,8 @@
 
 <style>
   dl { display: grid; grid-template-columns: minmax(56px, auto) minmax(0, 1fr); margin: 0; }
-  dt, dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--border); min-width: 0; }
-  dt { color: var(--text-sub); padding-right: 16px; }
+  dt, dd { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+  dt { color: var(--sub); padding-right: 16px; }
   dd { white-space: pre-wrap; min-height: 40px; }
   /* 누르는 칸이 있는 줄은 이름을 그 높이에 맞춘다 */
   .tall { padding-top: calc(25px - 0.75em); }

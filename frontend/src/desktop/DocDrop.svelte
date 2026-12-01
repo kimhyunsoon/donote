@@ -59,5 +59,5 @@
 
 <style>
   .drop { position: relative; min-height: 100%; }
-  .line { position: absolute; height: 3px; border-radius: 2px; background: var(--focus); pointer-events: none; }
+  .line { position: absolute; height: 3px; border-radius: 2px; background: var(--menc); pointer-events: none; }
 </style>

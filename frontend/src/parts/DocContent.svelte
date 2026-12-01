@@ -34,6 +34,6 @@
 {/if}
 
 <style>
-  .note { padding: 22vh 20px 0; text-align: center; color: var(--text-sub); }
-  .note button { margin-top: 14px; color: var(--text); }
+  .note { padding: 22vh 20px 0; text-align: center; color: var(--sub); }
+  .note button { margin-top: 14px; color: var(--ink); }
 </style>

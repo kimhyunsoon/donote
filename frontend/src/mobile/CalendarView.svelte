@@ -80,20 +80,20 @@
 <style>
   .head { display: flex; align-items: center; gap: 2px; margin: 0 -10px 4px; }
   h2 { font-size: 1.13rem; font-weight: 700; min-width: 116px; text-align: center; }
-  .tool { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text-sub); }
-  .today { margin: 0 10px 0 auto; min-height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; }
+  .tool { width: 44px; height: 44px; display: grid; place-items: center; color: var(--sub); }
+  .today { margin: 0 10px 0 auto; min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; }
   .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 560px; margin: 0 auto; }
-  .weekday { text-align: center; font-size: 0.8rem; color: var(--text-sub); }
+  .weekday { text-align: center; font-size: 0.8rem; color: var(--sub); }
   .day { min-height: 48px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 3px; }
   .num { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%; font-variant-numeric: tabular-nums; }
-  .now .num { font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--text); }
-  .picked .num { background: var(--solid); color: var(--on-solid); }
-  .out .num { color: var(--text-sub); opacity: 0.6; }
-  .out.picked .num { color: var(--on-solid); opacity: 1; }
+  .now .num { font-weight: 700; box-shadow: inset 0 0 0 1.5px var(--ink); }
+  .picked .num { background: var(--acc); color: var(--on); }
+  .out .num { color: var(--sub); opacity: 0.6; }
+  .out.picked .num { color: var(--on); opacity: 1; }
   .dots { display: flex; gap: 3px; height: 5px; }
-  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--event); }
-  .dots i.over { background: color-mix(in srgb, var(--text-sub) 60%, transparent); }
-  section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border); }
+  .dots i { width: 5px; height: 5px; border-radius: 50%; background: var(--menc); }
+  .dots i.over { background: color-mix(in srgb, var(--sub) 60%, transparent); }
+  section { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
   h3 { margin: 0 0 6px; font-size: 1rem; }
   section .btn-line { margin-top: 12px; }
 </style>

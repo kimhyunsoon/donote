@@ -115,23 +115,23 @@
     animation: fade 0.18s;
   }
   .overlay.closing { opacity: 0; }
-  .dim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.4); }
+  .dim { position: fixed; inset: 0; background: var(--dim); }
   .panel {
     position: relative;
     width: 100%;
     max-height: 92%;
     display: flex;
     flex-direction: column;
-    background: var(--bg);
+    background: var(--raise);
     border-radius: 18px 18px 0 0;
     animation: slide 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
   }
   .closing .panel { transform: translateY(105%); transition: transform 0.18s ease-in; }
   .drag { touch-action: none; flex-shrink: 0; }
-  .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--text-sub) 45%, transparent); }
+  .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
   h2 { font-size: 1.07rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head button { min-width: 56px; min-height: 48px; color: var(--text-sub); font-weight: 600; }
+  .head button { min-width: 56px; min-height: 48px; color: var(--sub); font-weight: 600; }
   .body {
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));

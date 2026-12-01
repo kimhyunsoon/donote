@@ -128,11 +128,11 @@
     max-height: 60vh;
     overflow-y: auto;
     padding: 10px 12px 12px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--bg);
-    color: var(--text);
+    color: var(--ink);
     box-shadow: var(--shadow);
   }
-  p { margin-bottom: 6px; font-size: 0.87rem; color: var(--text-sub); }
+  p { margin-bottom: 6px; font-size: 0.87rem; color: var(--sub); }
 </style>

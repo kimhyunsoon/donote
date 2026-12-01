@@ -1,11 +1,21 @@
+export interface Notice {
+  message: string;
+  action?: { label: string; run: () => void };
+}
+
 class Toast {
-  message = $state('');
+  current = $state.raw<Notice | null>(null);
   #timer: ReturnType<typeof setTimeout> | undefined;
 
-  show(message: string, duration = 4000): void {
+  show(message: string, duration = 4000, action?: Notice['action']): void {
     clearTimeout(this.#timer);
-    this.message = message;
-    this.#timer = setTimeout(() => (this.message = ''), duration);
+    this.current = { message, action };
+    this.#timer = setTimeout(() => this.hide(), duration);
+  }
+
+  hide(): void {
+    clearTimeout(this.#timer);
+    this.current = null;
   }
 }
 

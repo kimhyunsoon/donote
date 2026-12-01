@@ -18,10 +18,10 @@
     white-space: nowrap;
     vertical-align: middle;
   }
-  .c0 { background: var(--tag0); }
-  .c1 { background: var(--tag1); }
-  .c2 { background: var(--tag2); }
-  .c3 { background: var(--tag3); }
-  .c4 { background: var(--tag4); }
-  .c5 { background: var(--tag5); }
+  .c0 { background: var(--g4); color: var(--gi); }
+  .c1 { background: var(--g6); color: var(--gi); }
+  .c2 { background: var(--g1); color: var(--gi); }
+  .c3 { background: var(--g2); color: var(--gi); }
+  .c4 { background: var(--g7); color: var(--gi); }
+  .c5 { background: var(--g5); color: var(--gi); }
 </style>

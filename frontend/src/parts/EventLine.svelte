@@ -26,12 +26,12 @@
 
 <style>
   button { display: flex; gap: 12px; width: 100%; min-height: 56px; padding: 8px 4px; text-align: left; border-radius: 8px; }
-  button:hover { background: var(--hover); }
-  .bar { width: 4px; flex-shrink: 0; border-radius: 2px; background: var(--event); }
-  .bar.over { background: var(--border); }
+  button:hover { background: var(--sel); }
+  .bar { width: 4px; flex-shrink: 0; border-radius: 2px; background: var(--menc); }
+  .bar.over { background: var(--line); }
   .body { min-width: 0; display: flex; flex-direction: column; }
-  .when { font-size: 0.83rem; color: var(--text-sub); font-variant-numeric: tabular-nums; }
+  .when { font-size: 0.83rem; color: var(--sub); font-variant-numeric: tabular-nums; }
   .title { font-weight: 600; overflow-wrap: anywhere; }
-  .title.over { color: var(--text-sub); text-decoration: line-through; }
+  .title.over { color: var(--sub); text-decoration: line-through; }
   .sub { font-size: 0.87rem; overflow-wrap: anywhere; }
 </style>

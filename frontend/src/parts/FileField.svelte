@@ -33,9 +33,9 @@
   .field { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; white-space: normal; }
   .one { display: flex; align-items: center; gap: 2px; max-width: 100%; }
   .one > :global(.file) { min-width: 0; }
-  .off { width: 32px; height: 32px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; color: var(--text-sub); }
-  .add { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; }
-  .off:hover, .add:hover { background: var(--hover); }
+  .off { width: 32px; height: 32px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; color: var(--sub); }
+  .add { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.9rem; }
+  .off:hover, .add:hover { background: var(--sel); }
   @media (pointer: coarse), (max-width: 1023.98px) {
     .off { width: 44px; height: 44px; }
     .add { min-height: 44px; padding: 0 14px; }

@@ -1,0 +1,28 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+html { font-size: 15px; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  line-height: 1.65;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-tap-highlight-color: transparent;
+}
+h1, h2, h3, p, ul { margin: 0; padding: 0; font-weight: inherit; font-size: inherit; }
+ul { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+button:disabled { cursor: default; }
+/* 입력칸이 16px 보다 작으면 iOS 가 화면을 확대한다 */
+input, textarea { font: inherit; font-size: 16px; color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--sub); opacity: 1; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+dialog { color: inherit; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

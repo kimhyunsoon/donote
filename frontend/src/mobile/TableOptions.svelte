@@ -44,9 +44,9 @@
 <style>
   h3 { margin: 12px 0 4px; font-size: 1rem; }
   .sort { display: flex; gap: 8px; }
-  select { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; font-size: 16px; }
+  select { flex: 1; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; font-size: 16px; }
   .title { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
   .title button { min-height: 44px; padding: 0 12px; font-weight: 600; }
   label { display: flex; align-items: center; gap: 12px; min-height: 44px; }
-  input { width: 20px; height: 20px; accent-color: var(--solid); }
+  input { width: 20px; height: 20px; accent-color: var(--acc); }
 </style>

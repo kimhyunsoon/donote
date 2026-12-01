@@ -1,7 +1,6 @@
 import { ApiError, api } from '../lib/api';
 import type { CellValue, FileMeta } from '../lib/doc';
 import { linesOf, type Edit } from '../lib/edits';
-import { calendar } from './calendar.svelte';
 import { docs } from './docs.svelte';
 import { library } from './library.svelte';
 import { pending } from './pending.svelte';
@@ -115,7 +114,6 @@ class Edits {
         return;
       }
       docs.settle(job, sent, rev ?? '');
-      calendar.settle(job, sent, rev ?? '');
       if (rev !== null) this.#follow(job.path, sent, rev, null, 0);
       pending.drop([job]);
     } catch (e) {
@@ -156,7 +154,6 @@ class Edits {
     if (session.state !== 'in') return;
     await Promise.all([
       docs.path === path ? docs.refresh() : undefined,
-      calendar.state === 'idle' ? undefined : calendar.load(true),
       library.load(),
     ]);
   }

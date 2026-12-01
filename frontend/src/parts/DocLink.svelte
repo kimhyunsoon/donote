@@ -16,6 +16,6 @@
 {/if}
 
 <style>
-  a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--text-sub); }
-  .missing { color: var(--text-sub); }
+  a { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--sub); }
+  .missing { color: var(--sub); }
 </style>

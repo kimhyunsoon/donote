@@ -32,14 +32,14 @@
     gap: 6px;
     max-width: 100%;
     padding: 1px 8px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 6px;
     font-size: 0.9rem;
     vertical-align: middle;
   }
-  a.file:hover { background: var(--hover); }
+  a.file:hover { background: var(--sel); }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .size { color: var(--text-sub); flex-shrink: 0; font-size: 0.83rem; }
+  .size { color: var(--sub); flex-shrink: 0; font-size: 0.83rem; }
   @media (pointer: coarse), (max-width: 1023.98px) {
     a.file { min-height: 44px; padding: 0 12px; border-radius: 8px; }
   }

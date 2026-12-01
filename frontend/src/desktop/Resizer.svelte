@@ -59,14 +59,14 @@
     position: relative;
     width: 1px;
     flex-shrink: 0;
-    background: var(--border);
+    background: var(--line);
     cursor: col-resize;
     touch-action: none;
     z-index: 10;
   }
   /* 선은 1px 이지만 잡는 폭은 넓게 둔다 */
   .resizer::before { content: ''; position: absolute; inset: 0 -5px; }
-  .resizer:hover, .resizer:active { background: var(--text-sub); }
+  .resizer:hover, .resizer:active { background: var(--sub); }
   @media (pointer: coarse) {
     .resizer::before { inset: 0 -22px; }
   }

@@ -7,12 +7,9 @@ function media(query: string, onChange: (matches: boolean) => void): boolean {
 
 class Viewport {
   desktop = $state(false);
-  /** 대화 칸까지 나란히 놓을 수 있는 폭 */
-  wide = $state(false);
 
   constructor() {
     this.desktop = media('(min-width: 1024px)', (v) => (this.desktop = v));
-    this.wide = media('(min-width: 1280px)', (v) => (this.wide = v));
   }
 }
 

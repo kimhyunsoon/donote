@@ -65,7 +65,11 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 
 ## 화면
 
-폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀은 주소, `stores/`, `lib/`, `parts/` 만 함께 쓴다.
+폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀이 함께 쓰는 화면은 `shell/`, 부품은 `ui/`, 문서 조각은 `parts/` 에 있다.
+
+색과 글자 크기는 `styles/tokens.css` 에만 적는다. 구분 색의 번호는 문서에 저장되므로 순서를 바꾸지 않는다. 부품은 개발 서버의 http://localhost:4447/dev.html 에서 한꺼번에 본다(빌드에는 들어가지 않는다).
+
+아이콘은 Phosphor duotone(MIT), 글꼴은 IBM Plex Sans KR(OFL)이고 앱에 들어 있다. 라이선스는 `frontend/public/licenses` 에 있다.
 
 ## 아이콘
 
@@ -79,5 +83,7 @@ rsvg-convert -w 512 assets/icon-maskable.svg -o frontend/public/icons/icon-512-m
 rsvg-convert -w 48 assets/donote-favicon.svg -o frontend/public/favicon.png
 for s in 48 32 16; do rsvg-convert -w $s assets/donote-favicon.svg -o /tmp/favicon-$s.png; done
 magick /tmp/favicon-48.png /tmp/favicon-32.png /tmp/favicon-16.png frontend/public/favicon.ico
-rsvg-convert -w 406 assets/donote-text.svg | magick - -define webp:lossless=true frontend/public/logo-text.webp
+cp assets/donote-mark.svg frontend/public/logo-mark.svg
+sed 's/fill="#111"/fill="currentColor"/g; s/fill="#fff"/class="face"/g' assets/donote-mark.svg > frontend/src/icons/logo/mark.svg
+sed 's/fill="#111111"/fill="currentColor"/' assets/donote-text.svg > frontend/src/icons/logo/text.svg
 ```

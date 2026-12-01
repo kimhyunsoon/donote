@@ -53,17 +53,17 @@
 </td>
 
 <style>
-  td { padding: 8px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); vertical-align: top; white-space: pre-wrap; }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; }
   td:last-child { border-right: 0; }
   td:first-child { position: sticky; left: 0; z-index: 1; background: var(--bg); font-weight: 600; }
   td.number { text-align: right; }
-  td.over { box-shadow: inset 0 0 0 2px var(--focus); }
+  td.over { box-shadow: inset 0 0 0 2px var(--menc); }
   .pick { display: block; width: calc(100% + 12px); min-height: 30px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; text-align: left; }
-  .pick:hover { box-shadow: inset 0 0 0 1px var(--border); }
+  .pick:hover { box-shadow: inset 0 0 0 1px var(--line); }
   .files { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; white-space: normal; }
   .files > :global(.file) { max-width: calc(100% - 32px); }
-  .add { width: 28px; height: 28px; display: grid; place-items: center; margin: -3px 0; border-radius: 6px; color: var(--text-sub); }
-  .add:hover { background: var(--hover); }
+  .add { width: 28px; height: 28px; display: grid; place-items: center; margin: -3px 0; border-radius: 6px; color: var(--sub); }
+  .add:hover { background: var(--sel); }
   @media (pointer: coarse) {
     .pick { min-height: 44px; }
     .files > :global(.file) { max-width: calc(100% - 32px); }

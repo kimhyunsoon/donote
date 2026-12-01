@@ -87,35 +87,35 @@
   .head { display: flex; align-items: center; gap: 4px; padding-bottom: 10px; flex-shrink: 0; min-width: 0; }
   h1 { font-size: 1.6rem; font-weight: 700; margin-right: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   h2 { font-size: 1.07rem; font-weight: 600; white-space: nowrap; }
-  .tool { width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; color: var(--text-sub); }
-  .tool:hover, .today:hover { background: var(--hover); }
-  .today { min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.9rem; white-space: nowrap; }
+  .tool { width: 34px; height: 34px; display: grid; place-items: center; flex-shrink: 0; border-radius: 8px; color: var(--sub); }
+  .tool:hover, .today:hover { background: var(--sel); }
+  .today { min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; font-size: 0.9rem; white-space: nowrap; }
   .error { margin-left: 8px; color: var(--danger); font-size: 0.9rem; }
   .split { flex: 1; min-height: 0; display: flex; gap: 16px; }
   .month { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-template-rows: auto minmax(0, 1fr); }
-  .weekday { padding: 4px 8px; font-size: 0.83rem; color: var(--text-sub); }
+  .weekday { padding: 4px 8px; font-size: 0.83rem; color: var(--sub); }
   .days {
     grid-column: 1 / -1;
     display: grid;
     grid-template-columns: subgrid;
     grid-template-rows: repeat(var(--weeks), minmax(104px, 1fr));
-    border-top: 1px solid var(--border);
-    border-left: 1px solid var(--border);
+    border-top: 1px solid var(--line);
+    border-left: 1px solid var(--line);
     overflow-y: auto;
   }
   .month { container-type: inline-size; }
-  .day { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 3px; border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); }
-  .day.picked { background: var(--side); }
+  .day { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 3px; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .day.picked { background: var(--panel); }
   .num { align-self: flex-start; min-width: 26px; height: 26px; border-radius: 13px; font-size: 0.87rem; font-variant-numeric: tabular-nums; }
-  .num:hover { background: var(--hover); }
-  .num.now { background: var(--solid); color: var(--on-solid); font-weight: 700; }
-  .out .num:not(.now) { color: var(--text-sub); opacity: 0.6; }
+  .num:hover { background: var(--sel); }
+  .num.now { background: var(--acc); color: var(--on); font-weight: 700; }
+  .out .num:not(.now) { color: var(--sub); opacity: 0.6; }
   .event {
     width: 100%;
     min-height: 22px;
     padding: 0 6px;
     border-radius: 4px;
-    background: color-mix(in srgb, var(--event) 16%, transparent);
+    background: color-mix(in srgb, var(--menc) 16%, transparent);
     font-size: 0.83rem;
     line-height: 22px;
     text-align: left;
@@ -124,19 +124,19 @@
     white-space: nowrap;
     flex-shrink: 0;
   }
-  .event.on { box-shadow: inset 0 0 0 1.5px var(--event); }
-  .event.over { background: var(--hover); color: var(--text-sub); text-decoration: line-through; }
+  .event.on { box-shadow: inset 0 0 0 1.5px var(--menc); }
+  .event.over { background: var(--sel); color: var(--sub); text-decoration: line-through; }
   .time { margin-right: 4px; font-variant-numeric: tabular-nums; opacity: 0.75; }
   /* 칸이 좁으면 제목이 보이게 시각을 뺀다. 시각은 옆의 자세한 내용에 있다 */
   @container (max-width: 840px) {
     .time { display: none; }
   }
-  .more { padding: 0 6px; font-size: 0.8rem; color: var(--text-sub); text-align: left; min-height: 20px; }
+  .more { padding: 0 6px; font-size: 0.8rem; color: var(--sub); text-align: left; min-height: 20px; }
   .more:hover { text-decoration: underline; }
-  aside { width: 260px; flex-shrink: 0; overflow-y: auto; padding-left: 16px; border-left: 1px solid var(--border); }
+  aside { width: 260px; flex-shrink: 0; overflow-y: auto; padding-left: 16px; border-left: 1px solid var(--line); }
   .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   h3 { margin: 0; font-size: 1.07rem; line-height: 34px; overflow-wrap: anywhere; }
-  h3.done { color: var(--text-sub); text-decoration: line-through; }
+  h3.done { color: var(--sub); text-decoration: line-through; }
   @media (pointer: coarse) {
     .tool { width: 44px; height: 44px; }
     .today, .event, .more { min-height: 44px; }

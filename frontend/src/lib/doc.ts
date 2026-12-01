@@ -64,14 +64,6 @@ export type TableDoc = Base & { kind: 'table'; data: TableData | null };
 export type CalDoc = Base & { kind: 'cal'; data: CalData | null };
 export type Doc = MdDoc | TableDoc | CalDoc;
 
-/** 캘린더 전체에 모인 일정. 표의 행이면 날짜가 온 열의 이름이 있다 */
-export interface GatheredEvent extends EventItem {
-  path: string;
-  doc: string;
-  rev: string;
-  column?: string;
-}
-
 export interface SearchHit {
   path: string;
   kind: Kind;

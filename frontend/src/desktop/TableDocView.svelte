@@ -51,11 +51,11 @@
   .doc { height: 100%; display: flex; flex-direction: column; }
   .head { display: flex; align-items: center; gap: 6px; padding-bottom: 10px; flex-shrink: 0; }
   h1 { font-size: 1.6rem; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .count { flex: 1; padding-left: 4px; color: var(--text-sub); font-size: 0.9rem; white-space: nowrap; }
+  .count { flex: 1; padding-left: 4px; color: var(--sub); font-size: 0.9rem; white-space: nowrap; }
   .rest { flex: 1; min-height: 0; }
   .clear { min-height: 40px; font-weight: 600; }
   .column { display: flex; align-items: center; gap: 10px; min-height: 36px; }
-  .column input { width: 17px; height: 17px; accent-color: var(--solid); }
+  .column input { width: 17px; height: 17px; accent-color: var(--acc); }
   @media (pointer: coarse) {
     .clear, .column { min-height: 44px; }
   }

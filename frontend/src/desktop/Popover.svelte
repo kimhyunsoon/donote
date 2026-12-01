@@ -32,8 +32,8 @@
 
 <style>
   .root { position: relative; }
-  .open { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border-radius: 8px; font-size: 0.9rem; color: var(--text-sub); }
-  .open:hover, .open[aria-expanded='true'] { background: var(--hover); }
+  .open { display: flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 10px; border-radius: 8px; font-size: 0.9rem; color: var(--sub); }
+  .open:hover, .open[aria-expanded='true'] { background: var(--sel); }
   .panel {
     position: absolute;
     top: calc(100% + 4px);
@@ -43,7 +43,7 @@
     max-height: 60vh;
     overflow-y: auto;
     padding: 8px 14px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--line);
     border-radius: 12px;
     background: var(--bg);
     box-shadow: var(--shadow);
