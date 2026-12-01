@@ -6,8 +6,9 @@ use crate::config::CONFIG;
 use crate::core::db;
 use crate::docs::check::{Docs, Known};
 use crate::docs::library::Snapshot;
+use crate::docs::notice;
 use crate::docs::repo::{Author, Repo, Result};
-use crate::{files, pending};
+use crate::{files, pending, socket};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -56,7 +57,12 @@ impl Writer {
         author: Author,
         message: &str,
     ) -> Result<Option<String>> {
-        repo().commit(base, docs, author, message)
+        let before = repo().snapshot()?;
+        let done = repo().commit(base, docs, author, message)?;
+        if done.is_some() {
+            socket::notify(None, &notice::between(&before, &*repo().snapshot()?));
+        }
+        Ok(done)
     }
 }
 

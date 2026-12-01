@@ -8,7 +8,7 @@ use crate::docs::library::View;
 use crate::docs::paths::Kind;
 use crate::edits::{self, Outcome};
 use crate::jobs::run::blocking;
-use crate::{files, params, pending, store};
+use crate::{files, params, pending, socket, store};
 
 /// 한 번에 보낼 수 있는 연산
 const MAX_OPS: usize = 200;
@@ -97,16 +97,19 @@ async fn search(req: Req) -> HResult {
 
 /// 저장한 뒤의 페이지로 응답한다
 async fn save(
+    req: &Req,
     id: String,
     commit: bool,
     change: impl Fn(&mut Draft) -> Result<(), Refused> + Send + 'static,
 ) -> HResult {
+    let tab = req.header("x-tab").and_then(socket::tab_id);
     let (out, body) = blocking(move || {
-        let out = edits::apply(commit, change)?;
+        let out = edits::apply(commit, tab.as_deref(), change)?;
         let mut body = out.body();
         if let Outcome::Saved(now) = &out
             && let Some(p) = now.page(&id)
         {
+            body["rev"] = json!(now.page_rev(&id));
             body["head"] = json!(crate::docs::library::head_rev(p));
             body["revs"] = edit::revs(p);
         }
@@ -136,7 +139,7 @@ async fn create(req: Req) -> HResult {
         },
     };
     let new = id.clone();
-    let mut res = save(id.clone(), false, move |d| d.create(&new, &m)).await?;
+    let mut res = save(&req, id.clone(), false, move |d| d.create(&new, &m)).await?;
     if res.status == 200 {
         res = Reply::json(201, json!({ "id": id }));
     }
@@ -145,7 +148,7 @@ async fn create(req: Req) -> HResult {
 
 async fn remove(req: Req) -> HResult {
     let id = req.param("id").to_string();
-    save(id.clone(), false, move |d| d.delete(&id)).await
+    save(&req, id.clone(), false, move |d| d.delete(&id)).await
 }
 
 /// 블럭 연산 `{ops: [...]}`
@@ -156,7 +159,7 @@ async fn ops(req: Req) -> HResult {
     };
     let id = req.param("id").to_string();
     let commit = edit::crosses(&list);
-    save(id.clone(), commit, move |d| {
+    save(&req, id.clone(), commit, move |d| {
         list.iter().try_for_each(|op| d.apply(&id, op))
     })
     .await

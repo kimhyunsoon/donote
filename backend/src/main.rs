@@ -1,6 +1,7 @@
 use donote_backend::bootstrap;
 use donote_backend::config::{CONFIG, HOST};
-use donote_backend::core::{app, config};
+use donote_backend::core::config;
+use donote_backend::server;
 
 #[tokio::main]
 async fn main() {
@@ -12,7 +13,7 @@ async fn main() {
 }
 
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
-    let a = bootstrap::app().await?;
-    app::serve(a, HOST, CONFIG.port).await?;
+    let app = bootstrap::app().await?;
+    server::serve(app, HOST, CONFIG.port).await?;
     Ok(())
 }

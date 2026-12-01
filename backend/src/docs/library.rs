@@ -263,8 +263,32 @@ impl Snapshot {
         })
     }
 
+    /// 페이지와 그 페이지에 놓인 표의 내용 해시
+    pub fn page_rev(&self, id: &str) -> Option<String> {
+        let doc = self.docs.get(&paths::page(id))?;
+        let mut h = Sha256::new();
+        h.update(doc.rev.as_bytes());
+        for t in doc
+            .page()
+            .iter()
+            .flat_map(|p| p.blocks.iter())
+            .filter_map(owned)
+        {
+            if let ("table", tid) = t
+                && let Some(d) = self.docs.get(&paths::table(tid))
+            {
+                h.update(d.rev.as_bytes());
+            }
+        }
+        Some(hex::encode(&h.finalize()[..8]))
+    }
+
     /// 페이지 트리. 맨 위는 이름순, 하위 페이지는 놓인 순서다
     pub fn tree(&self) -> Value {
+        json!({ "rev": self.rev(), "nodes": self.nodes() })
+    }
+
+    pub fn nodes(&self) -> Vec<Value> {
         let ids: Vec<&str> = self
             .docs
             .values()
@@ -295,7 +319,7 @@ impl Snapshot {
             .collect();
         // 서로를 부모로 적은 페이지도 빠뜨리지 않는다
         nodes.extend(ids.into_iter().filter_map(|id| self.node(id, &mut seen)));
-        json!({ "rev": self.rev(), "nodes": nodes })
+        nodes
     }
 
     fn node<'a>(&'a self, id: &'a str, seen: &mut HashSet<&'a str>) -> Option<Value> {
@@ -318,7 +342,7 @@ impl Snapshot {
     pub fn view(&self, id: &str) -> Option<View> {
         let doc = self.docs.get(&paths::page(id))?;
         let mut v = self.named(id);
-        v["rev"] = json!(doc.rev);
+        v["rev"] = json!(self.page_rev(id));
         v["path"] = self
             .ancestors(id)
             .into_iter()

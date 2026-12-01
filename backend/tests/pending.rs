@@ -229,3 +229,38 @@ fn a_commit_cut_short_is_not_made_twice() {
     assert_eq!(s.log(), ["manual|글: 고침", "manual|처음"]);
     assert_eq!(s.block()["c"], json!(["고침"]));
 }
+
+#[test]
+fn open_sockets_do_not_hold_the_server() {
+    let mut s = Server::new("socket");
+    s.start("3600");
+    s.write("고침");
+    let open = || {
+        let mut c = TcpStream::connect(("127.0.0.1", s.port)).unwrap();
+        c.set_read_timeout(Some(WAIT)).unwrap();
+        let head = format!(
+            "GET /api/socket HTTP/1.1\r\nHost: x\r\nOrigin: http://x\r\nCookie: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+            s.cookie
+        );
+        c.write_all(head.as_bytes()).unwrap();
+        let mut b = [0];
+        c.read_exact(&mut b).unwrap();
+        c
+    };
+    let mut sockets = [open(), open(), open()];
+    let mut child = s.child.take().unwrap();
+    let start = Instant::now();
+    // SAFETY: 이 시험이 띄운 프로세스다
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGTERM);
+    }
+    let status = until("끝남", || child.try_wait().unwrap());
+    assert!(status.success());
+    assert!(start.elapsed() < Duration::from_secs(5));
+    let mut out = vec![];
+    sockets[0].read_to_end(&mut out).unwrap();
+    // 마지막은 닫는다는 프레임(1001)이다
+    assert!(out.ends_with(&[0x88, 2, 0x03, 0xe9]), "{out:?}");
+    s.start("3600");
+    assert_eq!(s.block()["c"], json!(["고침"]));
+}

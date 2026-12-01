@@ -4,11 +4,14 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, Response, header};
 use donote_backend::bootstrap;
-use donote_backend::core::app::{App, handle};
+use donote_backend::core::app::App;
 use donote_backend::docs::check::Docs;
 use donote_backend::docs::repo::Author;
+use donote_backend::server;
 use donote_backend::{pending, store};
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-----";
 
@@ -39,7 +42,10 @@ impl Client {
                 .header(header::CONTENT_TYPE, kind)
                 .header(header::CONTENT_LENGTH, body.len());
         }
-        handle(self.app.clone(), b.body(Body::from(body)).unwrap()).await
+        let (_stop, rx) = watch::channel(false);
+        let router = server::router(self.app.clone(), rx);
+        let req = b.body(Body::from(body)).unwrap();
+        router.oneshot(req).await.unwrap()
     }
 
     async fn get(&self, path: &str) -> Value {

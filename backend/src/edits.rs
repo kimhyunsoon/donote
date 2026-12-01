@@ -3,8 +3,9 @@ use serde_json::{Value, json};
 
 use crate::docs::edit::{Draft, Refused};
 use crate::docs::library::Snapshot;
+use crate::docs::notice;
 use crate::docs::repo::{Author, Error as Git};
-use crate::{pending, store};
+use crate::{pending, socket, store};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -22,9 +23,11 @@ pub enum Outcome {
 }
 
 /// 묶음은 모두 저장되거나 모두 저장되지 않는다.
-/// 다른 페이지로 옮기는 묶음(`commit`)은 쌓인 편집과 섞지 않고 바로 커밋한다
+/// 다른 페이지로 옮기는 묶음(`commit`)은 쌓인 편집과 섞지 않고 바로 커밋한다.
+/// 저장한 뒤 `tab` 을 뺀 화면에 알린다
 pub fn apply(
     commit: bool,
+    tab: Option<&str>,
     change: impl Fn(&mut Draft) -> Result<(), Refused>,
 ) -> Result<Outcome, Error> {
     let lock = store::write_lock();
@@ -49,12 +52,16 @@ pub fn apply(
         }
         if !commit {
             pending::save(&lock, &next)?;
+            socket::notify(tab, &notice::between(&now, &next));
             return Ok(Outcome::Saved(Box::new(next)));
         }
         let message = pending::message(&now, &next);
         let docs = next.to_docs();
         match store::repo().commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
-            Ok(_) => return Ok(Outcome::Saved(Box::new(next))),
+            Ok(_) => {
+                socket::notify(tab, &notice::between(&now, &next));
+                return Ok(Outcome::Saved(Box::new(next)));
+            }
             Err(Git::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
         }

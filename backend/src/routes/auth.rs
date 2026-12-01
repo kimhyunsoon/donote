@@ -54,6 +54,7 @@ async fn logout(req: Req) -> HResult {
     let s = req.with_session(|s| s.take());
     if let Some(s) = s {
         crate::core::session::destroy(&s)?;
+        crate::socket::sessions_changed();
     }
     Ok(Reply::ok(json!({ "ok": true })))
 }

@@ -4,11 +4,14 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, Response, header};
 use donote_backend::bootstrap;
-use donote_backend::core::app::{App, handle};
+use donote_backend::core::app::App;
 use donote_backend::core::db;
 use donote_backend::docs::repo::Author;
+use donote_backend::server;
 use donote_backend::store;
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
 
 async fn send(
     app: &Arc<App>,
@@ -31,7 +34,9 @@ async fn send(
         }
         None => Body::empty(),
     };
-    handle(app.clone(), b.body(body).unwrap()).await
+    let (_stop, rx) = watch::channel(false);
+    let router = server::router(app.clone(), rx);
+    router.oneshot(b.body(body).unwrap()).await.unwrap()
 }
 
 async fn json_of(res: Response<Body>) -> Value {

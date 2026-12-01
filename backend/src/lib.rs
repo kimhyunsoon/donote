@@ -11,4 +11,6 @@ pub mod files;
 pub mod jobs;
 pub mod pending;
 pub mod routes;
+pub mod server;
+pub mod socket;
 pub mod store;
