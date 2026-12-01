@@ -419,7 +419,7 @@ async fn home(c: &Client) {
     let v = c.get("/api/home").await;
     let p = &v["pages"][&id];
     // 빈 글은 빼고 앞부분만
-    assert_eq!(p["blocks"].as_array().unwrap().len(), 8);
+    assert_eq!(p["blocks"].as_array().unwrap().len(), 6);
     assert_eq!(p["blocks"][0]["id"], "b_home10");
     assert!((0..2).contains(&minutes_ago(&p["at"])));
     assert_eq!(c.page(&id).await["at"], p["at"]);

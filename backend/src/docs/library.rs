@@ -15,7 +15,7 @@ use super::{Object, Parsed, id_of, parse};
 
 const SEARCH_LIMIT: usize = 50;
 /// 홈에서 페이지마다 보이는 블럭과 표의 행
-const PREVIEW_BLOCKS: usize = 8;
+const PREVIEW_BLOCKS: usize = 6;
 const PREVIEW_ROWS: usize = 3;
 
 pub struct Doc {

@@ -16,6 +16,9 @@
   const GAP = 6;
   const EDGE = 12;
 
+  // 안의 메뉴가 초점을 가져가기 전에 본다
+  const before = document.activeElement;
+
   let root: HTMLElement | undefined = $state();
   let left = $state(0);
   let top = $state(0);
@@ -36,7 +39,6 @@
 
   onMount(() => {
     if (!root) return;
-    const before = document.activeElement;
     place();
     const watch = new ResizeObserver(place);
     watch.observe(root);
