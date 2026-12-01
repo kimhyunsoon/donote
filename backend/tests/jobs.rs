@@ -1341,7 +1341,7 @@ fn requests_in_a_block() {
     let stdin = s.record(1, "stdin");
     assert!(
         stdin.contains("요청은 /pages/p_todo.jsonl 의 블럭 b_ask 에 적혀 있다")
-            && stdin.contains("- 1, \"tester\""),
+            && stdin.contains("- 1, \"tester\" (요청한 사용자)"),
         "{stdin}"
     );
     s.go();

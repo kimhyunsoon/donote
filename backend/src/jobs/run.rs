@@ -353,6 +353,7 @@ impl Runner {
             files: &files,
             attached: &given,
             users: &users,
+            asker: self.job.user,
         };
         if let Some(s) = thread {
             let text = prompt::edit(&edit);

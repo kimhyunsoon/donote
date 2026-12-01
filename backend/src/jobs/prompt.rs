@@ -31,6 +31,8 @@ pub struct Edit<'a> {
     pub attached: &'a [(String, Option<String>)],
     /// (번호, 이름)
     pub users: &'a [(i64, String)],
+    /// 요청한 사용자의 번호
+    pub asker: Option<i64>,
 }
 
 /// 요청 글의 조각을 글로
@@ -154,7 +156,14 @@ pub fn edit(e: &Edit) -> String {
         let list: String = e
             .users
             .iter()
-            .map(|(id, name)| format!("- {id}, {}\n", Value::from(one_line(name))))
+            .map(|(id, name)| {
+                let me = if Some(*id) == e.asker {
+                    " (요청한 사용자)"
+                } else {
+                    ""
+                };
+                format!("- {id}, {}{me}\n", Value::from(one_line(name)))
+            })
             .collect();
         s.push_str(&fence("사용자", &list));
         s.push('\n');
