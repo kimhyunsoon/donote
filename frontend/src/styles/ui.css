@@ -35,6 +35,10 @@
   background: var(--panel);
 }
 
+/* 글 안의 주소. 편집하는 칸에서는 칠하기만 한다 */
+.link { color: var(--menc); text-decoration: underline; text-underline-offset: 3px; }
+::highlight(link) { color: var(--menc); text-decoration: underline; text-underline-offset: 3px; }
+
 /* 구분 색 */
 .g1 { background: var(--g1); } .g2 { background: var(--g2); } .g3 { background: var(--g3); } .g4 { background: var(--g4); }
 .g5 { background: var(--g5); } .g6 { background: var(--g6); } .g7 { background: var(--g7); } .g8 { background: var(--g8); }

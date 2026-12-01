@@ -1,16 +1,20 @@
 <script lang="ts">
   import { mount, unmount, untrack } from 'svelte';
+  import { linksIn, type Link } from '../lib/links';
   import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
   import { clean, follow, oneLine, samePieces, splice, textOf } from '../lib/pieces';
   import Pieces from '../parts/Pieces.svelte';
   import * as dom from './dom';
+  import { paintLinks } from './link-paint';
 
   interface Props {
     page: Pick<Page, 'pages' | 'files' | 'users'>;
     pieces: readonly Piece[];
     /** 줄바꿈을 넣을 수 있는지 */
     breaks: boolean;
+    /** 주소를 누르면 열지 */
+    links?: boolean;
     label: string;
     placeholder?: string;
     readonly?: boolean;
@@ -32,7 +36,7 @@
     oncompose?: (on: boolean) => void;
   }
   let {
-    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, oncompose,
+    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, oncompose,
   }: Props = $props();
 
   let composing = false;
@@ -40,6 +44,30 @@
   let names = '';
   let mounted: Record<string, unknown>[] = [];
   let empty = $state(true);
+  let found: { link: Link; range: Range }[] = [];
+  let over = $state(false);
+
+  function relink(): void {
+    if (!el) return;
+    const root = el;
+    const list = links ? linksIn(textOf(dom.read(root))) : [];
+    const next = list.map((link) => ({ link, range: dom.rangeOf(root, link.from, link.to) }));
+    paintLinks(found.map((f) => f.range), next.map((f) => f.range));
+    found = next;
+    if (next.length === 0) over = false;
+  }
+
+  function linkAt(e: MouseEvent): Link | undefined {
+    const hit = (r: DOMRect): boolean => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return found.find((f) => [...f.range.getClientRects()].some(hit))?.link;
+  }
+
+  function onclick(e: MouseEvent): void {
+    // 글을 고르던 중이면 열지 않는다
+    if (e.button !== 0 || e.detail !== 1 || e.shiftKey || composing || getSelection()?.isCollapsed === false) return;
+    const link = linkAt(e);
+    if (link) window.open(link.href, '_blank', 'noopener,noreferrer');
+  }
 
   // 조각에 보이는 이름. 이름이 바뀌면 다시 그린다
   const wanted = $derived(
@@ -75,6 +103,7 @@
     shown = pieces;
     names = wanted;
     empty = pieces.length === 0;
+    relink();
     if (at) {
       const now = textOf(pieces);
       dom.select(el, follow(before, now, at.from), follow(before, now, at.to));
@@ -98,6 +127,8 @@
 
   $effect(() => () => {
     drop();
+    paintLinks(found.map((f) => f.range), []);
+    found = [];
     composed();
   });
 
@@ -121,6 +152,7 @@
     if (!composing) dom.addTail(el);
     const next = dom.read(el);
     empty = next.length === 0;
+    relink();
     if (shown && samePieces(shown, next)) return;
     shown = next;
     onchange(next);
@@ -149,6 +181,7 @@
     dom.render(el, next, draw);
     shown = next;
     empty = next.length === 0;
+    relink();
     dom.select(el, caretAt);
     onchange(next);
   }
@@ -234,6 +267,7 @@
 <div
   class="line"
   class:empty
+  class:over
   bind:this={el}
   contenteditable={readonly ? 'false' : 'true'}
   role="textbox"
@@ -249,6 +283,9 @@
   oncompositionend={settle}
   onpaste={paste}
   ondrop={(e) => e.preventDefault()}
+  {onclick}
+  onmousemove={(e) => (over = found.length > 0 && linkAt(e) !== undefined)}
+  onmouseleave={() => (over = false)}
   onfocus={() => onfocus?.()}
   onblur={() => {
     composing = false;
@@ -260,6 +297,7 @@
 
 <style>
   .line { position: relative; min-height: 1.65em; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); }
+  .line.over { cursor: pointer; }
   .line.empty::before { content: attr(data-placeholder); position: absolute; color: var(--sub); opacity: 0.75; pointer-events: none; }
   .line :global(.atom) { white-space: normal; }
 </style>

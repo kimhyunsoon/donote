@@ -116,6 +116,13 @@ export function select(root: HTMLElement, from: number, to = from): void {
   s.setBaseAndExtent(a, x, b, y);
 }
 
+export function rangeOf(root: HTMLElement, from: number, to: number): Range {
+  const r = document.createRange();
+  r.setStart(...place(root, from));
+  r.setEnd(...place(root, to));
+  return r;
+}
+
 export function rangeAt(root: HTMLElement, at: number): Range {
   const r = document.createRange();
   const [n, i] = place(root, at);

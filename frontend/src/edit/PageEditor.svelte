@@ -765,6 +765,7 @@
       page={editor.page}
       pieces={titlePieces}
       breaks={false}
+      links={false}
       label="제목"
       placeholder="제목 없음"
       onchange={(c) => editor.setTitle(textOf(c))}
