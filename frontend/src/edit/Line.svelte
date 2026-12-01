@@ -1,0 +1,233 @@
+<script lang="ts">
+  import { mount, unmount, untrack } from 'svelte';
+  import { own, titleOf, type Page, type Piece } from '../lib/page';
+  import { clean, oneLine, samePieces, splice, textOf } from '../lib/pieces';
+  import Pieces from '../parts/Pieces.svelte';
+  import * as dom from './dom';
+
+  interface Props {
+    page: Pick<Page, 'pages' | 'files' | 'users'>;
+    pieces: readonly Piece[];
+    /** 줄바꿈을 넣을 수 있는지 */
+    breaks: boolean;
+    label: string;
+    placeholder?: string;
+    readonly?: boolean;
+    el?: HTMLElement;
+    onchange: (pieces: Piece[]) => void;
+    /** 조합 중이 아닐 때 눌린 키. 쓴 키면 preventDefault 한다 */
+    onkey?: (e: KeyboardEvent, at: dom.Span) => void;
+    onenter?: (at: dom.Span) => void;
+    /** 조합이 아닌 글자를 넣은 뒤의 커서 자리 */
+    ontyped?: (at: number) => void;
+    /** 글이나 커서가 바뀐 뒤. 조합 중에도 부른다 */
+    onmoved?: (at: number) => void;
+    onpaste?: (text: string, at: dom.Span) => void;
+    onfocus?: () => void;
+    onblur?: () => void;
+  }
+  let {
+    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur,
+  }: Props = $props();
+
+  let composing = false;
+  let shown: readonly Piece[] | null = null;
+  let names = '';
+  let mounted: Record<string, unknown>[] = [];
+  let empty = $state(true);
+
+  // 조각에 보이는 이름. 이름이 바뀌면 다시 그린다
+  const wanted = $derived(
+    pieces
+      .map((p) => {
+        if (typeof p === 'string') return '';
+        if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
+        if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
+        return 'user' in p ? (own(page.users, String(p.user)) ?? '') : p.remind;
+      })
+      .join('\n'),
+  );
+
+  function drop(): void {
+    for (const m of mounted) void unmount(m);
+    mounted = [];
+  }
+
+  function draw(p: Exclude<Piece, string>): HTMLElement {
+    const host = document.createElement('span');
+    host.className = 'atom';
+    mounted.push(mount(Pieces, { target: host, props: { page: page as Page, pieces: [p] } }));
+    return host;
+  }
+
+  function paint(): void {
+    if (!el) return;
+    const at = document.activeElement === el ? dom.selection(el) : null;
+    drop();
+    dom.render(el, pieces, draw);
+    shown = pieces;
+    names = wanted;
+    empty = pieces.length === 0;
+    if (at) {
+      const end = textOf(pieces).length;
+      dom.select(el, Math.min(at.from, end), Math.min(at.to, end));
+    }
+  }
+
+  function sync(): void {
+    if (!el || composing) return;
+    if (shown !== null && names === wanted && (shown === pieces || samePieces(shown, pieces))) {
+      shown = pieces;
+      return;
+    }
+    paint();
+  }
+
+  $effect(() => {
+    void pieces;
+    void wanted;
+    if (el) untrack(sync);
+  });
+
+  $effect(() => drop);
+
+  function changed(): void {
+    if (!el) return;
+    if (!composing) dom.addTail(el);
+    const next = dom.read(el);
+    empty = next.length === 0;
+    if (shown && samePieces(shown, next)) return;
+    shown = next;
+    onchange(next);
+  }
+
+  function caret(): number {
+    return (el && dom.selection(el)?.to) ?? 0;
+  }
+
+  /** 커서를 둔다. 음수는 끝에서부터 센다 */
+  export function focus(at = 0, to = at): void {
+    if (!el) return;
+    sync();
+    const end = textOf(dom.read(el)).length;
+    const fit = (n: number): number => Math.max(0, Math.min(end, n < 0 ? end + 1 + n : n));
+    el.focus({ preventScroll: true });
+    dom.select(el, fit(at), fit(to));
+    el.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** 글을 바꾸고 커서를 둔다 */
+  function replace(at: dom.Span, put: Piece[], caretAt: number): void {
+    if (!el) return;
+    const next = splice(dom.read(el), at.from, at.to, put);
+    drop();
+    dom.render(el, next, draw);
+    shown = next;
+    empty = next.length === 0;
+    dom.select(el, caretAt);
+    onchange(next);
+  }
+
+  export function insert(at: dom.Span, put: readonly Piece[]): void {
+    replace(at, [...put], at.from + textOf(put).length);
+    onmoved?.(caret());
+  }
+
+  function onbeforeinput(e: InputEvent): void {
+    if (readonly) return e.preventDefault();
+    const busy = composing || e.isComposing;
+    const t = e.inputType;
+    if (t === 'insertParagraph' || t === 'insertLineBreak') {
+      e.preventDefault();
+      const at = el && dom.selection(el);
+      if (busy || !at) return;
+      if (t === 'insertParagraph') onenter?.(at);
+      else if (breaks) insert(at, ['\n']);
+    } else if (t.startsWith('format') || t.startsWith('history') || t === 'insertFromDrop' || t === 'insertFromPaste') {
+      e.preventDefault();
+    }
+  }
+
+  function oninput(e: Event): void {
+    const type = (e as InputEvent).inputType ?? '';
+    const busy = composing || (e as InputEvent).isComposing;
+    changed();
+    if (!busy && type.startsWith('insert')) ontyped?.(caret());
+    onmoved?.(caret());
+  }
+
+  // 마지막 글자의 input 은 크롬에서 조합이 끝나기 전에, 파이어폭스에서 끝난 뒤에 온다
+  function settle(): void {
+    composing = false;
+    queueMicrotask(() => {
+      if (composing) return;
+      changed();
+      sync();
+      onmoved?.(caret());
+    });
+  }
+
+  function onkeydown(e: KeyboardEvent): void {
+    // 사파리는 조합을 끝내는 키에 229 만 남긴다
+    if (composing || e.isComposing || e.keyCode === 229) return;
+    const at = el && dom.selection(el);
+    if (!at) return;
+    onkey?.(e, at);
+    if (e.defaultPrevented) return;
+    // 조각을 지우는 법이 브라우저마다 달라 직접 지운다
+    if ((e.key === 'Backspace' || e.key === 'Delete') && at.from === at.to && !e.altKey && !e.metaKey) {
+      const from = e.key === 'Backspace' ? at.from - 1 : at.from;
+      if (from < 0 || !el || textOf(dom.read(el))[from] !== '￼') return;
+      e.preventDefault();
+      replace({ from, to: from + 1 }, [], from);
+    }
+  }
+
+  function onselection(): void {
+    if (el && document.activeElement === el && !composing) onmoved?.(caret());
+  }
+
+  function paste(e: ClipboardEvent): void {
+    e.preventDefault();
+    const text = clean(e.clipboardData?.getData('text/plain') ?? '');
+    const at = el && dom.selection(el);
+    if (readonly || !at || text === '') return;
+    if (onpaste) onpaste(text, at);
+    else insert(at, breaks ? [text] : oneLine([text]));
+  }
+</script>
+
+<svelte:document onselectionchange={onselection} />
+
+<!-- 안의 글은 edit/dom.ts 가 그린다 -->
+<div
+  class="line"
+  class:empty
+  bind:this={el}
+  contenteditable={readonly ? 'false' : 'true'}
+  role="textbox"
+  tabindex="0"
+  aria-label={label}
+  aria-multiline={breaks}
+  data-placeholder={placeholder}
+  spellcheck="false"
+  {onbeforeinput}
+  {oninput}
+  {onkeydown}
+  oncompositionstart={() => (composing = true)}
+  oncompositionend={settle}
+  onpaste={paste}
+  ondrop={(e) => e.preventDefault()}
+  onfocus={() => onfocus?.()}
+  onblur={() => {
+    composing = false;
+    changed();
+    onblur?.();
+  }}
+></div>
+
+<style>
+  .line { position: relative; min-height: 1.65em; outline: none; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--ink); }
+  .line.empty::before { content: attr(data-placeholder); position: absolute; color: var(--sub); opacity: 0.75; pointer-events: none; }
+  .line :global(.atom) { white-space: normal; }
+</style>

@@ -3,8 +3,11 @@
   import { BLOCK_ITEMS, REQUEST_ITEMS } from '../lib/block-menu';
   import type { ColumnType } from '../lib/columns';
   import { dateLabel } from '../lib/dates';
+  import Line from '../edit/Line.svelte';
   import { COLORS, type Kind } from '../lib/kinds';
   import { filterItems } from '../lib/menu';
+  import type { Piece } from '../lib/page';
+  import { textOf } from '../lib/pieces';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { confirm } from '../stores/confirm.svelte';
   import type { HomeView } from '../stores/prefs.svelte';
@@ -76,6 +79,9 @@
   let push = $state(true);
   let ask = $state('');
   let last = $state('');
+  let line = $state.raw<Piece[]>(['기본은 텍스트. ', { user: 1 }, ' 을 부를 수 있다.']);
+  let enters = $state(0);
+  let typed = $state('');
   let count = 0;
   let kinds = $state.raw<Kind[]>([
     { id: 'k1', name: '조명', color: 1 },
@@ -173,6 +179,24 @@
         <div class="blk line"><Icon name="island" /><span class="pageref">제주 답사</span></div>
         <div class="blk"><span class="chip"><Icon name="file-pdf" />견적서.pdf<span class="sub">1.2MB</span></span></div>
       </div>
+    </section>
+
+    <section class="new">
+      <h2 class="lab">글 칸 (엔터와 넣은 글자를 아래에 적는다)</h2>
+      <div class="frame" id="line">
+        <Line
+          page={{ pages: {}, files: {}, users: { 1: '수진' } }}
+          pieces={line}
+          breaks
+          label="글"
+          placeholder="글을 쓰는 자리"
+          onchange={(p) => (line = p)}
+          onenter={() => (enters += 1)}
+          ontyped={(at) => (typed = textOf(line).slice(0, at).slice(-1))}
+        />
+      </div>
+      <p class="sub">엔터 <span id="enters">{enters}</span>, 넣은 글자 <span id="typed">{typed}</span></p>
+      <p class="sub" id="pieces">{JSON.stringify(line)}</p>
     </section>
 
     <section>

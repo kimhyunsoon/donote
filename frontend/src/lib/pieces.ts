@@ -1,0 +1,57 @@
+import type { Piece } from './page';
+
+// 글 조각의 자리는 글자 하나가 1, 글자가 아닌 조각 하나가 1 이다
+
+export function lengthOf(pieces: readonly Piece[]): number {
+  return pieces.reduce((n, p) => n + (typeof p === 'string' ? p.length : 1), 0);
+}
+
+/** 이웃한 글자는 합치고 빈 글자는 뺀다. 저장되는 모양과 같다 */
+export function tidy(pieces: readonly Piece[]): Piece[] {
+  const out: Piece[] = [];
+  for (const p of pieces) {
+    const last = out.at(-1);
+    if (typeof p !== 'string') out.push(p);
+    else if (p === '') continue;
+    else if (typeof last === 'string') out[out.length - 1] = last + p;
+    else out.push(p);
+  }
+  return out;
+}
+
+export function slice(pieces: readonly Piece[], from: number, to = Infinity): Piece[] {
+  const out: Piece[] = [];
+  let at = 0;
+  for (const p of pieces) {
+    const n = typeof p === 'string' ? p.length : 1;
+    const a = Math.max(0, from - at);
+    const b = Math.min(n, to - at);
+    if (b > a) out.push(typeof p === 'string' ? p.slice(a, b) : p);
+    at += n;
+  }
+  return out;
+}
+
+/** from 부터 to 앞까지를 바꾼다 */
+export function splice(pieces: readonly Piece[], from: number, to: number, put: readonly Piece[] = []): Piece[] {
+  return tidy([...slice(pieces, 0, from), ...put, ...slice(pieces, to)]);
+}
+
+/** 글자만. 글자가 아닌 조각은 한 글자로 센다 */
+export function textOf(pieces: readonly Piece[]): string {
+  return pieces.map((p) => (typeof p === 'string' ? p : '￼')).join('');
+}
+
+export function samePieces(a: readonly Piece[], b: readonly Piece[]): boolean {
+  return a === b || JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
+}
+
+/** 줄바꿈을 저장하지 못하는 블럭에 넣을 모양 */
+export function oneLine(pieces: readonly Piece[]): Piece[] {
+  return pieces.map((p) => (typeof p === 'string' ? p.replace(/\n/g, ' ') : p));
+}
+
+/** 저장할 수 없는 제어 문자를 뺀 글 */
+export function clean(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+}
