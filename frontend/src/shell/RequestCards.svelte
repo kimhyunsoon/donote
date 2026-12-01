@@ -26,6 +26,14 @@
 
   let reverting = $state<number | null>(null);
   let over = $state(false);
+  let height = $state(0);
+
+  // 떠 있는 알림이 카드를 가리지 않게 한다
+  $effect(() => {
+    const root = document.documentElement;
+    root.style.setProperty('--cards', list.length > 0 ? `${height}px` : '0px');
+    return () => root.style.removeProperty('--cards');
+  });
 
   // 보고 있거나 눌러 들어온 동안에는 닫지 않는다
   $effect(() => {
@@ -50,6 +58,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="cards"
+  bind:offsetHeight={height}
   onpointerenter={() => (over = true)}
   onpointerleave={() => (over = false)}
   onfocusin={() => (over = true)}

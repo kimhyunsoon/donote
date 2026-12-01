@@ -10,7 +10,7 @@
   let { ready, onsend, children }: Props = $props();
 </script>
 
-<div class="ask">
+<div class="ask" data-anchor>
   <div class="field">{@render children()}</div>
   <button type="button" aria-label="보내기" disabled={!ready} onclick={onsend}></button>
 </div>

@@ -116,7 +116,8 @@
     overscroll-behavior: contain;
     padding: 6px max(var(--gutter), env(safe-area-inset-right)) 32px max(var(--gutter), env(safe-area-inset-left));
   }
-  .ask > :global(.cards:not(:empty)) { margin-bottom: 12px; max-height: 60dvh; overflow-y: auto; }
+  /* 굴리는 칸이 그림자를 자르지 않게 한다 */
+  .ask > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
   .follow { display: flex; align-items: center; gap: 8px; padding: 0 8px 4px 20px; font-size: var(--fs-small); }
   .follow .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ask { flex-shrink: 0; padding: 8px max(16px, env(safe-area-inset-right)) max(22px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }

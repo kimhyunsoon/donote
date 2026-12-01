@@ -85,7 +85,7 @@
 
 <h1 class="disp">설정</h1>
 <SettingsView
-  push={push.state === 'on' ? true : push.state === 'off' && !turning ? false : push.state === 'off' ? true : null}
+  push={push.state === 'on' ? true : push.state === 'off' ? turning : null}
   pushNote={NOTES[push.state] ?? ''}
   {theme}
   home={prefs.home}

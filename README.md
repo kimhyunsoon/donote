@@ -30,7 +30,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 마지막으로 고친 때는 그 문서를 바꾼 커밋과 쌓인 편집에서 본다. `GET /api/home` 은 모든 페이지의 앞부분과 이 때를 준다.
 
-저장한 뒤에는 열린 화면에 소켓(`GET /api/socket`, `backend/src/socket.rs`)으로 알린다. `{"page", "blocks", "rev"}` 만 보내고 내용은 싣지 않는다. 페이지의 이름이나 자리가 바뀌었으면 `"tree": true` 가 붙고, 지운 페이지는 `rev` 가 null 이다. 고친 탭(`X-Tab`)에는 보내지 않는다. 로그인한 같은 출처의 화면만 이을 수 있고 세션이 끝나면 끊는다. 밀린 알림은 쌓아 두지 않고 그 기기를 끊는다. 30초마다 `{}` 를 보내 이어져 있음을 알린다. 프록시는 화면이 연 주소의 Host 를 그대로 넘겨야 한다.
+저장한 뒤에는 열린 화면에 소켓(`GET /api/socket`, `backend/src/socket.rs`)으로 알린다. `{"page", "blocks", "rev"}` 만 보내고 내용은 싣지 않는다. 요청의 상태나 하는 일이 바뀌면 `{"job"}`, 알림이 생기거나 읽히면 그 사용자에게만 `{"notice"}` 를 보낸다. 페이지의 이름이나 자리가 바뀌었으면 `"tree": true` 가 붙고, 지운 페이지는 `rev` 가 null 이다. 고친 탭(`X-Tab`)에는 보내지 않는다. 로그인한 같은 출처의 화면만 이을 수 있고 세션이 끝나면 끊는다. 밀린 알림은 쌓아 두지 않고 그 기기를 끊는다. 30초마다 `{}` 를 보내 이어져 있음을 알린다. 프록시는 화면이 연 주소의 Host 를 그대로 넘겨야 한다.
 
 저장소에 문서가 아닌 파일이 있으면 아무것도 쓰지 않는다. 옛 형식(`.md`, `.cal.json`)의 저장소는 `donote-convert` 로 바꾼다. 전후를 견준 결과가 다르면 커밋하지 않는다.
 
@@ -44,9 +44,13 @@ cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 
 ## 요청
 
-프롬프트 하나가 작업 하나이고 한 번에 하나씩 처리한다(`backend/src/jobs`). 문서 사본을 만들어 실행기(`donote-agent`, `backend/src/agent`)에 시키고, 결과를 검사기에 통과시킨 뒤 커밋한다(작성자 `claude`, 본문에 작업 번호). 처리하는 동안 문서가 바뀌었으면 줄 단위로 합치고, 겹치면 원본을 그대로 둔다. 되돌리기는 그 커밋만 거꾸로 합친 새 커밋이다.
+요청 하나가 작업 하나이고 한 번에 하나씩 처리한다(`backend/src/jobs`). 텍스트 블럭의 요청은 그 블럭의 글을 서버가 읽어 시작하고, AI 창과 모바일의 요청은 글 조각을 보낸다. 문서 사본을 만들어 실행기(`donote-agent`, `backend/src/agent`)에 시키고, 결과를 검사기에 통과시킨 뒤 커밋한다(작성자 `claude`, 본문에 작업 번호). 검사 오류는 문장으로 돌려주어 고치게 한다.
 
-실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다. 화면에서는 요청을 보낼 수 없다.
+처리하는 동안 문서가 바뀌었으면 블럭, 행, 칸, 열마다 id 로 합친다(`backend/src/docs/mix.rs`). 같은 곳을 다르게 바꿨으면 사용자가 고친 것을 남기고 몇 곳인지 알린다. 합친 것이 검사를 통과하지 못하거나 넣을 것이 남지 않으면 원본을 그대로 둔다. 요청을 적은 블럭은 같은 커밋에서 서버가 뺀다. 그사이 글을 고쳤으면 남기고, 답변만 있으면 건드리지 않는다. 되돌리기는 그 커밋만 거꾸로 합친 새 커밋이고, 뒤에 같은 곳이 바뀌었으면 하지 않는다.
+
+요청 글에 직접 넣은 이미지, PDF, 글 파일(UTF-8)만 사본의 `files/` 에 복사해 읽게 한다. 다른 종류는 이름만 준다. 웹을 보는 동안에는 치우고 끝나면 사본째 지운다. 이어서 요청할 때만 앞의 대화를 잇는다.
+
+실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다.
 
 시험(`backend/tests/jobs.rs`)은 backend 와 실행기를 실제로 띄우고 claude 만 `tests/fake/claude.sh` 로 바꾼다.
 
@@ -56,12 +60,24 @@ cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 | `WORK_DIR` | 둘 다 | backend 는 데이터 폴더의 `work`, 실행기는 `/work` |
 | `AGENT_URL` | backend | `http://127.0.0.1:4448` |
 | `JOB_SECONDS` | backend | 600 |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | backend | 없음. 셋 다 있어야 푸시를 보낸다 |
+| `MENTION_MS`, `PUSH_MS` | backend | 5000, 4000 |
 | `COMMIT_SECONDS` | backend | 30 |
 | `SOCKET_SECONDS` | backend | 30 |
 | `DONOTE_MODEL` | 실행기 | `sonnet` |
 | `CLAUDE_BIN`, `RULES_FILE` | 실행기 | `claude`, `/app/rules.md` |
 | `BACKUP_URL` | backend | 없음. 없으면 백업하지 않는다 |
 | `BACKUP_SSH_DIR` | backend | 없음. 백업용 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더 |
+
+## 알림
+
+멘션과 리마인더 둘이고 `backend/src/notices` 에 있다. 자리는 블럭 id 이거나 `표 행 열` 이라 페이지를 옮겨도 같다.
+
+멘션은 저장하기 전과 뒤의 문서를 견줘 새로 들어간 것만 `mentions` 표에 적고, 5초 동안 그 문서를 고치지 않으면(길어도 60초) 알린다. 그 전에 지우면 알리지 않는다. 한 번 적힌 자리는 다시 알리지 않고, 블럭을 나누거나 이어서 자리만 바뀐 것과 되돌려 돌아온 것도 알리지 않는다.
+
+리마인더의 예약은 따로 적지 않는다. 1분마다 지금 문서에서 마지막으로 확인한 때(`reminder_clock`)와 지금 사이의 것을 찾아 모든 사용자에게 알리고 `reminded` 에 적는다. 꺼져 있던 동안의 것은 켜질 때 한 번 나온다. 넣을 때 이미 지난 때면 알리지 않는다.
+
+화면을 보고 있던 기기는 봤다고 답하고(`/api/notices/:id/seen`), 답이 없는 기기에만 4초 뒤 푸시를 보낸다. 실패하면 `pushes` 에 남겨 다시 보내고 404 와 410 이면 구독을 지운다. 구독은 사용자의 것이고 로그아웃하면 지운다. VAPID 열쇠는 P-256 이고 base64url 로 적는다. 열쇠를 바꾸면 기기마다 설정에서 다시 켜거나 앱을 다시 열어야 한다.
 
 ## 백업
 
@@ -85,7 +101,7 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 
 폭 1024px 이상은 `frontend/src/desktop`, 미만은 `frontend/src/mobile` 의 틀을 쓴다. 두 틀이 함께 쓰는 화면은 `shell/`, 부품은 `ui/`, 문서 조각은 `parts/` 에 있다.
 
-블럭 편집은 `edit/` 에 있고 1024px 이상에서만 한다(모바일은 열람과 체크박스). 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다. 표의 내용 칸(`edit/Cell.svelte`)은 고칠 때만 글 칸이 된다. 여러 블럭은 끌기, Shift+화살표, Shift+클릭, Ctrl+A 두 번으로 고르고 옮기기, 지우기, 복사를 함께 한다.
+블럭 편집은 `edit/` 에 있고 1024px 이상에서만 한다(모바일은 열람과 체크박스와 프롬프트). 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다. 표의 내용 칸(`edit/Cell.svelte`)은 고칠 때만 글 칸이 된다. 여러 블럭은 끌기, Shift+화살표, Shift+클릭, Ctrl+A 두 번으로 고르고 옮기기, 지우기, 복사를 함께 한다.
 
 저장은 `stores/editor.svelte.ts` 가 화면의 블럭과 마지막으로 저장된 블럭을 견줘 다른 것만 연산으로 보낸다. 글자는 0.4초 멈추면 보낸다. 409 이면 페이지를 다시 읽어 블럭마다 합치고(`lib/merge.ts`), 같은 글을 다르게 바꿨을 때만 어느 쪽을 쓸지 고르게 한다. 보내지 못한 글은 페이지를 떠나도 메모리에 남고 연결되면 다시 보낸다.
 
@@ -94,6 +110,8 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 표는 블럭과 함께 편집 상태에 있고 되돌리기도 함께 한다. 저장할 연산을 만들고(`lib/table.ts`) 다른 곳의 변경과 칸마다 합치는 일(`lib/table-merge.ts`)은 화면과 떨어져 있다. 같은 칸을 다르게 고쳤거나 고치던 행과 열이 지워지면 표 위의 상자에서 고르게 한다. 정렬과 필터, 캘린더의 기준 열은 문서가 아니라 기기에 둔다(`stores/table-looks.svelte.ts`). 고치는 동안에는 보이는 행의 순서를 붙들어 둔다. 모바일은 표와 캘린더를 카드로 보이고 상태만 누를 수 있다.
 
 올리는 중인 파일은 화면에만 있는 블럭(`upload`)이나 글 조각(`up`)이고 저장하는 연산에서 빠진다. 다 올라가면 같은 자리의 파일이 되어 저장된다. 올리는 일은 `stores/uploads.svelte.ts` 가 하므로 다른 페이지로 옮겨 가도 이어지고, 문서에서 빠지면 멈추고 되돌리면 다시 올린다. 연결이나 로그인이 끊기면 돌아온 뒤에 이어서 올린다.
+
+요청은 `stores/requests.svelte.ts` 가 화면 바깥에서 들고 있다. 처리하는 블럭은 잠그고(`stores/locks.svelte.ts`) 진행을 보인다. 이 기기에서 보낸 것은 기억해 두어 새로 고치거나 다시 들어와도 결과 카드를 띄운다. 바뀐 블럭과 행은 `stores/lit.svelte.ts` 로 잠시 비춘다. 움직임의 길이와 속도는 `tokens.css` 에 있고 `lib/motion.ts` 가 읽는다.
 
 사진을 크게 보는 화면(`ui/Viewer.svelte`)은 두 틀이 함께 쓰고, 열린 페이지의 사진을 블럭 순서로 모은다(`stores/viewer.svelte.ts`). CSP 가 같은 출처만 허용하므로 이미지는 `blob:` 이나 `data:` 로 보이지 않는다.
 

@@ -28,6 +28,7 @@
   let line: Line | undefined = $state();
   let lineEl: HTMLElement | undefined = $state();
   let root: HTMLElement | undefined = $state();
+  const anchor = $derived(root?.closest<HTMLElement>('[data-anchor]') ?? root);
   let menu: Menu | undefined = $state();
   let slash = $state.raw<{ at: number; query: string } | null>(null);
   let open = $state.raw<{ what: 'ref' | 'file'; at: number; text: string } | null>(null);
@@ -131,14 +132,14 @@
   />
 </div>
 
-{#if slash && root}
-  <Popover label="넣을 것" anchor={root} focus={false} width={300} onclose={() => (slash = null)}>
+{#if slash && anchor}
+  <Popover label="넣을 것" {anchor} focus={false} width={300} onclose={() => (slash = null)}>
     <Menu bind:this={menu} label="넣을 것" {items} empty="찾는 것이 없어요" onpick={pick} onclose={() => (slash = null)} />
   </Popover>
-{:else if open?.what === 'ref' && root}
-  <PagePicker label="참조할 페이지" anchor={root} onpick={pickRef} onclose={close} />
-{:else if open?.what === 'file' && root}
-  <FilePicker anchor={root} onpick={pickFile} onclose={close} />
+{:else if open?.what === 'ref' && anchor}
+  <PagePicker label="참조할 페이지" {anchor} onpick={pickRef} onclose={close} />
+{:else if open?.what === 'file' && anchor}
+  <FilePicker {anchor} onpick={pickFile} onclose={close} />
 {/if}
 
 <style>
