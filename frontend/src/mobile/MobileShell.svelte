@@ -51,7 +51,7 @@
   </main>
 
   {#if view.name !== 'settings'}
-    <div class="ask"><PromptBar value="" disabled placeholder={view.name === 'home' ? '무엇을 바꿀까요' : '이 페이지에서 바꿀 것'} onsend={() => {}} /></div>
+    <div class="ask" data-bottom><PromptBar value="" disabled placeholder={view.name === 'home' ? '무엇을 바꿀까요' : '이 페이지에서 바꿀 것'} onsend={() => {}} /></div>
   {/if}
 </div>
 

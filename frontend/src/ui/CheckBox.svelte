@@ -3,12 +3,13 @@
     checked: boolean;
     label: string;
     disabled?: boolean;
+    tabindex?: number;
     onchange?: (checked: boolean) => void;
   }
-  let { checked, label, disabled = false, onchange }: Props = $props();
+  let { checked, label, disabled = false, tabindex, onchange }: Props = $props();
 </script>
 
-<button type="button" role="checkbox" aria-checked={checked} aria-label={label} {disabled} onclick={() => onchange?.(!checked)}>
+<button type="button" role="checkbox" aria-checked={checked} aria-label={label} {disabled} {tabindex} onclick={() => onchange?.(!checked)}>
   <span class="box" class:on={checked}></span>
 </button>
 

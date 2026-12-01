@@ -10,7 +10,12 @@ export function keepPlace(list: HTMLElement): () => void {
   const scroller = scrollerOf(list);
   if (!scroller) return () => {};
   const box = scroller.getBoundingClientRect();
-  const seen = [...list.children].flatMap((el) => {
+  // 긴 표에서는 보던 행을 지킨다
+  const lines = [...list.children].flatMap((el) => {
+    const rows = [...el.querySelectorAll('[data-row]')];
+    return rows.length > 0 ? rows : [el];
+  });
+  const seen = lines.flatMap((el) => {
     const r = el.getBoundingClientRect();
     return r.bottom > box.top && r.top < box.bottom ? [{ el, top: r.top }] : [];
   });

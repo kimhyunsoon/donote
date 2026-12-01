@@ -5,12 +5,14 @@
 
   interface Props {
     kinds: readonly Kind[];
+    /** 같은 표의 모든 구분. 새 색은 이것과 겹치지 않게 고른다 */
+    all?: readonly Kind[];
     /** 이름, 색, 순서가 바뀐 전체 목록 */
     onchange: (kinds: Kind[]) => void;
     onremove: (kind: Kind) => void;
     newId: () => string;
   }
-  let { kinds, onchange, onremove, newId }: Props = $props();
+  let { kinds, all = kinds, onchange, onremove, newId }: Props = $props();
 
   let coloring = $state<string | null>(null);
   let draft = $state('');
@@ -29,7 +31,7 @@
   function add(): void {
     const name = draft.trim();
     if (name === '' || kinds.some((k) => k.name === name)) return;
-    onchange([...kinds, { id: newId(), name, color: pickColor(kinds) }]);
+    onchange([...kinds, { id: newId(), name, color: pickColor(all) }]);
     draft = '';
   }
 

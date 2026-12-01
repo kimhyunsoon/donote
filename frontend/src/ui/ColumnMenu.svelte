@@ -7,12 +7,21 @@
   interface Props {
     type: ColumnType;
     name: string;
+    /** 별칭을 지우면 보이는 이름 */
+    auto?: string;
     /** 표 전체의 정렬 가운데 이 열의 것 */
     sort?: 'asc' | 'desc' | null;
+    focus?: boolean;
+    /** 왼쪽과 오른쪽에 다른 열이 있는지 */
+    left?: boolean;
+    right?: boolean;
+    /** 지울 수 있는지 */
+    removable?: boolean;
     onrename: (name: string) => void;
     onpick: (id: string) => void;
+    onclose?: () => void;
   }
-  let { type, name, sort = null, onrename, onpick }: Props = $props();
+  let { type, name, auto = name, sort = null, focus = false, left = false, right = false, removable = true, onrename, onpick, onclose }: Props = $props();
 
   const info = $derived(COLUMN_TYPES[type]);
   const items = $derived<MenuItem[]>([
@@ -20,16 +29,18 @@
     { id: 'desc', label: info.sort[1], checked: sort === 'desc' },
     ...(info.filter ? [{ id: 'filter', label: '필터' }] : []),
     ...(type === 'kind' ? [{ id: 'kinds', label: '구분 목록 고치기' }] : []),
+    ...(left ? [{ id: 'left', label: '왼쪽으로 옮기기', key: 'Alt ←' }] : []),
+    ...(right ? [{ id: 'right', label: '오른쪽으로 옮기기', key: 'Alt →' }] : []),
     { id: 'add', label: '오른쪽에 열 추가' },
-    { id: 'remove', label: '열 지우기', danger: true },
+    ...(removable ? [{ id: 'remove', label: '열 지우기', danger: true }] : []),
   ]);
 
   let draft = $state(untrack(() => name));
 
   function commit(): void {
     const next = draft.trim();
-    if (next === '') draft = name;
-    else if (next !== name) onrename(next);
+    if (next === '') draft = auto;
+    if (draft.trim() !== name) onrename(draft.trim());
   }
 </script>
 
@@ -43,7 +54,7 @@
     onkeydown={(e) => e.key === 'Enter' && !e.isComposing && e.currentTarget.blur()}
   />
 </label>
-<Menu label="열 메뉴" {items} {onpick} />
+<Menu label="열 메뉴" {items} {focus} {onpick} {onclose} />
 
 <style>
   .alias { display: flex; align-items: center; gap: 12px; min-height: var(--tap); padding: 0 10px; border-radius: var(--r); font-size: var(--fs-menu); }

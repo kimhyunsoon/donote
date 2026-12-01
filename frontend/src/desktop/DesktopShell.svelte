@@ -96,7 +96,7 @@
 
 <UploadCard />
 
-<div class="dock">
+<div class="dock" data-bottom>
   {#if panel}
     <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={panel === 'search' ? '찾기' : '알림'} bind:this={panelEl}>
       {#if panel === 'search'}

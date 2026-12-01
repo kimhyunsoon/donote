@@ -10,16 +10,16 @@ interface Handlers {
   onend: (after: string | null | undefined) => void;
 }
 
-/** 이 높이에 놓으면 어느 블럭 다음인지. null 은 맨 앞 */
-export function placeAt(body: HTMLElement, y: number): { after: string | null; line: number } {
+/** 이 높이에 놓으면 어느 블럭이나 행 다음인지. null 은 맨 앞 */
+export function placeAt(body: HTMLElement, y: number, what: 'block' | 'row' = 'block'): { after: string | null; line: number } {
   const top = body.getBoundingClientRect().top;
-  const rows = [...body.querySelectorAll<HTMLElement>(':scope > [data-block]')];
+  const rows = [...body.querySelectorAll<HTMLElement>(`:scope > [data-${what}]`)];
   let after: string | null = null;
   let line = 0;
   for (const el of rows) {
     const r = el.getBoundingClientRect();
     if (y < r.top + r.height / 2) break;
-    after = el.dataset.block ?? null;
+    after = el.dataset[what] ?? null;
     line = r.bottom - top;
   }
   if (after === null && rows[0]) line = rows[0].getBoundingClientRect().top - top;
@@ -35,7 +35,7 @@ const START = 5;
 const EDGE = 70;
 
 /** 손잡이를 누른 때부터 놓을 때까지 */
-export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly string[], on: Handlers): void {
+export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly string[], on: Handlers, what: 'block' | 'row' = 'block'): void {
   const grip = e.currentTarget as HTMLElement;
   const scroller = body.closest<HTMLElement>('[data-scroll]');
   const from = { x: e.clientX, y: e.clientY };
@@ -45,7 +45,7 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly stri
   let frame = 0;
 
   function find(): void {
-    const at = placeAt(body, y);
+    const at = placeAt(body, y, what);
     after = at.after;
     on.onmove({ ids, y: at.line });
   }

@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** 열린 순서. 겹쳐 열리면 나중 것부터 닫힌다 */
+  const stack: HTMLElement[] = [];
+</script>
+
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
 
@@ -25,10 +30,13 @@
   let height = $state(0);
 
   function place(): void {
-    if (!root) return;
+    // 붙은 자리가 옮겨 가는 동안에는 있던 곳에 둔다
+    if (!root || !anchor.isConnected) return;
     const a = anchor.getBoundingClientRect();
     const w = root.offsetWidth;
-    const below = window.innerHeight - a.bottom - GAP - EDGE;
+    // 아래 막대에 가리지 않게 한다
+    const bars = [...document.querySelectorAll('[data-bottom]')].map((b) => b.getBoundingClientRect().top);
+    const below = Math.min(window.innerHeight, ...bars) - a.bottom - GAP - EDGE;
     const above = a.top - GAP - EDGE;
     const wanted = root.scrollHeight + 2;
     const up = wanted > below && above > below;
@@ -39,6 +47,8 @@
 
   onMount(() => {
     if (!root) return;
+    const el = root;
+    stack.push(el);
     place();
     const watch = new ResizeObserver(place);
     watch.observe(root);
@@ -47,6 +57,7 @@
     if (host) watch.observe(host);
     if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
+      stack.splice(stack.indexOf(el), 1);
       watch.disconnect();
       if (focus && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
@@ -55,13 +66,18 @@
   function outside(e: PointerEvent): void {
     const t = e.target as Element;
     if (t.closest('dialog')) return;
-    if (!root?.contains(t) && !anchor.contains(t)) onclose();
+    if (root?.contains(t) || anchor.contains(t)) return;
+    // 이 창에서 연 창을 눌렀다
+    if (root && stack.slice(stack.indexOf(root)).some((p) => p.contains(t))) return;
+    // 쓰던 이름은 초점이 빠질 때 정해진다
+    if (root?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    onclose();
   }
 
   function onkeydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
     // 위에 모달이 떠 있으면 모달이 먼저 닫힌다
-    if (document.querySelector('dialog[open]')) return;
+    if (document.querySelector('dialog[open]') || stack.at(-1) !== root) return;
     e.preventDefault();
     onclose();
   }
