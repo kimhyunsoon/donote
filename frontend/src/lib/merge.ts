@@ -1,4 +1,4 @@
-import { allowsBreaks, bare, keyOf, ownsDocument, shapeKey, textKey } from './blocks';
+import { allowsBreaks, bare, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey } from './blocks';
 import type { Block } from './page';
 import { oneLine } from './pieces';
 
@@ -90,6 +90,15 @@ export interface Merged {
   changed: boolean;
 }
 
+const ids = (list: readonly Block[]): string[] => list.map((x) => x.id);
+
+/** 둘 다 가진 블럭의 순서가 다른지 */
+function reordered(a: readonly Block[], b: readonly Block[]): boolean {
+  const [inA, inB] = [byId(a), byId(b)];
+  return ids(a).filter((id) => inB.has(id)).join(' ') !== ids(b).filter((id) => inA.has(id)).join(' ');
+}
+
+/** main 의 순서에 other 에만 있는 것을 끼운다 */
 function weave(main: string[], other: readonly string[], wanted: ReadonlySet<string>): string[] {
   const out = [...main];
   const has = new Set(main);
@@ -111,7 +120,8 @@ function weave(main: string[], other: readonly string[], wanted: ReadonlySet<str
 
 /**
  * 내 편집과 다른 곳의 편집을 합친다. base 는 마지막으로 함께 보던 것이다.
- * sent 는 저장됐는지 모른 채 보낸 것이라, 같은 내용이 저장돼 있으면 내가 쓴 것으로 본다
+ * sent 는 저장됐는지 모른 채 보낸 것이라, 같은 내용이 저장돼 있으면 내가 쓴 것으로 본다.
+ * writing 은 쓰던 블럭이라, 다른 곳에서 지웠으면 이미 저장한 글이라도 물어본다
  */
 export function merge(
   base: readonly Block[],
@@ -119,6 +129,7 @@ export function merge(
   saved: readonly Block[],
   open: ReadonlyMap<string, Conflict>,
   sent: ReadonlyMap<string, ReadonlySet<string>>,
+  writing: string | null,
 ): Merged {
   const b = byId(base);
   const m = byId(mine);
@@ -140,7 +151,8 @@ export function merge(
       if (!was) out.set(id, my);
       else {
         changed = true;
-        if (!iChanged || ownsDocument(my)) continue;
+        const kept = iChanged || (id === writing && isWritten(my) && !isEmpty(my));
+        if (!kept || ownsDocument(my)) continue;
         out.set(id, my);
         conflicts.set(id, { saved: null });
       }
@@ -177,11 +189,72 @@ export function merge(
   }
 
   const wanted = new Set(out.keys());
-  const ids = (list: readonly Block[]): string[] => list.map((x) => x.id);
-  const common = (list: readonly Block[], other: ReadonlyMap<string, Block>): string => ids(list).filter((id) => other.has(id)).join(' ');
-  const iMoved = common(base, m) !== common(mine, b);
-  if (common(base, s) !== common(saved, b)) changed = true;
+  const iMoved = reordered(base, mine);
+  if (reordered(base, saved)) changed = true;
   const main = ids(iMoved ? mine : saved).filter((id) => wanted.has(id));
   const order = weave(main, ids(iMoved ? saved : mine), wanted);
   return { blocks: order.flatMap((id) => out.get(id) ?? []), conflicts, changed };
+}
+
+/** 이 순서로 다시 놓는다. 순서에 없는 것은 원래 이웃 곁에 둔다 */
+function arrange(list: readonly Block[], order: readonly string[]): Block[] {
+  const all = byId(list);
+  const main = order.filter((id) => all.has(id));
+  return weave(main, ids(list), new Set(all.keys())).flatMap((id) => all.get(id) ?? []);
+}
+
+export interface Withheld {
+  blocks: Block[];
+  /** 그 블럭의 글을 아직 받지 않았는지 */
+  late: boolean;
+  /** 순서를 아직 받지 않았는지 */
+  moved: boolean;
+  /** 저장된 것에는 없는 블럭을 남겨 두었는지 */
+  gone: boolean;
+}
+
+/**
+ * 조합 중인 블럭은 아직 바뀌지 않은 것으로 본다. 그 블럭의 글과 자리를 건드리면 조합이 끊긴다.
+ * 순서가 바뀌었으면 순서도 나중에 받는다
+ */
+export function withhold(base: readonly Block[], saved: readonly Block[], id: string, sent: ReadonlySet<string> | undefined): Withheld {
+  const was = base.find((b) => b.id === id);
+  const now = saved.find((b) => b.id === id);
+  const gone = was !== undefined && now === undefined;
+  const differs = was !== undefined && now !== undefined && keyOf(was) !== keyOf(now) && !sent?.has(keyOf(now));
+  let list: Block[] = differs ? saved.map((b) => (b.id === id ? was : b)) : [...saved];
+  if (gone) list.push(was);
+  const moved = reordered(base, saved);
+  if (moved) list = arrange(list, ids(base));
+  else if (gone) list = arrange(list, weave(ids(saved), ids(base), new Set([id])));
+  return { blocks: list, late: gone || differs, moved, gone };
+}
+
+/** 지난 모양에 그 뒤 다른 곳에서 바뀐 것(base 에서 saved 로)을 얹는다 */
+export function rebase(base: readonly Block[], past: readonly Block[], saved: readonly Block[]): Block[] {
+  const [b, p, s] = [byId(base), byId(past), byId(saved)];
+  const out: Block[] = [];
+  for (const old of past) {
+    const was = b.get(old.id);
+    const now = s.get(old.id);
+    if (was && !now) continue;
+    out.push(now && (!was || keyOf(was) !== keyOf(now)) ? now : old);
+  }
+  for (const now of saved) if (!p.has(now.id) && !b.has(now.id)) out.push(now);
+  const wanted = new Set(ids(out));
+  const [main, other] = reordered(base, saved) ? [saved, past] : [past, saved];
+  return arrange(out, weave(ids(main).filter((id) => wanted.has(id)), ids(other), wanted));
+}
+
+/** 이 블럭들은 지금 모양 그대로 둔다 */
+export function pin(list: readonly Block[], now: readonly Block[], keep: ReadonlySet<string>): Block[] {
+  const fixed = byId(now.filter((b) => keep.has(b.id)));
+  const out = list.map((b) => fixed.get(b.id) ?? b);
+  const has = new Set(ids(out));
+  out.push(...[...fixed.values()].filter((b) => !has.has(b.id)));
+  return arrange(out, weave(ids(list), ids(now), new Set(ids(out))));
+}
+
+export function sameBlocks(a: readonly Block[], b: readonly Block[]): boolean {
+  return a.length === b.length && a.every((x, i) => x.id === b[i]?.id && keyOf(x) === keyOf(b[i] as Block));
 }

@@ -1,7 +1,6 @@
 <script lang="ts">
-  import { allowsBreaks, isWritten } from '../lib/blocks';
+  import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
   import type { Block, Page, Piece } from '../lib/page';
-  import { textOf } from '../lib/pieces';
   import BlockView from '../parts/BlockView.svelte';
   import type { Conflict } from '../lib/merge';
   import CheckBox from '../ui/CheckBox.svelte';
@@ -28,13 +27,15 @@
     onmoved: (at: number) => void;
     onpaste: (text: string, at: Span) => void;
     onfocus: () => void;
+    onblur: () => void;
+    oncompose: (on: boolean) => void;
     /** 글 칸이 아닌 블럭과 손잡이에서 누른 키 */
     onblockkey: (e: KeyboardEvent, where: 'block' | 'grip') => void;
     ongrip: (e: PointerEvent) => void;
     onresolve: (which: 'mine' | 'saved') => void;
   }
   let {
-    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblockkey, ongrip, onresolve,
+    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur, oncompose, onblockkey, ongrip, onresolve,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -64,10 +65,6 @@
   export function element(): HTMLElement | undefined {
     return root;
   }
-
-  function plain(b: Block | null): string | null {
-    return b && 'c' in b ? textOf(b.c).replaceAll('￼', '[...]') : b ? '' : null;
-  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -95,12 +92,12 @@
     onkeydown={(e) => onblockkey(e, 'grip')}
   ></button>
   {#if conflict}
-    <ConflictChoice mine={plain(block) ?? ''} saved={plain(conflict.saved)} savedAt={page.at} onpick={onresolve} />
+    <ConflictChoice mine={plainOf(block) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={onresolve} />
   {:else if isWritten(block)}
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} /></span>
       {:else if block.t === 'bullet' || block.t === 'number'}<span class="num">{block.t === 'bullet' ? '-' : `${number}.`}</span>{/if}
-      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfocus} /></div>
+      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfocus} {onblur} {oncompose} /></div>
     </div>
   {:else}
     <BlockView {page} {block} {number} />

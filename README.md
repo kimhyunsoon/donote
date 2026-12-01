@@ -28,6 +28,8 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 마지막으로 고친 때는 그 문서를 바꾼 커밋과 쌓인 편집에서 본다. `GET /api/home` 은 모든 페이지의 앞부분과 이 때를 준다.
 
+저장한 뒤에는 열린 화면에 소켓(`GET /api/socket`, `backend/src/socket.rs`)으로 알린다. `{"page", "blocks", "rev"}` 만 보내고 내용은 싣지 않는다. 페이지의 이름이나 자리가 바뀌었으면 `"tree": true` 가 붙고, 지운 페이지는 `rev` 가 null 이다. 고친 탭(`X-Tab`)에는 보내지 않는다. 로그인한 같은 출처의 화면만 이을 수 있고 세션이 끝나면 끊는다. 밀린 알림은 쌓아 두지 않고 그 기기를 끊는다. 30초마다 `{}` 를 보내 이어져 있음을 알린다. 프록시는 화면이 연 주소의 Host 를 그대로 넘겨야 한다.
+
 저장소에 문서가 아닌 파일이 있으면 아무것도 쓰지 않는다. 옛 형식(`.md`, `.cal.json`)의 저장소는 `donote-convert` 로 바꾼다. 전후를 견준 결과가 다르면 커밋하지 않는다.
 
 ```sh
@@ -53,6 +55,7 @@ cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 | `AGENT_URL` | backend | `http://127.0.0.1:4448` |
 | `JOB_SECONDS` | backend | 600 |
 | `COMMIT_SECONDS` | backend | 30 |
+| `SOCKET_SECONDS` | backend | 30 |
 | `DONOTE_MODEL` | 실행기 | `sonnet` |
 | `CLAUDE_BIN`, `RULES_FILE` | 실행기 | `claude`, `/app/rules.md` |
 | `BACKUP_URL` | backend | 없음. 없으면 백업하지 않는다 |
@@ -83,6 +86,8 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 블럭 편집은 `edit/` 에 있고 1024px 이상에서만 한다(모바일은 열람과 체크박스). 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다. 여러 블럭은 끌기, Shift+화살표, Shift+클릭, Ctrl+A 두 번으로 고르고 옮기기, 지우기, 복사를 함께 한다.
 
 저장은 `stores/editor.svelte.ts` 가 화면의 블럭과 마지막으로 저장된 블럭을 견줘 다른 것만 연산으로 보낸다. 글자는 0.4초 멈추면 보낸다. 409 이면 페이지를 다시 읽어 블럭마다 합치고(`lib/merge.ts`), 같은 글을 다르게 바꿨을 때만 어느 쪽을 쓸지 고르게 한다. 보내지 못한 글은 페이지를 떠나도 메모리에 남고 연결되면 다시 보낸다.
+
+다른 곳의 변경은 `stores/socket.svelte.ts` 가 알림으로 받고 `stores/sync.svelte.ts` 가 모아서 열린 페이지, 보내지 못한 글이 남은 페이지, 목록을 기존 API 로 다시 읽는다. 이어지거나 화면으로 돌아오면 모두 다시 읽는다. 소켓이 끊겨도 편집은 막지 않고 30초마다 다시 읽는다. 다시 읽은 것은 저장할 때와 같은 방법으로 합친다. 조합 중인 블럭은 조합이 끝난 뒤에 합치고, 글을 쓰는 중이면 저장한 뒤에 합친다. 되돌리기 기록에는 다른 곳의 변경을 얹어 되돌려도 그 변경은 남는다.
 
 색과 글자 크기는 `styles/tokens.css` 에만 적는다. 구분 색의 번호는 문서에 저장되므로 순서를 바꾸지 않는다. 부품은 개발 서버의 http://localhost:4447/dev.html 에서 한꺼번에 본다(빌드에는 들어가지 않는다).
 

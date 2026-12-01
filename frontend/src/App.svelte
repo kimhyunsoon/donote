@@ -10,6 +10,8 @@
   import { pages } from './stores/pages.svelte';
   import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
+  import { socket } from './stores/socket.svelte';
+  import { sync } from './stores/sync.svelte';
   import { viewport } from './stores/viewport.svelte';
   import Confirm from './ui/Confirm.svelte';
   import Toast from './ui/Toast.svelte';
@@ -32,15 +34,14 @@
     untrack(() => (view.name === 'page' ? void pages.open(view.id) : pages.leave()));
   });
 
-  // 문서가 바뀌면 보이던 것도 새 내용으로 바꾼다
-  let seen: string | undefined;
+  // 다른 곳의 변경을 받는다
   $effect(() => {
-    if (library.state !== 'ready') return;
-    const { rev } = library.tree;
-    if (rev === seen) return;
-    const first = seen === undefined;
-    seen = rev;
-    if (!first) untrack(() => void pages.refresh());
+    const on = session.state === 'in';
+    untrack(() => (on ? socket.start() : socket.stop()));
+  });
+
+  $effect(() => {
+    if (!network.down) untrack(() => socket.wake());
   });
 
   // 끊긴 동안 보내지 못한 글을 이어서 보낸다
@@ -53,7 +54,9 @@
   }
 
   function onvisibilitychange(): void {
-    if (document.visibilityState === 'visible' && session.state === 'in') void library.load();
+    if (document.visibilityState !== 'visible' || session.state !== 'in') return;
+    sync.all();
+    socket.wake();
   }
 
   const blocked = $derived(network.down || session.state === 'unreachable');

@@ -1,4 +1,5 @@
 import { session } from '../stores/session.svelte';
+import { TAB } from './tab';
 
 /** 화면에 그대로 보여도 되는 문구만 담는다 */
 export class ApiError extends Error {
@@ -33,7 +34,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     res = await fetch(path, {
       credentials: 'same-origin',
       ...init,
-      headers: jsonBody ? { 'Content-Type': 'application/json' } : undefined,
+      // 고친 탭에는 서버가 알리지 않는다
+      headers: { ...(jsonBody && { 'Content-Type': 'application/json' }), ...(init?.method !== undefined && { 'X-Tab': TAB }) },
     });
   } catch {
     throw new ApiError(0, '서버에 연결할 수 없어요');

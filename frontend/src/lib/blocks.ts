@@ -1,5 +1,5 @@
 import type { Block, TextBlock } from './page';
-import { lengthOf, oneLine, tidy } from './pieces';
+import { lengthOf, oneLine, textOf, tidy } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
 export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' }>;
@@ -71,4 +71,9 @@ export function textKey(b: Block): string {
 /** 같은 내용이면 같은 글자 */
 export function keyOf(b: Block): string {
   return shapeKey(b) + textKey(b);
+}
+
+/** 글자만. 글이 없는 블럭은 빈 글, 블럭이 없으면 null */
+export function plainOf(b: Block | null): string | null {
+  return b && 'c' in b ? textOf(b.c).replaceAll('￼', '[...]') : b ? '' : null;
 }

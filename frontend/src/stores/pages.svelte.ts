@@ -67,22 +67,51 @@ class Pages {
     return this.#leaving;
   }
 
-  /** 보이던 내용을 둔 채 다시 불러온다 */
-  async refresh(): Promise<void> {
-    if (this.id !== null) await this.#fetch(this.id);
+  /** 연 페이지와 보내지 못한 글이 남은 페이지 */
+  ids(): string[] {
+    return [...new Set([...(this.id === null ? [] : [this.id]), ...this.#kept.keys()])];
+  }
+
+  /** 페이지 이름이 이 페이지에 보이는지 */
+  mentions(id: string, page: string): boolean {
+    return this.#kept.get(id)?.mentions(page) ?? id === page;
+  }
+
+  /** 보이던 내용을 둔 채 다시 불러온다. 이미 본 rev 면 읽지 않는다 */
+  async reload(id: string, rev?: string | null): Promise<void> {
+    if (id === this.id) return this.#fetch(id, rev ?? undefined);
+    try {
+      await this.#kept.get(id)?.refresh(rev ?? undefined);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) this.#lost(id);
+    }
   }
 
   async retry(): Promise<void> {
     this.state = 'loading';
-    await this.refresh();
+    if (this.id !== null) await this.#fetch(this.id);
   }
 
-  async #fetch(id: string): Promise<void> {
+  /** 지워진 페이지. 쓰던 글이 있으면 화면에 남긴다 */
+  #lost(id: string): void {
+    const e = this.#kept.get(id);
+    if (e && (e.dirty || e.writing !== null)) {
+      e.state = 'gone';
+      return;
+    }
+    this.#forget(id);
+    if (this.id !== id) return;
+    this.editor = null;
+    this.#broken = null;
+    this.state = 'missing';
+  }
+
+  async #fetch(id: string, rev?: string): Promise<void> {
     const seq = ++this.#seq;
     const late = (): boolean => this.id !== id || this.#seq !== seq;
     try {
       if (this.editor) {
-        await this.editor.refresh();
+        await this.editor.refresh(rev);
         return;
       }
       const page = await api<Page>(`/api/pages/${encodeURIComponent(id)}`);
@@ -90,19 +119,14 @@ class Pages {
       if (late()) return;
       if (page.blocks === null) this.#broken = page;
       else {
-        this.editor = new Editor(page, () => void library.load());
+        this.editor = new Editor(page, () => void library.load(), () => this.#lost(id));
         this.#kept.set(id, this.editor);
       }
       this.state = 'ready';
     } catch (e) {
       if (late()) return;
       if (e instanceof ApiError && e.status === 404) {
-        if (this.editor?.dirty) this.editor.state = 'gone';
-        else {
-          this.#forget(id);
-          this.editor = null;
-          this.state = 'missing';
-        }
+        this.#lost(id);
         return;
       }
       this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요';

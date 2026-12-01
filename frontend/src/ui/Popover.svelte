@@ -42,6 +42,9 @@
     place();
     const watch = new ResizeObserver(place);
     watch.observe(root);
+    // 앞에 다른 줄이 들어와도 붙은 자리를 따라간다
+    const host = anchor.closest('article');
+    if (host) watch.observe(host);
     if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
       watch.disconnect();

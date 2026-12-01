@@ -46,6 +46,18 @@ export function samePieces(a: readonly Piece[], b: readonly Piece[]): boolean {
   return a === b || JSON.stringify(tidy(a)) === JSON.stringify(tidy(b));
 }
 
+/** 글이 바뀐 뒤에 이 자리가 어디인지 */
+export function follow(from: string, to: string, at: number): number {
+  const short = Math.min(from.length, to.length);
+  let head = 0;
+  while (head < short && from[head] === to[head]) head += 1;
+  if (at <= head) return at;
+  let tail = 0;
+  while (tail < short - head && from[from.length - 1 - tail] === to[to.length - 1 - tail]) tail += 1;
+  if (at >= from.length - tail) return at + to.length - from.length;
+  return Math.min(at, to.length - tail);
+}
+
 /** 줄바꿈을 저장하지 못하는 블럭에 넣을 모양 */
 export function oneLine(pieces: readonly Piece[]): Piece[] {
   return pieces.map((p) => (typeof p === 'string' ? p.replace(/\n/g, ' ') : p));

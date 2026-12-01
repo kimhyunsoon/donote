@@ -1,7 +1,7 @@
 <script lang="ts">
   import { mount, unmount, untrack } from 'svelte';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
-  import { clean, oneLine, samePieces, splice, textOf } from '../lib/pieces';
+  import { clean, follow, oneLine, samePieces, splice, textOf } from '../lib/pieces';
   import Pieces from '../parts/Pieces.svelte';
   import * as dom from './dom';
 
@@ -25,9 +25,11 @@
     onpaste?: (text: string, at: dom.Span) => void;
     onfocus?: () => void;
     onblur?: () => void;
+    /** 조합을 시작하거나 끝낸 뒤 */
+    oncompose?: (on: boolean) => void;
   }
   let {
-    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur,
+    page, pieces, breaks, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblur, oncompose,
   }: Props = $props();
 
   let composing = false;
@@ -63,14 +65,15 @@
   function paint(): void {
     if (!el) return;
     const at = document.activeElement === el ? dom.selection(el) : null;
+    const before = at ? textOf(dom.read(el)) : '';
     drop();
     dom.render(el, pieces, draw);
     shown = pieces;
     names = wanted;
     empty = pieces.length === 0;
     if (at) {
-      const end = textOf(pieces).length;
-      dom.select(el, Math.min(at.from, end), Math.min(at.to, end));
+      const now = textOf(pieces);
+      dom.select(el, follow(before, now, at.from), follow(before, now, at.to));
     }
   }
 
@@ -89,7 +92,25 @@
     if (el) untrack(sync);
   });
 
-  $effect(() => drop);
+  $effect(() => () => {
+    drop();
+    composed();
+  });
+
+  // 조합이 끝났다고 알린다
+  let told = false;
+  function composed(): void {
+    if (!told) return;
+    told = false;
+    oncompose?.(false);
+  }
+
+  function compose(): void {
+    composing = true;
+    if (told) return;
+    told = true;
+    oncompose?.(true);
+  }
 
   function changed(): void {
     if (!el) return;
@@ -164,6 +185,7 @@
       changed();
       sync();
       onmoved?.(caret());
+      composed();
     });
   }
 
@@ -214,7 +236,7 @@
   {onbeforeinput}
   {oninput}
   {onkeydown}
-  oncompositionstart={() => (composing = true)}
+  oncompositionstart={compose}
   oncompositionend={settle}
   onpaste={paste}
   ondrop={(e) => e.preventDefault()}
@@ -222,6 +244,7 @@
   onblur={() => {
     composing = false;
     changed();
+    composed();
     onblur?.();
   }}
 ></div>

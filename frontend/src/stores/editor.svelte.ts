@@ -2,7 +2,7 @@ import { ApiError, api } from '../lib/api';
 import {
   allowsBreaks, blank, isEmpty, isWritten, keyOf, newId, nextShape, ownsDocument, reshape, type Shape, type Written,
 } from '../lib/blocks';
-import { applied, diff, merge, type Conflict, type Op } from '../lib/merge';
+import { applied, diff, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
 import type { Block, Page, PageName, Piece } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, tidy } from '../lib/pieces';
 import { network } from './network.svelte';
@@ -41,6 +41,7 @@ interface Head {
 }
 
 interface Saved {
+  rev: string;
   head: string;
   revs: Record<string, string>;
 }
@@ -62,12 +63,27 @@ export class Editor {
   state = $state<SaveState>('idle');
   /** 마지막으로 글을 쓰던 자리 */
   caret: Caret | null = null;
+  /** 지금 커서를 두고 쓰는 블럭 */
+  writing: string | null = null;
   /** 떠날 때 커밋할 것이 있는지 */
   touched = false;
+  /** 다른 곳의 변경을 넣기 전에 부르고, 돌려준 것을 넣은 뒤에 부른다 */
+  around: (() => () => void) | null = null;
 
   #saved: Block[] = [];
   #head: Head & { rev: string } = { title: '', icon: null, rev: '' };
+  /** 마지막으로 본 페이지 전체의 해시 */
+  #rev = '';
   #sentTitle: string | null = null;
+  /** 조합 중인 블럭. 제목이면 title */
+  #held: string | null = null;
+  /** 조합이 끝나면 받을 변경이 있는 블럭. 제목이면 title */
+  #late: string | null = null;
+  #lateGone = false;
+  /** 조합이 끝나면 다시 읽을지 */
+  #owed = false;
+  /** 저장한 뒤에 다시 읽을지 */
+  #stale = false;
   #births = new Map<string, Head>();
   /** 저장됐는지 모른 채 보낸 블럭의 내용 */
   #sent = new Map<string, Set<string>>();
@@ -80,10 +96,13 @@ export class Editor {
   #queue: Promise<unknown> = Promise.resolve();
   #closed = false;
   #onnames: () => void;
+  #onlost: () => void;
 
-  constructor(page: Page, onnames: () => void) {
+  /** onlost 는 다시 읽으니 페이지가 없을 때 */
+  constructor(page: Page, onnames: () => void, onlost: () => void) {
     this.id = page.id;
     this.#onnames = onnames;
+    this.#onlost = onlost;
     this.#adopt(page);
     this.title = page.title;
     this.icon = page.icon;
@@ -92,6 +111,7 @@ export class Editor {
 
   #adopt(page: Page): void {
     this.page = page;
+    this.#rev = page.rev;
     this.#saved = page.blocks ?? [];
     this.#head = { title: page.title, icon: page.icon, rev: page.head ?? '' };
   }
@@ -128,6 +148,13 @@ export class Editor {
     return this.blocks.flatMap((b) => (b.id === id ? put : [b]));
   }
 
+  /** 되돌릴 모양을 모두 고친다 */
+  #past(change: (blocks: Block[]) => Block[]): void {
+    const each = (s: Step): Step => ({ ...s, blocks: change(s.blocks) });
+    this.#undo = this.#undo.map(each);
+    this.#redo = this.#redo.map(each);
+  }
+
   #forget(): void {
     this.#undo = [];
     this.#redo = [];
@@ -136,7 +163,9 @@ export class Editor {
 
   write(id: string, c: Piece[]): void {
     const b = this.#written(id);
-    if (b) this.#commit(this.#replace(id, { ...b, c: tidy(c) } as Block), id);
+    if (!b) return;
+    this.writing = id;
+    this.#commit(this.#replace(id, { ...b, c: tidy(c) } as Block), id);
   }
 
   toggle(id: string): void {
@@ -259,7 +288,7 @@ export class Editor {
 
   /** 이 블럭 다음으로 옮긴다. null 이면 맨 앞 */
   place(ids: readonly string[], after: string | null): void {
-    if (after !== null && ids.includes(after)) return;
+    if (after !== null && (ids.includes(after) || !this.get(after))) return;
     const moved = this.blocks.filter((b) => ids.includes(b.id));
     const rest = this.blocks.filter((b) => !ids.includes(b.id));
     const i = after === null ? 0 : rest.findIndex((x) => x.id === after) + 1;
@@ -357,14 +386,20 @@ export class Editor {
   }
 
   #travel(from: Step[], to: Step[]): Target {
-    const step = from.pop();
-    if (!step) return null;
-    to.push({ blocks: this.blocks, caret: this.caret });
-    this.#group = { id: '', at: 0 };
-    this.blocks = step.blocks;
-    this.#changed(0);
-    const { caret } = step;
-    return caret && this.get(caret.id) ? caret : null;
+    for (;;) {
+      const step = from.pop();
+      if (!step) return null;
+      // 고르지 않은 충돌은 그대로 둔다
+      const blocks = this.conflicts.size > 0 ? pin(step.blocks, this.blocks, new Set(this.conflicts.keys())) : step.blocks;
+      // 다른 곳의 변경을 얹으니 달라질 것이 없다
+      if (sameBlocks(blocks, this.blocks)) continue;
+      to.push({ blocks: this.blocks, caret: this.caret });
+      this.#group = { id: '', at: 0 };
+      this.blocks = blocks;
+      this.#changed(0);
+      const { caret } = step;
+      return caret && this.get(caret.id) ? caret : null;
+    }
   }
 
   /** 충돌에서 어느 쪽을 쓸지 */
@@ -378,7 +413,9 @@ export class Editor {
     if (which === 'mine') to = c.saved ? b : { ...b, id: newId('b'), rev: '' };
     else to = c.saved;
     this.blocks = this.#replace(id, ...(to ? [to] : []));
-    this.#forget();
+    // 되돌려도 고른 것은 바뀌지 않는다
+    const keep = new Set(to ? [to.id] : []);
+    this.#past((blocks) => pin(blocks.filter((x) => x.id !== id || to?.id === id), this.blocks, keep));
     this.#changed(0);
     return to ? { id: to.id, at: -1 } : null;
   }
@@ -393,14 +430,38 @@ export class Editor {
 
   /** 아직 저장하지 못한 것이 있는지 */
   get dirty(): boolean {
-    return this.#ops().length > 0 || this.conflicts.size > 0 || this.titleConflict !== null;
+    return this.#ops().length > 0 || this.#undecided;
+  }
+
+  /** 내 것과 저장된 것 가운데 아직 정하지 못한 것이 있는지 */
+  get #undecided(): boolean {
+    return this.conflicts.size > 0 || this.titleConflict !== null || this.#late !== null;
+  }
+
+  /** 페이지 이름이 이 페이지에 보이는지 */
+  mentions(page: string): boolean {
+    return Object.hasOwn(this.page.pages, page) || this.page.path.some((p) => p.id === page);
+  }
+
+  /** 글을 조합하는 동안 그 블럭은 다시 읽어도 바꾸지 않는다 */
+  hold(id: string): void {
+    this.#held = id;
+  }
+
+  release(id: string): void {
+    if (this.#held !== id) return;
+    this.#held = null;
+    if (this.#owed) void this.refresh().catch(() => undefined);
   }
 
   #ops(): (Op | Record<string, unknown>)[] {
+    // 조합하는 동안 다른 곳에서 지운 블럭의 곁에는 놓을 수 없다
+    const there = (list: readonly Block[]): readonly Block[] => (this.#lateGone ? list.filter((b) => b.id !== this.#late) : list);
     const saved = new Map(this.#saved.map((b) => [b.id, b]));
-    // 고르지 않은 충돌은 보내지 않는다
-    const mine = this.blocks.flatMap((b) => (this.conflicts.has(b.id) ? (saved.get(b.id) ?? []) : [b]));
-    const ops: (Op | Record<string, unknown>)[] = diff(this.#saved, mine, this.#births);
+    // 정하지 못한 것은 보내지 않는다
+    const mine = this.blocks.flatMap((b) => (this.conflicts.has(b.id) || b.id === this.#late ? (saved.get(b.id) ?? []) : [b]));
+    const ops: (Op | Record<string, unknown>)[] = diff(there(this.#saved), there(mine), this.#births);
+    if (this.#late === 'title') return ops;
     const title = this.titleConflict === null ? this.title.trim() : this.#head.title;
     if (title !== this.#head.title || this.icon !== this.#head.icon) {
       ops.unshift({ op: 'head', rev: this.#head.rev, title, icon: this.icon });
@@ -442,7 +503,22 @@ export class Editor {
   flush(): Promise<boolean> {
     clearTimeout(this.#timer);
     this.#timer = undefined;
-    return this.#lock(() => this.#save());
+    return this.#lock(async () => {
+      const done = await this.#save();
+      if (!this.#stale || this.#timer !== undefined || this.#closed || this.state === 'gone') return done;
+      await this.#again();
+      return done && !this.#undecided;
+    });
+  }
+
+  /** 알림을 받고 다시 읽는다 */
+  async #again(): Promise<void> {
+    this.#stale = false;
+    try {
+      await this.#pull();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) this.#onlost();
+    }
   }
 
   async #save(): Promise<boolean> {
@@ -452,7 +528,7 @@ export class Editor {
       if (ops.length === 0) {
         if (this.state !== 'rejected') this.state = 'idle';
         this.#tries = 0;
-        return this.conflicts.size === 0 && this.titleConflict === null;
+        return !this.#undecided;
       }
       this.state = 'saving';
       const births = [...this.#births];
@@ -464,6 +540,7 @@ export class Editor {
         const named = ops.find((o) => o.op === 'head') as (Head & Record<string, unknown>) | undefined;
         const before = this.#head.rev;
         if (named) this.#head = { title: named.title, icon: named.icon, rev: res.head };
+        this.#rev = res.rev;
         this.#saved = applied(this.#saved, ops.filter((o) => o.op !== 'head') as Op[], res.revs);
         this.#sent.clear();
         this.#sentTitle = null;
@@ -501,10 +578,17 @@ export class Editor {
     return false;
   }
 
-  /** 저장된 것을 다시 읽어 합친다 */
-  refresh(): Promise<void> {
+  /** 저장된 것을 다시 읽어 합친다. rev 가 있으면 이미 본 것은 읽지 않는다 */
+  refresh(rev?: string): Promise<void> {
+    // 쓰는 중이면 저장한 뒤에 읽는다. 쓰던 자리에 다른 글이 끼어들지 않는다
+    if (this.#timer !== undefined) {
+      this.#stale = true;
+      return Promise.resolve();
+    }
     return this.#lock(async () => {
-      if (!this.#closed) await this.#pull();
+      if (this.#closed || this.state === 'gone' || (rev !== undefined && rev === this.#rev)) return;
+      this.#stale = false;
+      await this.#pull();
     });
   }
 
@@ -514,21 +598,40 @@ export class Editor {
       this.state = 'gone';
       return false;
     }
-    const merged = merge(this.#saved, this.blocks, page.blocks, this.conflicts, this.#sent);
+    const base = this.#saved;
+    const held = this.#held;
+    const got = held === null || held === 'title' ? null : withhold(base, page.blocks, held, this.#sent.get(held));
+    const saved = got?.blocks ?? page.blocks;
+    const merged = merge(base, this.blocks, saved, this.conflicts, this.#sent, this.writing);
     const was = this.#head;
+    const after = this.around?.();
     // 아직 저장하지 않은 글이 가리키는 이름도 남긴다
-    this.#adopt({ ...page, pages: { ...this.page.pages, ...page.pages } });
-    // 다른 곳의 변경까지 되돌리지 않게 한다
-    if (merged.changed) this.#forget();
+    this.#adopt({ ...page, blocks: saved, pages: { ...this.page.pages, ...page.pages } });
+    this.#late = got?.late ? held : null;
+    this.#lateGone = got?.gone ?? false;
+    this.#owed = (got?.late ?? false) || (got?.moved ?? false);
+    // 되돌려도 다른 곳의 변경은 남게 한다
+    if (merged.changed) this.#past((past) => rebase(base, past, saved));
     this.blocks = merged.blocks;
     this.conflicts = merged.conflicts;
+    this.#retitle(page, was);
+    after?.();
+    return true;
+  }
+
+  #retitle(page: Page, was: Head & { rev: string }): void {
+    if (this.#held === 'title' && page.head !== was.rev && page.title !== this.#sentTitle) {
+      this.#head = was;
+      this.#late = 'title';
+      this.#owed = true;
+      return;
+    }
     const title = this.title.trim();
     const theirs = page.title !== was.title && page.title !== this.#sentTitle;
     if (title === page.title) this.titleConflict = null;
     else if (title === was.title) this.title = page.title;
     else if (theirs || this.titleConflict !== null) this.titleConflict = page.title;
     if (this.icon === was.icon) this.icon = page.icon;
-    return true;
   }
 
   // 페이지 밖으로

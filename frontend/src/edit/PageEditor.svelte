@@ -6,7 +6,8 @@
   import { WRITE_ITEMS } from '../lib/block-menu';
   import { filterItems } from '../lib/menu';
   import { iconOf, numbersOf, titleOf, type Block, type PageName } from '../lib/page';
-  import { lengthOf, splice, textOf } from '../lib/pieces';
+  import { keepPlace } from '../lib/keep-place';
+  import { follow, lengthOf, splice, textOf } from '../lib/pieces';
   import { confirm } from '../stores/confirm.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
@@ -31,6 +32,9 @@
   import Referenced from './Referenced.svelte';
 
   let { editor }: { editor: Editor } = $props();
+
+  // 이 화면은 편집 하나에만 쓰인다. 화면이 사라지는 중에도 부르는 자리에서 쓴다
+  const self = untrack(() => editor);
 
   interface Slash {
     id: string;
@@ -96,6 +100,89 @@
     await tick();
     if (to === 'title') title?.focus(-1);
     else rows[to.id]?.focus(to.at);
+  }
+
+  onMount(() => {
+    self.around = around;
+    return () => {
+      // 사라진 칸은 초점이 빠졌다고 알리지 않기도 한다
+      self.writing = null;
+      if (self.around === around) self.around = null;
+    };
+  });
+
+  /** 다른 곳의 변경이 들어와도 쓰던 자리, 고른 것, 열린 메뉴, 굴린 자리를 지킨다 */
+  function around(): () => void {
+    const place = body ? keepPlace(body) : undefined;
+    const order = editor.blocks.map((b) => b.id);
+    const chosen = picked;
+    const textIn = (id: string): string | null => {
+      const b = editor.get(id);
+      return isWritten(b) && !editor.conflicts.has(id) ? textOf(b.c) : null;
+    };
+    const typing = slash?.id ?? (open?.what === 'ref' ? open.id : null);
+    const typed = typing === null ? null : textIn(typing);
+    const at = document.activeElement;
+    const row = at instanceof HTMLElement && body?.contains(at) ? at.closest<HTMLElement>('[data-block]') : null;
+    const line = row && at instanceof HTMLElement && at.classList.contains('line') ? at : null;
+    const span = line && dom.selection(line);
+    const written = line ? textOf(dom.read(line)) : '';
+
+    return () => {
+      keepRange(order, chosen);
+      const now = typing === null ? null : textIn(typing);
+      const shift = (n: number): number | null => (typed === null || now === null ? null : follow(typed, now, n));
+      if (slash) {
+        const to = shift(slash.at);
+        slash = to !== null && now?.[to] === '/' ? { ...slash, at: to } : null;
+      }
+      if (open?.what === 'ref') {
+        const to = shift(open.at);
+        open = to === null ? null : { ...open, at: to };
+      } else if (open?.what === 'block' || open?.what === 'send') {
+        const o = open;
+        open = editor.get(o.id) ? { ...o, ids: o.ids.filter((id) => editor.get(id)) } : null;
+      }
+      void tick().then(() => {
+        place?.();
+        if (!row || !(at instanceof HTMLElement) || document.activeElement === at) return;
+        if (at.isConnected) {
+          // 자리를 옮기면 초점이 빠진다
+          at.focus({ preventScroll: true });
+          if (line && span) {
+            const text = textOf(dom.read(line));
+            dom.select(line, follow(written, text, span.from), follow(written, text, span.to));
+          }
+        } else if (document.activeElement === document.body && !editor.get(row.dataset.block ?? '')) {
+          const i = order.indexOf(row.dataset.block ?? '');
+          const near = order.slice(0, Math.max(0, i)).findLast((id) => editor.get(id)) ?? editor.blocks[0]?.id;
+          if (near !== undefined) rows[near]?.focus(-1);
+        }
+      });
+    };
+  }
+
+  /** 고른 블럭 가운데 남은 것을 이어진 만큼 고른다. 고르지 않았던 블럭은 들어가지 않는다 */
+  function keepRange(order: readonly string[], chosen: readonly string[]): void {
+    if (!range || chosen.length === 0) return;
+    const down = order.indexOf(range.anchor) <= order.indexOf(range.head);
+    const head = range.head;
+    let best: string[] = [];
+    let run: string[] = [];
+    const close = (): void => {
+      const from = run.findIndex((id) => chosen.includes(id));
+      const trimmed = from < 0 ? [] : run.slice(from, run.findLastIndex((id) => chosen.includes(id)) + 1);
+      if (trimmed.includes(head) || (trimmed.length > best.length && !best.includes(head))) best = trimmed;
+      run = [];
+    };
+    for (const { id } of editor.blocks) {
+      if (chosen.includes(id) || !order.includes(id)) run.push(id);
+      else close();
+    }
+    close();
+    const [first, last] = [best[0], best.at(-1)];
+    if (first === undefined || last === undefined) range = null;
+    else range = down ? { anchor: first, head: last } : { anchor: last, head: first };
   }
 
   function failed(e: unknown): void {
@@ -547,6 +634,7 @@
       onkey={titleKey}
       onenter={enterTitle}
       onfocus={() => (current = null)}
+      oncompose={(on) => (on ? self.hold('title') : self.release('title'))}
     />
   </h1>
   {#if editor.titleConflict !== null}
@@ -577,6 +665,8 @@
           range = null;
           if (slash && slash.id !== b.id) slash = null;
         }}
+        onblur={() => (self.writing = null)}
+        oncompose={(on) => (on ? self.hold(b.id) : self.release(b.id))}
         onblockkey={(e, where) => onblockkey(b, e, where)}
         ongrip={(e) => ongrip(b, e)}
         onresolve={(w) => void go(editor.resolve(b.id, w))}

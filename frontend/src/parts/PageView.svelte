@@ -1,9 +1,13 @@
 <script lang="ts">
+  import { plainOf } from '../lib/blocks';
+  import { keepPlace } from '../lib/keep-place';
   import { iconOf, numbersOf, titleOf } from '../lib/page';
   import { pages } from '../stores/pages.svelte';
+  import { tick } from 'svelte';
   import { viewport } from '../stores/viewport.svelte';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
+  import ConflictChoice from '../ui/ConflictChoice.svelte';
   import PageEditor from '../edit/PageEditor.svelte';
   import BlockView from './BlockView.svelte';
   import SaveState from './SaveState.svelte';
@@ -11,6 +15,23 @@
   const page = $derived(pages.page);
   const editor = $derived(pages.editor);
   const numbers = $derived(numbersOf(editor?.blocks ?? []));
+
+  let list: HTMLElement | undefined = $state();
+
+  // 읽는 동안 다른 곳의 변경이 들어와도 보던 자리를 지킨다
+  $effect(() => {
+    const e = editor;
+    const el = list;
+    if (!e || !el) return;
+    const around = (): (() => void) => {
+      const place = keepPlace(el);
+      return () => void tick().then(place);
+    };
+    e.around = around;
+    return () => {
+      if (e.around === around) e.around = null;
+    };
+  });
 </script>
 
 {#if page === null}
@@ -32,8 +53,15 @@
     <article>
       <Icon name={iconOf(page)} size={42} />
       <h1 class="disp">{titleOf(page)}</h1>
-      <div class="body">
-        {#each editor.blocks as b, i (b.id)}<BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} />{/each}
+      <div class="body" bind:this={list}>
+        {#each editor.blocks as b, i (b.id)}
+          {@const conflict = editor.conflicts.get(b.id)}
+          {#if conflict}
+            <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
+          {:else}
+            <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} />
+          {/if}
+        {/each}
       </div>
     </article>
   {/if}
