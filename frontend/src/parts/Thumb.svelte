@@ -20,6 +20,7 @@
 </a>
 
 <style>
-  .thumb { display: block; max-width: 100%; cursor: zoom-in; border-radius: var(--r); }
-  img { display: block; max-width: 100%; height: auto; border-radius: var(--r); background: var(--panel); }
+  .thumb { display: block; max-width: 100%; cursor: zoom-in; }
+  /* 사진의 가장자리까지 그대로 보인다 */
+  img { display: block; max-width: 100%; height: auto; }
 </style>

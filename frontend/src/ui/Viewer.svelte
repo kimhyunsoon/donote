@@ -326,7 +326,7 @@
   .stage.held { cursor: grabbing; }
   .slide { position: absolute; inset: 0; display: grid; place-items: center; }
   .stage:not(.held) .slide, .stage:not(.held) .slide img { transition: transform 0.18s ease-out; }
-  .slide img { max-width: none; border-radius: 4px; }
+  .slide img { max-width: none; }
   .side { width: 70px; height: 130px; border-radius: var(--r); overflow: hidden; opacity: 0.4; flex-shrink: 0; }
   .side:disabled { visibility: hidden; }
   .side img { display: block; width: 100%; height: 100%; object-fit: cover; }
