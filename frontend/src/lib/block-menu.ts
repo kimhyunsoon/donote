@@ -2,17 +2,17 @@ import type { MenuItem } from './menu';
 
 /** 블럭에서 '/' 로 여는 것 */
 export const BLOCK_ITEMS: MenuItem[] = [
-  { id: 'text', label: '텍스트', icon: 'text-t' },
-  { id: 'heading1', label: '큰 제목', icon: 'text-h-one', words: ['제목'] },
-  { id: 'heading2', label: '중간 제목', icon: 'text-h-two', words: ['제목'] },
-  { id: 'heading3', label: '작은 제목', icon: 'text-h-three', words: ['제목'] },
-  { id: 'check', label: '체크박스', icon: 'check-square' },
-  { id: 'bullet', label: '리스트', icon: 'list-bullets', end: '- 또는 1.' },
-  { id: 'remind', label: '리마인더', icon: 'bell-ringing' },
-  { id: 'page', label: '페이지', icon: 'file' },
-  { id: 'pageref', label: '페이지 참조', icon: 'link' },
-  { id: 'upload', label: '기기에서 파일 첨부', icon: 'paperclip' },
-  { id: 'fileref', label: '파일 참조', icon: 'image' },
+  { id: 'text', label: '텍스트', icon: 'text-t', words: ['text', 'plain', '글'] },
+  { id: 'heading1', label: '큰 제목', icon: 'text-h-one', words: ['제목', 'heading 1', 'heading1', 'h1', 'title'] },
+  { id: 'heading2', label: '중간 제목', icon: 'text-h-two', words: ['제목', 'heading 2', 'heading2', 'h2', 'title'] },
+  { id: 'heading3', label: '작은 제목', icon: 'text-h-three', words: ['제목', 'heading 3', 'heading3', 'h3', 'title'] },
+  { id: 'check', label: '체크박스', icon: 'check-square', words: ['checkbox', 'todo', 'to-do', 'task', '할 일'] },
+  { id: 'bullet', label: '리스트', icon: 'list-bullets', end: '- 또는 1.', words: ['list', 'bullet', '목록'] },
+  { id: 'remind', label: '리마인더', icon: 'bell-ringing', words: ['reminder', 'alarm', '알림'] },
+  { id: 'page', label: '페이지', icon: 'file', words: ['page'] },
+  { id: 'pageref', label: '페이지 참조', icon: 'link', words: ['page reference', 'pageref', 'link', 'reference'] },
+  { id: 'upload', label: '기기에서 파일 첨부', icon: 'paperclip', words: ['file', 'upload', 'attach', 'image', '파일', '첨부', '이미지', '사진'] },
+  { id: 'fileref', label: '파일 참조', icon: 'image', words: ['file reference', 'fileref', 'reference', 'image'] },
 ];
 
 /** 글에서 고를 수 있는 것 */

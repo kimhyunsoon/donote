@@ -17,11 +17,11 @@ export interface MenuItem {
   words?: string[];
 }
 
-/** 이름의 앞부분부터 맞는 것, 그다음 가운데가 맞는 것 */
+/** 이름의 앞부분부터 맞는 것, 그다음 가운데가 맞는 것. 영문은 대소문자를 가리지 않는다 */
 export function filterItems(items: readonly MenuItem[], query: string): MenuItem[] {
-  const q = query.trim();
+  const q = query.trim().toLowerCase();
   if (q === '') return [...items];
-  const names = (i: MenuItem): string[] => [i.label, ...(i.words ?? [])];
+  const names = (i: MenuItem): string[] => [i.label, ...(i.words ?? [])].map((n) => n.toLowerCase());
   const head = items.filter((i) => names(i).some((n) => n.startsWith(q)));
   return [...head, ...items.filter((i) => !head.includes(i) && names(i).some((n) => n.includes(q)))];
 }
