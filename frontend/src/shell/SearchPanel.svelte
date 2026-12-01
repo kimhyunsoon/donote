@@ -2,7 +2,7 @@
   import { onMount, tick } from 'svelte';
   import { iconOf } from '../lib/tree';
   import Icon from '../parts/Icon.svelte';
-  import { href, router } from '../stores/route.svelte';
+  import { href } from '../stores/route.svelte';
   import { search } from '../stores/search.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import TextField from '../ui/TextField.svelte';
@@ -23,16 +23,15 @@
   async function onkeydown(e: KeyboardEvent): Promise<void> {
     if (e.isComposing) return;
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    const hit = hits[active];
     if (step !== 0 && hits.length > 0) {
       e.preventDefault();
       wanted = (active + step + hits.length) % hits.length;
       await tick();
       list?.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
-    } else if (e.key === 'Enter' && hit) {
+    } else if (e.key === 'Enter' && hits.length > 0) {
       e.preventDefault();
-      router.go({ name: 'doc', path: hit.path });
-      onpick();
+      // 시트 안에서는 시트가 링크를 받아 닫힌 뒤에 옮겨 간다
+      list?.querySelector<HTMLElement>('.on')?.click();
     }
   }
 </script>
