@@ -167,7 +167,8 @@ export function merge(
       if (!was) out.set(id, my);
       else {
         changed = true;
-        const kept = iChanged || (id === writing && isWritten(my) && !isEmpty(my));
+        // 올리는 중인 것이 있으면 말없이 버리지 않는다
+        const kept = iChanged || upsOf(my).length > 0 || (id === writing && isWritten(my) && !isEmpty(my));
         if (!kept || ownsDocument(my)) continue;
         out.set(id, my);
         conflicts.set(id, { saved: null });

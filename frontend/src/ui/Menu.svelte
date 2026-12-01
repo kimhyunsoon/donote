@@ -69,7 +69,7 @@
       onpointermove={() => (wanted = i)}
       onclick={() => onpick(item.id)}
     >
-      {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" />{:else if item.icon}<Icon name={item.icon} />{/if}
+      {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" onerror={(e) => (e.currentTarget as HTMLElement).style.setProperty('visibility', 'hidden')} />{:else if item.icon}<Icon name={item.icon} />{/if}
       <span class="name">{item.label}</span>
       {#if item.checked}<Icon name="check" size={17} />{/if}
       {#if item.key}<span class="key">{item.key}</span>{:else if item.end}<span class="end num">{item.end}</span>{/if}

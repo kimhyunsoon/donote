@@ -324,7 +324,6 @@
   .mid { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px 16px; }
   .stage { position: relative; flex: 1; min-width: 0; align-self: stretch; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
   .stage.held { cursor: grabbing; }
-  .stage:focus-visible { outline: 1px solid color-mix(in srgb, var(--viewink) 40%, transparent); outline-offset: -1px; }
   .slide { position: absolute; inset: 0; display: grid; place-items: center; }
   .stage:not(.held) .slide, .stage:not(.held) .slide img { transition: transform 0.18s ease-out; }
   .slide img { max-width: none; border-radius: 4px; }

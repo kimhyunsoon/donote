@@ -85,7 +85,10 @@
   role="group"
   tabindex={isWritten(block) ? undefined : -1}
   aria-label={label}
-  onkeydown={(e) => e.target === root && onblockkey(e, 'block')}
+  onkeydown={(e) => {
+    // 안의 버튼에 서서도 되돌릴 수 있다
+    if (e.target === root || (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && (e.target as Element).closest('button, a'))) onblockkey(e, 'block');
+  }}
   onfocusin={(e) => e.target === root && onfocus()}
 >
   <button
