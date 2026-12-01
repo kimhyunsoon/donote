@@ -292,7 +292,7 @@ fn bad_documents_are_rejected() {
         ),
         (
             swap(WORK, r#""parent":"p_house""#, r#""parent":"p_none""#),
-            "",
+            "parent 가 없는 페이지",
         ),
         (
             swap(WORK, r#""parent":"p_house""#, r#""parent":null"#),
