@@ -7,7 +7,7 @@
     question: string;
     answer: string;
     /** 답변이 가리키는 페이지 */
-    pages?: readonly { label: string; href: string; icon: PageIcon }[];
+    pages?: readonly { label: string; href: string; icon: PageIcon | 'file' }[];
     onfollow: () => void;
     onclose: () => void;
   }
@@ -15,6 +15,7 @@
 
   function onkeydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || e.isComposing) return;
+    e.preventDefault();
     e.stopPropagation();
     onclose();
   }
@@ -39,11 +40,14 @@
   .pop { padding: 16px 20px; }
   .head { display: flex; align-items: flex-start; gap: 8px; }
   .head :global(button) { margin: -4px -8px 0 0; }
-  .q { font-size: var(--fs-small); color: var(--sub); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
-  .answer { max-height: 40vh; margin-top: 8px; overflow-y: auto; white-space: pre-wrap; }
+  .q { font-size: var(--fs-small); color: var(--sub); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .answer { max-height: 40vh; margin-top: 8px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
   .pages { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .pages .chip { padding: 3px 10px; font-size: var(--fs-small); }
+  .pages .chip { padding: 3px 10px; font-size: var(--fs-small); transition: background var(--t-fast) var(--ease); }
   .foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+  @media (hover: hover) {
+    .pages .chip:hover { background: var(--sel); }
+  }
   @media (pointer: coarse) {
     .pages .chip { min-height: 44px; }
   }

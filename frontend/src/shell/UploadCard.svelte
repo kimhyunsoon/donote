@@ -5,7 +5,7 @@
   import Bar from '../ui/Bar.svelte';
 
   // 열린 페이지의 것은 그 자리에 보인다
-  const away = $derived(uploads.list.filter((u) => u.state !== 'stopped' && u.state !== 'done' && u.owner !== pages.editor));
+  const away = $derived(uploads.list.filter((u) => u.state !== 'stopped' && u.state !== 'done' && u.owner !== pages.editor && u.owner.id !== ''));
   const failed = $derived(away.filter((u) => u.state === 'failed'));
   const part = $derived.by(() => {
     const total = away.reduce((n, u) => n + u.file.size, 0);
@@ -26,10 +26,7 @@
 {/if}
 
 <style>
-  .pop { position: fixed; right: 28px; bottom: 28px; z-index: 45; display: block; width: 290px; padding: 14px 18px; font-size: var(--fs-menu); }
+  .pop { display: block; width: 290px; padding: 14px 18px; font-size: var(--fs-menu); }
   .line { display: flex; gap: 10px; }
   .line + :global(.bar) { margin-top: 8px; }
-  @media (max-width: 1279.98px) {
-    .pop { bottom: 104px; }
-  }
 </style>

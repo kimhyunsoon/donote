@@ -77,7 +77,7 @@
   let colType = $state<ColumnType>('datetime');
   let home = $state<HomeView>('open');
   let push = $state(true);
-  let ask = $state('');
+  let ask = $state.raw<Piece[]>([]);
   let last = $state('');
   let line = $state.raw<Piece[]>(['기본은 텍스트. ', { user: 1 }, ' 을 부를 수 있다.']);
   let enters = $state(0);
@@ -89,9 +89,9 @@
     { id: 'k3', name: '정리', color: 3 },
   ]);
   let notices = $state.raw<PageNotice[]>([
-    { id: 1, type: 'mention', by: '수진', page: '작업실 새로 꾸미기', text: '목재는 @민호 이 고른 물푸레나무로.', at: '2026-12-01T09:18', read: false },
-    { id: 2, type: 'remind', page: '제주 답사', text: '배편 확인', at: '2026-12-01T09:00', read: false },
-    { id: 3, type: 'remind', page: '가계 정리', text: '관리비 내기', at: '2026-11-30T18:00', read: true },
+    { id: 1, type: 'mention', by: '수진', title: '작업실 새로 꾸미기', text: '목재는 @민호 이 고른 물푸레나무로.', at: '2026-12-01T09:18', read: false },
+    { id: 2, type: 'remind', by: null, title: '제주 답사', text: '배편 확인', at: '2026-12-01T09:00', read: false },
+    { id: 3, type: 'remind', by: null, title: '가계 정리', text: '관리비 내기', at: '2026-11-30T18:00', read: true },
   ]);
 
   let anchor: HTMLButtonElement | undefined = $state();
@@ -317,7 +317,7 @@
 
     <section class="w2 new">
       <h2 class="lab">처리 중인 요청</h2>
-      <RequestBox text="아래 구매 표에 벽 선반 두 개를 더하고 합계를 예산에 맞춰 줘" note="구매 표에 행 2개를 넣는 중" value={0.62} oncancel={() => say('취소했어요')} />
+      <RequestBox note="구매 표에 행 2개를 넣는 중" value={0.62} oncancel={() => say('취소했어요')}>아래 구매 표에 벽 선반 두 개를 더하고 합계를 예산에 맞춰 줘</RequestBox>
     </section>
 
     <section class="new">
@@ -373,7 +373,9 @@
 
     <section>
       <h2 class="lab">모바일 프롬프트</h2>
-      <PromptBar bind:value={ask} placeholder="무엇을 바꿀까요" onsend={(t) => ((ask = ''), say(t))} />
+      <PromptBar ready={ask.length > 0} onsend={() => ((ask = []), say('보냈어요'))}>
+        <Line page={{ pages: {}, files: {}, users: {} }} pieces={ask} breaks label="요청" placeholder="무엇을 바꿀까요" onchange={(c) => (ask = c)} />
+      </PromptBar>
     </section>
 
     <section class="w2">

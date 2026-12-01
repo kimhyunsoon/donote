@@ -1,9 +1,14 @@
+import { ask } from '../stores/ask.svelte';
 import { home } from '../stores/home.svelte';
 import { library } from '../stores/library.svelte';
+import { notices } from '../stores/notices.svelte';
 import { pages } from '../stores/pages.svelte';
+import { push } from '../stores/push.svelte';
+import { requests } from '../stores/requests.svelte';
 import { router } from '../stores/route.svelte';
 import { search } from '../stores/search.svelte';
 import { session } from '../stores/session.svelte';
+import { users } from '../stores/users.svelte';
 import { ApiError, api } from './api';
 
 interface Me {
@@ -31,10 +36,15 @@ export async function login(username: string, password: string): Promise<void> {
 /** 저장하지 못한 글이 있으면 로그아웃하지 않고 false */
 export async function logout(): Promise<boolean> {
   if (!(await pages.flush())) return false;
+  await push.forget();
   await api('/api/auth/logout', { method: 'POST' });
   session.expire();
+  ask.clear();
   home.clear();
+  requests.clear();
   library.clear();
+  notices.clear();
+  users.clear();
   pages.clear();
   search.clear();
   router.reset();

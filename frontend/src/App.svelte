@@ -5,13 +5,18 @@
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './shell/Login.svelte';
   import OfflineScreen from './shell/OfflineScreen.svelte';
+  import { ask } from './stores/ask.svelte';
   import { library } from './stores/library.svelte';
   import { network } from './stores/network.svelte';
+  import { notices } from './stores/notices.svelte';
   import { pages } from './stores/pages.svelte';
+  import { push } from './stores/push.svelte';
   import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
   import { socket } from './stores/socket.svelte';
   import { sync } from './stores/sync.svelte';
+  import { toast } from './stores/toast.svelte';
+  import { uploads } from './stores/uploads.svelte';
   import { viewport } from './stores/viewport.svelte';
   import Confirm from './ui/Confirm.svelte';
   import { viewer } from './stores/viewer.svelte';
@@ -33,7 +38,21 @@
   $effect(() => {
     const view = router.current;
     if (session.state !== 'in') return;
-    untrack(() => (view.name === 'page' ? void pages.open(view.id) : pages.leave()));
+    untrack(() => {
+      if (view.name === 'notice') void enter(view.id);
+      else if (view.name === 'page') void pages.open(view.id);
+      else pages.leave();
+    });
+  });
+
+  /** 알림의 주소는 남기지 않고 그 페이지로 간다 */
+  async function enter(id: number): Promise<void> {
+    router.replace({ name: 'home' });
+    if (!(await notices.open(id))) toast.show('지난 알림이라 열 수 없어요');
+  }
+
+  $effect(() => {
+    if (session.state === 'in') untrack(() => void push.load());
   });
 
   // 다른 곳의 변경을 받는다
@@ -48,7 +67,10 @@
 
   // 끊긴 동안 보내지 못한 글을 이어서 보낸다
   $effect(() => {
-    if (!network.down && session.state === 'in') untrack(() => pages.resume());
+    if (!network.down && session.state === 'in') untrack(() => {
+      pages.resume();
+      uploads.resume(ask);
+    });
   });
 
   function onbeforeunload(e: BeforeUnloadEvent): void {
