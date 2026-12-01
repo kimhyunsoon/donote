@@ -1,10 +1,13 @@
 //! 두 커밋 사이에 바뀐 것을 화면에 줄 모양으로 바꾼다
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::content::Target;
 use super::library::{Doc, Snapshot};
+use super::page::owned;
+use super::paths::Kind;
 use super::{Body, Object, Parsed, id_of};
 
 /// 문서 하나에서 보여 줄 항목 수
@@ -12,14 +15,18 @@ const MAX_SHOWN: usize = 300;
 
 pub struct Changes {
     pub docs: Vec<Value>,
-    /// 화면에 이름을 보여 줄 파일
+    /// 화면에 이름을 보여 줄 것
     pub files: BTreeSet<String>,
+    pub users: BTreeSet<i64>,
+    pub pages: BTreeSet<String>,
 }
 
 pub fn between(before: &Snapshot, after: &Snapshot) -> Changes {
     let mut out = Changes {
         docs: vec![],
         files: BTreeSet::new(),
+        users: BTreeSet::new(),
+        pages: BTreeSet::new(),
     };
     let paths: BTreeSet<&String> = before.docs.keys().chain(after.docs.keys()).collect();
     let differs = |p: &&&String| {
@@ -41,11 +48,19 @@ pub fn between(before: &Snapshot, after: &Snapshot) -> Changes {
             "path": path,
             "id": shown.id,
             "kind": shown.kind.as_str(),
+            "page": after.home(shown).or_else(|| before.home(shown)).map(|d| d.id.clone()),
             "title": title(after).or_else(|| title(before)),
             "change": change,
         });
         for d in [old, new].into_iter().flatten() {
-            out.files.extend(d.files());
+            for t in d.targets() {
+                match t {
+                    Target::File(id) => drop(out.files.insert(id.clone())),
+                    Target::User(id) => drop(out.users.insert(*id)),
+                    Target::Page(id) | Target::Child(id) => drop(out.pages.insert(id.clone())),
+                    Target::Table { .. } => {}
+                }
+            }
         }
         // 형식이 깨진 문서는 항목을 견줄 수 없다
         if [old, new].into_iter().flatten().all(|d| d.parsed.is_ok()) {
@@ -54,6 +69,52 @@ pub fn between(before: &Snapshot, after: &Snapshot) -> Changes {
         out.docs.push(v);
     }
     out
+}
+
+/// 넣거나 고친 블럭과 행. 표는 그 표가 놓인 블럭도 함께 준다
+pub fn spots(before: &Snapshot, after: &Snapshot) -> Vec<Value> {
+    let mut pages: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    for (path, new) in &after.docs {
+        let old = before.docs.get(path);
+        if old.map(|d| &d.text) == Some(&new.text) {
+            continue;
+        }
+        let Ok(now) = &new.parsed else { continue };
+        let was: HashMap<&str, &Object> = old
+            .and_then(|d| parsed(d))
+            .map_or(&[][..], |p| p.items())
+            .iter()
+            .filter_map(|i| Some((id_of(i)?, i)))
+            .collect();
+        let changed: Vec<String> = now
+            .items()
+            .iter()
+            .filter_map(|i| Some((id_of(i)?, i)))
+            .filter(|(id, i)| was.get(id) != Some(i))
+            .map(|(id, _)| id.to_string())
+            .collect();
+        match new.kind {
+            Kind::Page => pages.entry(new.id.clone()).or_default().0.extend(changed),
+            Kind::Table => {
+                let Some(home) = after.home(new) else {
+                    continue;
+                };
+                let at = pages.entry(home.id.clone()).or_default();
+                // 열만 바뀌었으면 표 전체다
+                if changed.is_empty() {
+                    let blocks = home.page().map_or(&[][..], |p| &p.blocks);
+                    let block = blocks.iter().find(|b| owned(b) == Some(("table", &new.id)));
+                    at.0.extend(block.and_then(id_of).map(String::from));
+                }
+                at.1.extend(changed);
+            }
+        }
+    }
+    pages
+        .into_iter()
+        .filter(|(_, (blocks, rows))| !blocks.is_empty() || !rows.is_empty())
+        .map(|(page, (blocks, rows))| json!({ "page": page, "blocks": blocks, "rows": rows }))
+        .collect()
 }
 
 fn parsed(d: &Doc) -> Option<&Parsed> {

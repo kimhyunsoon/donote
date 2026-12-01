@@ -28,7 +28,6 @@ CREATE TABLE IF NOT EXISTS pending (
 CREATE TABLE IF NOT EXISTS threads (
   id                INTEGER PRIMARY KEY,
   title             TEXT NOT NULL,
-  scope_path        TEXT,                 -- 첫 요청의 대상 문서, 전역이면 NULL
   claude_session_id TEXT,                 -- 이어 갈 수 없으면 NULL 이고 다음 요청이 새로 시작한다
   last_commit       TEXT,                 -- 마지막 요청이 본 문서의 커밋
   created_at        TEXT NOT NULL DEFAULT (datetime('now')),
@@ -38,14 +37,18 @@ CREATE TABLE IF NOT EXISTS threads (
 CREATE TABLE IF NOT EXISTS jobs (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   thread_id   INTEGER NOT NULL REFERENCES threads(id),
-  prompt      TEXT NOT NULL,
-  scope_path  TEXT,
+  user_id     INTEGER,                    -- 요청한 사용자
+  prompt      TEXT NOT NULL,              -- 글자만
+  c           TEXT,                       -- JSON 글 조각
+  page        TEXT,                       -- 요청한 페이지, 모든 페이지면 NULL
+  block       TEXT,                       -- 요청을 적은 블럭. AI 창의 요청이면 NULL
   -- queued, running, done, conflict, failed, cancelled, reverted
   status      TEXT NOT NULL DEFAULT 'queued',
   reply       TEXT,
-  refs        TEXT NOT NULL DEFAULT '[]', -- JSON [{path, rowIds}]
+  refs        TEXT NOT NULL DEFAULT '[]', -- JSON [페이지 id]
   base_commit TEXT,
   "commit"    TEXT,                       -- 바뀐 것이 없으면 NULL
+  kept        INTEGER NOT NULL DEFAULT 0, -- 그사이 사용자가 고쳐 그대로 둔 곳
   error       TEXT,                       -- 화면에 그대로 보이는 문구
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
   started_at  TEXT,

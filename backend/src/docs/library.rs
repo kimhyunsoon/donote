@@ -47,7 +47,7 @@ impl Doc {
         self.parsed.as_ref().ok()?.table()
     }
 
-    fn targets(&self) -> impl Iterator<Item = &Target> {
+    pub fn targets(&self) -> impl Iterator<Item = &Target> {
         let refs = self.parsed.as_ref().ok().map_or(&[][..], |p| &p.refs);
         refs.iter().map(|r| &r.target)
     }
@@ -272,7 +272,7 @@ impl Snapshot {
         out
     }
 
-    fn named(&self, id: &str) -> Value {
+    pub fn named(&self, id: &str) -> Value {
         let p = self.page(id);
         json!({
             "id": id,

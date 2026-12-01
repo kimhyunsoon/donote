@@ -7,6 +7,7 @@ pub mod json;
 pub mod library;
 pub mod markdown;
 pub mod merge;
+pub mod mix;
 pub mod notice;
 pub mod page;
 pub mod paths;

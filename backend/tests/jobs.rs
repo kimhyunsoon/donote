@@ -241,7 +241,7 @@ impl Server {
     }
 
     fn ask(&self, prompt: &str, thread: Option<i64>) -> Value {
-        let body = json!({ "prompt": prompt, "threadId": thread });
+        let body = json!({ "c": [prompt], "thread": thread });
         let (status, v) = self.call("POST", "/api/jobs", Some(body));
         assert_eq!(status, 201, "{v}");
         v["job"].clone()
@@ -261,6 +261,21 @@ impl Server {
         self.steps(steps);
         let job = self.ask(prompt, None);
         self.end(&job)["job"].clone()
+    }
+
+    fn db(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.dir.join("data/donote.db")).unwrap()
+    }
+
+    fn events(&self, job: &Value) -> Vec<String> {
+        let db = self.db();
+        let mut q = db
+            .prepare("SELECT text FROM job_events WHERE job_id = ? ORDER BY seq")
+            .unwrap();
+        q.query_map([job["id"].as_i64()], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
     }
 
     fn repo(&self) -> Repo {
@@ -309,6 +324,40 @@ impl Server {
         assert_eq!(status, 200, "{v}");
     }
 
+    fn block(&self, id: &str) -> Value {
+        let page = self.get("/api/pages/p_todo");
+        let list = page["blocks"].as_array().unwrap().clone();
+        list.into_iter()
+            .find(|b| b["id"] == id)
+            .unwrap_or(Value::Null)
+    }
+
+    fn ops(&self, ops: Value) {
+        let body = Some(json!({ "ops": ops }));
+        let (status, v) = self.call("POST", "/api/pages/p_todo/ops", body);
+        assert_eq!(status, 200, "{v}");
+    }
+
+    /// 블럭의 글을 바꾼다. 아직 커밋되지 않는다
+    fn write(&self, id: &str, c: Value) {
+        let mut b = self.block(id);
+        let rev = b.as_object_mut().unwrap().shift_remove("rev");
+        b["c"] = c;
+        self.ops(json!([{ "op": "set", "rev": rev, "block": b }]));
+    }
+
+    fn insert(&self, after: &str, id: &str, c: Value) {
+        let block = json!({ "id": id, "t": "text", "c": c });
+        self.ops(json!([{ "op": "insert", "after": after, "block": block }]));
+    }
+
+    /// 블럭에 적은 글을 요청한다
+    fn ask_block(&self, id: &str) -> (u16, Value) {
+        let rev = self.block(id)["rev"].clone();
+        let body = json!({ "page": "p_todo", "block": id, "rev": rev });
+        self.call("POST", "/api/jobs", Some(body))
+    }
+
     /// 표의 줄 하나를 바꿔 커밋한다
     fn row(&self, from: &str, to: &str) {
         let repo = self.repo();
@@ -345,14 +394,14 @@ fn edits_are_committed() {
         "- 로 시작하는 요청\n둘째 줄",
         &[r#"tool Read pages/p_todo.jsonl; tool Edit pages/p_todo.jsonl; tool Read "../../etc/passwd"
 sed -i 's/하나/하나 고침/' pages/p_todo.jsonl; tool StructuredOutput ""
-result '{"reply":"고쳤어요","refs":[{"path":"docs/pages/p_todo.jsonl"},{"path":"/없음.md"},{"path":"/tables/t_app.jsonl","rowIds":["r_aaaaa","r_zzzzz"]}],"remove":[],"research":null}'"#],
+result '{"reply":"고쳤어요","refs":["docs/pages/p_todo.jsonl","p_none","p_todo","p_home","/tables/t_app.jsonl"],"remove":[],"research":null}'"#],
     );
     assert_eq!(job["status"], "done");
     assert_eq!(job["reply"], "고쳤어요");
     assert_eq!(job["changed"], true);
     assert_eq!(
         job["refs"],
-        json!([{"path": TODO_PATH, "rowIds": []}, {"path": TABLE_PATH, "rowIds": ["r_aaaaa"]}])
+        json!([{"id": "p_todo", "title": "할 일", "icon": null}, {"id": "p_home", "title": "살림", "icon": "house"}])
     );
     assert!(s.text(TODO_PATH).contains("[\"하나 고침\"]"));
     assert_eq!(s.text(TABLE_PATH), TABLE);
@@ -383,13 +432,7 @@ result '{"reply":"고쳤어요","refs":[{"path":"docs/pages/p_todo.jsonl"},{"pat
     assert!(s.record(1, "cwd").trim().ends_with("/work/docs"));
 
     // 진행 문구에는 제목만 있고 경로와 도구 이름이 없다
-    let v = s.get(&format!("/api/jobs/{}?after=0", job["id"]));
-    let events: Vec<&str> = v["events"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| e["text"].as_str().unwrap())
-        .collect();
+    let events = s.events(&job);
     assert_eq!(
         events,
         [
@@ -402,8 +445,6 @@ result '{"reply":"고쳤어요","refs":[{"path":"docs/pages/p_todo.jsonl"},{"pat
             "저장하는 중"
         ]
     );
-    let later = s.get(&format!("/api/jobs/{}?after=5", job["id"]));
-    assert_eq!(later["events"].as_array().unwrap().len(), 2);
 
     // 변경 내용
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
@@ -415,12 +456,18 @@ result '{"reply":"고쳤어요","refs":[{"path":"docs/pages/p_todo.jsonl"},{"pat
     assert_eq!(items[0]["before"]["c"], json!(["하나"]));
     assert_eq!(items[0]["after"]["c"], json!(["하나 고침"]));
 
-    // 대화 목록
-    let t = s.get("/api/threads");
-    assert_eq!(t["threads"][0]["title"], "- 로 시작하는 요청 둘째 줄");
-    assert_eq!(t["threads"][0]["active"], json!([]));
-    let t = s.get(&format!("/api/threads/{}", job["threadId"]));
-    assert_eq!(t["jobs"][0]["reply"], "고쳤어요");
+    // 지난 요청
+    let list = s.get("/api/jobs");
+    assert_eq!(list["more"], false);
+    assert_eq!(list["jobs"][0]["prompt"], "- 로 시작하는 요청\n둘째 줄");
+    assert_eq!(list["jobs"][0]["reply"], "고쳤어요");
+    assert_eq!(s.get("/api/jobs?active=1")["jobs"], json!([]));
+    // 강조할 곳
+    let one = s.get(&format!("/api/jobs/{}", job["id"]));
+    assert_eq!(
+        one["job"]["spots"],
+        json!([{ "page": "p_todo", "blocks": ["b_1"], "rows": [] }])
+    );
     // 사본은 남지 않는다
     until("사본 비우기", || {
         (!s.dir.join("work/docs").exists()).then_some(())
@@ -565,13 +612,9 @@ fn research_runs_apart() {
         .next()
         .unwrap();
     assert!(s.record(3, "args").contains(&format!("--resume\n{id}\n")));
-    let v = s.get(&format!("/api/jobs/{}", job["id"]));
     assert!(
-        v["events"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|e| e["text"] == "웹에서 찾는 중: 식기세척기 가격은?")
+        s.events(&job)
+            .contains(&"웹에서 찾는 중: 식기세척기 가격은?".to_string())
     );
 
     // 긴 질문은 500자로 자르고, 네 번째부터는 더 조사하지 않는다
@@ -732,24 +775,65 @@ fn edits_made_meanwhile_are_merged() {
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
     assert_eq!(diff["docs"][0]["items"].as_array().unwrap().len(), 1);
 
-    // 같은 블럭이면 충돌이고 편집은 그대로다
-    let job = during("sed -i 's/일/하나/' pages/p_todo.jsonl", &|| {
+    // 같은 블럭이면 내가 고친 것을 남기고 나머지만 넣는다
+    let job = during(
+        r#"sed -i 's/\["일/["하나/; s/이/둘/' pages/p_todo.jsonl"#,
+        &|| s.write("b_1", json!(["내 글"])),
+    );
+    assert_eq!(
+        (&job["status"], &job["kept"], &job["changed"]),
+        (&json!("done"), &json!(1), &json!(true))
+    );
+    let todo = s.text(TODO_PATH);
+    assert!(
+        todo.contains("[\"내 글\"]") && todo.contains("[\"둘\"]"),
+        "{todo}"
+    );
+    // 체크와 글은 따로 합친다
+    let job = during("sed -i 's/내 글/하나/' pages/p_todo.jsonl", &|| {
         s.checkbox("b_1")
     });
-    assert_eq!(job["status"], "conflict");
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(0)));
+    assert!(s.text(TODO_PATH).contains(&on("하나")));
+    // 같은 표의 같은 칸
+    let job = during(
+        "sed -i 's/밥솥/밥통/; s/청소기/로봇/' tables/t_app.jsonl",
+        &|| {
+            s.row("[\"밥솥\"]", "[\"압력밥솥\"]");
+        },
+    );
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(1)));
+    let table = s.text(TABLE_PATH);
+    assert!(
+        table.contains("압력밥솥") && table.contains("로봇"),
+        "{table}"
+    );
+    // 넣을 것이 하나도 남지 않으면 그대로 두고 알린다
+    let job = during("sed -i 's/하나/일/' pages/p_todo.jsonl", &|| {
+        s.write("b_1", json!(["또 내 글"]))
+    });
     assert_eq!(
-        job["error"],
-        "처리하는 동안 같은 부분이 바뀌었어요. 다시 할까요?"
+        (&job["status"], &job["error"]),
+        (
+            &json!("conflict"),
+            &json!("처리하는 동안 문서가 바뀌어 결과를 넣지 못했어요")
+        )
     );
     assert_eq!(job["reply"], Value::Null);
-    assert!(s.text(TODO_PATH).contains(&on("일")));
+    assert!(s.text(TODO_PATH).contains("또 내 글"));
     assert_eq!(s.log("%an"), "manual");
     // 다시 하기
-    s.steps(&["sed -i 's/\\[\"일/[\"하나/' pages/p_todo.jsonl; say 다시 했어요"]);
+    s.steps(&["sed -i 's/또 내 글/하나/' pages/p_todo.jsonl; say 다시 했어요"]);
     let (status, v) = s.call("POST", &format!("/api/jobs/{}/retry", job["id"]), None);
     assert_eq!((status, &v["job"]["threadId"]), (201, &job["threadId"]));
     assert_eq!(s.end(&v["job"])["job"]["status"], "done");
-    assert!(s.text(TODO_PATH).contains(&on("하나")));
+    assert!(s.text(TODO_PATH).contains("[\"하나\"]"));
+    // 같은 자리에 이어서 쓴 것도 합쳐진다
+    let add = r#"printf '{"t":"text","c":["결과"]}\n' >> pages/p_todo.jsonl"#;
+    let job = during(add, &|| s.insert("b_5", "b_mine", json!(["내 블럭"])));
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(0)));
+    let todo = s.text(TODO_PATH);
+    assert!(todo.contains("[\"결과\"]") && todo.contains("[\"내 블럭\"]"));
 
     // 작업이 쓰기 시작한 파일이 그사이 지워졌다
     let id = s.upload("영수증.txt", "x");
@@ -1045,18 +1129,22 @@ fn conversations_continue() {
     }
     assert!(stdin.ends_with("넷째 요청\n"));
 
-    // 새 대화와 대상 문서
+    // 새 대화와 보고 있는 페이지
     s.steps(&["say 네"]);
-    let body = json!({ "prompt": "대상", "scopePath": TODO_PATH });
+    let body = json!({ "c": ["대상"], "page": "p_todo" });
     let (_, v) = s.call("POST", "/api/jobs", Some(body));
     s.end(&v["job"]);
     assert_ne!(v["job"]["threadId"].as_i64(), thread);
     let stdin = s.record(1, "stdin");
-    assert!(stdin.contains("대상 문서: /pages/p_todo.jsonl") && !stdin.contains("첫 답변"));
-    assert_eq!(
-        s.get("/api/threads")["threads"].as_array().unwrap().len(),
-        2
-    );
+    assert!(stdin.contains("보고 있는 페이지: /pages/p_todo.jsonl") && !stdin.contains("첫 답변"));
+    // 그 페이지의 지난 요청과 모두의 지난 요청
+    let list = s.get("/api/jobs?page=p_todo");
+    assert_eq!(list["jobs"].as_array().unwrap().len(), 1);
+    assert_eq!(list["jobs"][0]["page"]["title"], "할 일");
+    let all = s.get("/api/jobs")["jobs"].as_array().unwrap().len();
+    assert!(all > 1);
+    let before = format!("/api/jobs?before={}", v["job"]["id"]);
+    assert_eq!(s.get(&before)["jobs"].as_array().unwrap().len(), all - 1);
 }
 
 #[test]
@@ -1080,12 +1168,17 @@ fn reverts() {
     assert_eq!(s.log("%an|%s"), "manual|되돌리기: 지워");
     assert_eq!(s.revert(&job).1["error"], "nothing_to_revert");
 
-    // 뒤에 같은 블럭이 바뀌었다
+    // 뒤에 같은 블럭을 체크했으면 글만 되돌린다
     let job = s.run("고쳐", &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 네"]);
     s.checkbox("b_1");
+    assert_eq!(s.revert(&job).0, 200);
+    assert!(s.text(TODO_PATH).contains("\"on\":true,\"c\":[\"하나\"]"));
+    // 같은 글을 바꿨으면 되돌리지 않는다
+    let job = s.run("고쳐", &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 네"]);
+    s.write("b_1", json!(["하나 둘"]));
     let (status, v) = s.revert(&job);
     assert_eq!((status, &v["error"]), (409, &json!("changed_later")));
-    assert!(s.text(TODO_PATH).contains("\"on\":true,\"c\":[\"일\"]"));
+    assert!(s.text(TODO_PATH).contains("[\"하나 둘\"]"));
     let before = s.head();
     assert_eq!(s.revert(&job).0, 409);
     assert_eq!(s.head(), before);
@@ -1181,28 +1274,398 @@ fn only_known_callers() {
         ("POST", "/api/jobs/1/revert"),
         ("POST", "/api/jobs/1/retry"),
         ("GET", "/api/jobs/1/diff"),
-        ("GET", "/api/threads"),
-        ("GET", "/api/threads/1"),
+        ("GET", "/api/jobs"),
         ("GET", "/api/claude"),
     ] {
         let (status, _) = http(s.ports[0], method, path, "", b"").unwrap();
         assert_eq!(status, 401, "{method} {path}");
     }
     for (body, want) in [
-        (json!({"prompt": "  "}), 400),
-        (json!({"prompt": "가".repeat(20_001)}), 413),
-        (json!({"prompt": "x", "threadId": 99}), 404),
-        (json!({"prompt": "x", "threadId": "a"}), 400),
-        (json!({"prompt": "x", "scopePath": "/없음.md"}), 409),
+        (json!({"c": ["  "]}), 400),
+        (json!({"c": [{"nope": 1}]}), 400),
+        (json!({"c": "글"}), 400),
+        (json!({"c": ["가".repeat(20_001)]}), 413),
+        (json!({"c": ["x"], "thread": 99}), 404),
+        (json!({"c": ["x"], "thread": "a"}), 400),
+        (json!({"c": ["x"], "page": "p_none"}), 409),
+        (json!({"c": ["x"], "page": "/없음.md"}), 409),
+        (json!({"c": ["x", {"page": "p_none"}]}), 409),
+        (json!({"c": ["x", {"file": "none"}]}), 409),
+        (json!({"page": "p_todo", "block": "b_1", "rev": "x"}), 409),
     ] {
         assert_eq!(s.call("POST", "/api/jobs", Some(body)).0, want);
     }
-    for path in [
-        "/api/jobs/9",
-        "/api/jobs/abc",
-        "/api/threads/9",
-        "/api/jobs/9/diff",
-    ] {
+    for path in ["/api/jobs/9", "/api/jobs/abc", "/api/jobs/9/diff"] {
         assert_eq!(s.call("GET", path, None).0, 404, "{path}");
     }
+}
+
+/// 페이지에 있는 블럭의 글. 순서대로
+fn lines(s: &Server) -> Vec<String> {
+    s.text(TODO_PATH)
+        .lines()
+        .skip(1)
+        .map(|l| {
+            let v: Value = serde_json::from_str(l).unwrap();
+            v["c"][0].as_str().unwrap_or("").to_string()
+        })
+        .collect()
+}
+
+/// 요청 글은 결과로 바뀌고, 되돌리면 제자리로 돌아온다
+#[test]
+fn requests_in_a_block() {
+    let s = Server::new();
+    s.insert("b_2", "b_ask", json!(["둘을 나눠 줘"]));
+    // 화면이 보던 글이 아니면 보내지 않는다
+    let stale = json!({ "page": "p_todo", "block": "b_ask", "rev": "x" });
+    assert_eq!(s.call("POST", "/api/jobs", Some(stale)).0, 409);
+    assert_eq!(s.ask_block("b_1").0, 409, "텍스트 블럭만");
+    s.steps(&[
+        r#"cp pages/p_todo.jsonl "$dir/seen"; sed -i 's/^{"id":"b_ask".*/&\n{"t":"text","c":["둘의 하나"]}\n{"t":"text","c":["둘의 둘"]}/' pages/p_todo.jsonl; hold; say 나눴어요"#,
+    ]);
+    let (status, v) = s.ask_block("b_ask");
+    assert_eq!(status, 201, "{v}");
+    let job = v["job"].clone();
+    assert_eq!(
+        (&job["block"], &job["prompt"], &job["page"]["id"]),
+        (&json!("b_ask"), &json!("둘을 나눠 줘"), &json!("p_todo"))
+    );
+    // 같은 블럭을 두 번 보내지 않는다
+    s.wait_call(1);
+    assert_eq!(s.ask_block("b_ask").1["error"], "busy");
+    assert_eq!(
+        s.get("/api/jobs?active=1")["jobs"][0]["note"],
+        "준비하는 중"
+    );
+    let stdin = s.record(1, "stdin");
+    assert!(
+        stdin.contains("요청은 /pages/p_todo.jsonl 의 블럭 b_ask 에 적혀 있다")
+            && stdin.contains("- 1, \"tester\""),
+        "{stdin}"
+    );
+    s.go();
+    let ended = s.end(&job)["job"].clone();
+    assert_eq!(
+        (&ended["status"], &ended["kept"]),
+        (&json!("done"), &json!(0))
+    );
+    let done = ["하나", "둘", "둘의 하나", "둘의 둘", "셋", "넷", "다섯"];
+    assert_eq!(lines(&s), done);
+    let spots = ended["spots"][0]["blocks"].as_array().unwrap().clone();
+    assert_eq!(spots.len(), 2);
+    // 되돌린 뒤에 이어 쓴 것은 남는다
+    s.insert("b_5", "b_more", json!(["이어 쓴 글"]));
+    assert_eq!(s.revert(&ended).0, 200);
+    let back = [
+        "하나",
+        "둘",
+        "둘을 나눠 줘",
+        "셋",
+        "넷",
+        "다섯",
+        "이어 쓴 글",
+    ];
+    assert_eq!(lines(&s), back);
+
+    // 결과를 고쳤으면 되돌리지 않는다
+    s.steps(&[
+        r#"sed -i 's/^{"id":"b_ask".*/&\n{"t":"text","c":["결과"]}/' pages/p_todo.jsonl; say 네"#,
+    ]);
+    let job = s.ask_block("b_ask").1["job"].clone();
+    let ended = s.end(&job)["job"].clone();
+    let made = ended["spots"][0]["blocks"][0].as_str().unwrap().to_string();
+    s.write(&made, json!(["고친 결과"]));
+    assert_eq!(s.revert(&ended).1["error"], "changed_later");
+
+    // 답변만 있으면 문서와 요청 글이 그대로다
+    s.insert("b_1", "b_q", json!(["몇 개야?"]));
+    s.steps(&[r#"result '{"reply":"다섯이에요","refs":["p_todo"],"remove":[],"research":null}'"#]);
+    let job = s.ask_block("b_q").1["job"].clone();
+    let ended = s.end(&job)["job"].clone();
+    assert_eq!(
+        (&ended["reply"], &ended["changed"], &ended["refs"][0]["id"]),
+        (&json!("다섯이에요"), &json!(false), &json!("p_todo"))
+    );
+    assert_eq!(s.block("b_q")["c"], json!(["몇 개야?"]));
+    // 요청 블럭에 결과를 쓰면 그 글이 남는다
+    s.steps(&["sed -i 's/몇 개야?/모두 다섯/' pages/p_todo.jsonl; say 네"]);
+    let job = s.ask_block("b_q").1["job"].clone();
+    assert_eq!(s.end(&job)["job"]["status"], "done");
+    assert_eq!(s.block("b_q")["c"], json!(["모두 다섯"]));
+}
+
+/// 처리하는 동안 요청 글을 고치거나 옮기거나 지운다
+#[test]
+fn request_blocks_change_meanwhile() {
+    let s = Server::new();
+    let step = r#"sed -i 's/^{"id":"b_ask".*/&\n{"t":"text","c":["결과"]}/' pages/p_todo.jsonl; hold; say 네"#;
+    let during = |edit: &dyn Fn()| -> Value {
+        s.steps(&[step]);
+        s.insert("b_1", "b_ask", json!(["해 줘"]));
+        let job = s.ask_block("b_ask").1["job"].clone();
+        s.wait_call(1);
+        edit();
+        s.go();
+        s.end(&job)["job"].clone()
+    };
+    let clean = |job: &Value| {
+        assert_eq!(s.revert(job).0, 200);
+        let b = s.block("b_ask");
+        if !b.is_null() {
+            s.ops(json!([{ "op": "remove", "id": "b_ask", "rev": b["rev"] }]));
+        }
+    };
+    // 고친 글은 남는다
+    let job = during(&|| s.write("b_ask", json!(["해 줘 더 길게"])));
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(0)));
+    assert_eq!(
+        lines(&s),
+        ["하나", "해 줘 더 길게", "결과", "둘", "셋", "넷", "다섯"]
+    );
+    clean(&job);
+    // 옮긴 곳에서 빠지고 결과도 그리로 간다
+    let job = during(&|| s.ops(json!([{ "op": "move", "id": "b_ask", "after": "b_4" }])));
+    assert_eq!(lines(&s), ["하나", "둘", "셋", "넷", "결과", "다섯"]);
+    clean(&job);
+    // 다른 페이지로 옮겨도 빠진다
+    let job = during(&|| s.ops(json!([{ "op": "send", "id": "b_ask", "to": "p_home" }])));
+    assert_eq!(job["status"], "done");
+    assert!(!s.text("/pages/p_home.jsonl").contains("b_ask"));
+    assert_eq!(lines(&s), ["하나", "결과", "둘", "셋", "넷", "다섯"]);
+    let made = job["spots"][0]["blocks"][0].as_str().unwrap().to_string();
+    let rev = s.block(&made)["rev"].clone();
+    s.ops(json!([{ "op": "remove", "id": made, "rev": rev }]));
+    // 지운 블럭은 다시 나타나지 않는다
+    let job = during(&|| {
+        let rev = s.block("b_ask")["rev"].clone();
+        s.ops(json!([{ "op": "remove", "id": "b_ask", "rev": rev }]));
+    });
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(0)));
+    assert_eq!(lines(&s), ["하나", "결과", "둘", "셋", "넷", "다섯"]);
+
+    // 취소하면 글이 그대로다
+    s.steps(&["hold; say 네"]);
+    s.insert("b_5", "b_stop", json!(["멈춰 줘"]));
+    let job = s.ask_block("b_stop").1["job"].clone();
+    s.wait_call(1);
+    let path = format!("/api/jobs/{}/cancel", job["id"]);
+    assert_eq!(s.call("POST", &path, None).0, 200);
+    assert_eq!(s.end(&job)["job"]["status"], "cancelled");
+    assert_eq!(s.block("b_stop")["c"], json!(["멈춰 줘"]));
+    // 다시 보낼 수 있다. 블럭이 그대로면 그 블럭의 요청이다
+    s.steps(&[
+        r#"sed -i 's/^{"id":"b_stop".*/&\n{"t":"text","c":["다시"]}/' pages/p_todo.jsonl; say 네"#,
+    ]);
+    let path = format!("/api/jobs/{}/retry", job["id"]);
+    let again = s.call("POST", &path, None).1["job"].clone();
+    assert_eq!(again["block"], "b_stop");
+    assert_eq!(s.end(&again)["job"]["status"], "done");
+    assert!(s.block("b_stop").is_null() && s.text(TODO_PATH).contains("[\"다시\"]"));
+
+    // 페이지를 지웠다
+    let (status, _) = s.call("DELETE", "/api/pages/p_home", None);
+    assert_eq!(status, 200);
+    s.steps(&["hold; sed -i 's/넷/사/' pages/p_todo.jsonl; say 네"]);
+    s.insert("b_5", "b_gone", json!(["고쳐"]));
+    let job = s.ask_block("b_gone").1["job"].clone();
+    s.wait_call(1);
+    assert_eq!(s.call("DELETE", "/api/pages/p_todo", None).0, 200);
+    s.go();
+    let ended = s.end(&job)["job"].clone();
+    assert_eq!(
+        (&ended["status"], &ended["page"]),
+        (&json!("conflict"), &Value::Null)
+    );
+    assert!(!s.has(TODO_PATH));
+    let path = format!("/api/jobs/{}/retry", job["id"]);
+    assert_eq!(s.call("POST", &path, None).1["error"], "no_page");
+}
+
+/// 요청에 직접 넣은 파일만 문서 실행에 주고 끝나면 지운다
+#[test]
+fn attachments() {
+    let s = Server::new();
+    let text = s.upload("메모.MD", "첨부 내용");
+    let other = s.upload("다른 것.txt", "안 준 내용");
+    let blob = s.upload("묶음.zip", "PK\x03\x04\u{0}\u{1}");
+    let image = s.upload("사진.png", "\u{89}PNG");
+    s.steps(&[
+        r#"ls files > "$dir/ls"; cat files/*.md > "$dir/read"; tool Read "files/x.md"
+result '{"reply":"","refs":[],"remove":[],"research":"무엇?"}'"#,
+        r#"ls .. ../docs > "$dir/web"; result '{"answer":"답","sources":[]}'"#,
+        r#"ls files > "$dir/again"; echo 바꿈 > files/new.txt; sed -i 's/하나/일/' pages/p_todo.jsonl; say 읽었어요"#,
+    ]);
+    let c = json!([
+        "이걸 ",
+        { "file": text },
+        " 와 ",
+        { "file": blob },
+        " 로 정리해 줘 ",
+        { "page": "p_home" },
+        { "file": text },
+    ]);
+    let body = json!({ "c": c, "page": "p_todo" });
+    let (status, v) = s.call("POST", "/api/jobs", Some(body));
+    assert_eq!((status, &v["unread"]), (201, &json!(["묶음.zip"])));
+    let job = s.end(&v["job"])["job"].clone();
+    assert_eq!(job["status"], "done", "{job}");
+    assert_eq!(
+        job["prompt"],
+        "이걸 메모.MD 와 묶음.zip 로 정리해 줘 살림메모.MD"
+    );
+    let read = |f: &str| fs::read_to_string(s.dir.join(f)).unwrap();
+    assert_eq!(read("ls"), format!("{text}.md\n"));
+    assert_eq!(read("read"), "첨부 내용");
+    assert_eq!(read("again"), format!("{text}.md\n"));
+    let stdin = s.record(1, "stdin");
+    for want in [
+        format!("- {text}: files/{text}.md"),
+        format!("- {blob}: 내용을 볼 수 없는 종류"),
+        format!("[메모.MD](file {text})"),
+        "[살림](/pages/p_home.jsonl)".into(),
+    ] {
+        assert!(stdin.contains(&want), "{want}: {stdin}");
+    }
+    for id in [&other, &image] {
+        assert!(!stdin.contains(&format!("- {id}: ")));
+    }
+    // 웹을 보는 실행에는 없다
+    assert!(!read("web").contains("files"), "{}", read("web"));
+    assert!(!s.record(2, "stdin").contains("첨부"));
+    assert!(
+        s.events(&job)
+            .contains(&"첨부한 파일을 읽는 중".to_string())
+    );
+    // 사본의 파일은 문서가 되지 않고 남지 않는다
+    until("사본 비우기", || {
+        (!s.dir.join("work/docs").exists()).then_some(())
+    });
+    assert_eq!(s.repo().snapshot().unwrap().other, Vec::<String>::new());
+
+    // 취소해도 지운다
+    s.steps(&["hold; say 네"]);
+    let body = json!({ "c": ["읽어 ", { "file": text }] });
+    let job = s.call("POST", "/api/jobs", Some(body)).1["job"].clone();
+    s.wait_call(1);
+    assert!(s.dir.join(format!("work/docs/files/{text}.md")).exists());
+    s.call("POST", &format!("/api/jobs/{}/cancel", job["id"]), None);
+    s.end(&job);
+    until("사본 비우기", || {
+        (!s.dir.join("work/docs").exists()).then_some(())
+    });
+}
+
+/// 표와 캘린더는 AI 가 만든다
+#[test]
+fn tables_and_calendars_are_made() {
+    let s = Server::new();
+    s.insert("b_5", "b_ask", json!(["일정표 만들어 줘"]));
+    let bad = r#"printf '{"v":1,"cols":[{"id":"c_a","t":"content","name":"할 일"}]}\n{"c_a":["여행"]}\n' > tables/t_cal.jsonl
+sed -i 's/^{"id":"b_ask".*/&\n{"t":"table","view":"calendar","table":"t_cal"}/' pages/p_todo.jsonl; say 만들었어요"#;
+    let good = r#"printf '{"v":1,"cols":[{"id":"c_a","t":"content","name":"내용"},{"id":"c_b","t":"datetime","name":"일시"},{"id":"c_c","t":"kind","name":"구분","kinds":[{"id":"k_1","name":"여행","color":3}]},{"id":"c_d","t":"money","name":"금액"},{"id":"c_e","t":"check","name":"상태"}]}\n{"c_a":["제주 ",{"user":1}],"c_b":"2099-12-03T10:00","c_c":"k_1","c_d":-5000,"c_e":true}\n{"c_a":["표 사기 ",{"remind":"2099-12-01T09:00"}],"c_b":"2099-12-01"}\n' > tables/t_cal.jsonl; say 만들었어요"#;
+    s.steps(&[bad, good]);
+    let job = s.ask_block("b_ask").1["job"].clone();
+    let ended = s.end(&job)["job"].clone();
+    assert_eq!(ended["status"], "done", "{ended}");
+    let fix = s.record(2, "stdin");
+    assert!(fix.contains("name 은 내용, 내용2"), "{fix}");
+    let page = s.get("/api/pages/p_todo");
+    let block = page["blocks"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(
+        (&block["t"], &block["view"]),
+        (&json!("table"), &json!("calendar"))
+    );
+    assert_eq!(page["tables"]["t_cal"]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(ended["spots"][0]["rows"].as_array().unwrap().len(), 2);
+    assert_eq!(ended["spots"][0]["blocks"][0], block["id"]);
+    let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
+    assert_eq!(diff["names"]["users"]["1"], "tester");
+    assert!(
+        diff["docs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["page"] == "p_todo")
+    );
+    // AI 가 넣은 멘션도 알린다
+    let list = until("알림", || {
+        let v = s.get("/api/notices");
+        (v["unread"] == 1).then(|| v["notices"][0].clone())
+    });
+    assert_eq!(
+        (&list["by"], &list["spot"]["block"], &list["spot"]["col"]),
+        (&json!("tester"), &block["id"], &json!("c_a"))
+    );
+    // 되돌리면 표와 블럭이 함께 없어지고 요청 글이 돌아온다
+    assert_eq!(s.revert(&ended).0, 200);
+    assert!(!s.has("/tables/t_cal.jsonl"));
+    assert_eq!(s.block("b_ask")["c"], json!(["일정표 만들어 줘"]));
+}
+
+/// 열린 화면에 요청의 상태를 알린다
+#[test]
+fn sockets_tell_of_requests() {
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let s = Server::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel::<Value>();
+    let port = s.ports[0];
+    let cookie = s.cookie.clone();
+    let ready = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let open = ready.clone();
+    rt.spawn(async move {
+        let url = format!("ws://127.0.0.1:{port}/api/socket?tab=t");
+        let mut req = url.into_client_request().unwrap();
+        let origin = format!("http://127.0.0.1:{port}");
+        for (k, v) in [("cookie", cookie.as_str()), ("origin", &origin)] {
+            req.headers_mut().append(k, v.parse().unwrap());
+        }
+        let stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
+            .await
+            .unwrap();
+        let mut ws = tokio_tungstenite::client_async(req, stream)
+            .await
+            .unwrap()
+            .0;
+        while let Some(Ok(m)) = ws.next().await {
+            if let Message::Text(t) = m {
+                open.store(true, Ordering::Relaxed);
+                let _ = tx.send(serde_json::from_str(&t).unwrap());
+            }
+        }
+    });
+    until("소켓", || ready.load(Ordering::Relaxed).then_some(()));
+    s.steps(&[
+        "tool Read pages/p_todo.jsonl; hold; sed -i 's/하나/일/' pages/p_todo.jsonl; say 네",
+    ]);
+    let job = s.ask("고쳐", None);
+    let next = || loop {
+        let v = rx.recv_timeout(WAIT).expect("알림");
+        if v.get("job").is_some() || v.get("page").is_some() {
+            return v;
+        }
+    };
+    assert_eq!(next(), json!({ "job": job["id"] }));
+    // 하던 일이 바뀌면 다시 알린다
+    let path = format!("/api/jobs/{}", job["id"]);
+    until("하던 일", || {
+        next();
+        let v = s.get(&path);
+        (v["job"]["note"] == "문서를 읽는 중: 할 일").then_some(())
+    });
+    s.go();
+    let mut seen = vec![];
+    until("끝", || {
+        seen.push(next());
+        (s.get(&path)["job"]["status"] == "done").then_some(())
+    });
+    // 문서가 바뀐 것은 어느 탭에나 알린다
+    let page = std::iter::once(next())
+        .chain(seen)
+        .any(|v| v["page"] == "p_todo" && v["blocks"] == json!(["b_1"]));
+    assert!(page);
 }

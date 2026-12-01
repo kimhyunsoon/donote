@@ -1,22 +1,22 @@
 //! 작업 하나의 처리. 실행기에 시키고 결과를 검사해 반영할 문서를 만든다
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep};
 
 use super::agent::{self, Kind};
 use super::apply;
-use super::copy;
+use super::copy::{self, Attached};
 use super::prompt;
 use super::table::{self, Job};
+use crate::core::db;
 use crate::docs::check::{self, Docs};
 use crate::docs::library::Snapshot;
-use crate::docs::paths::{self, nfc};
-use crate::docs::{id_of, scan};
+use crate::docs::paths::{self, Kind as DocKind, nfc};
+use crate::docs::scan;
 use crate::{files, store};
 
 const POLL: Duration = Duration::from_millis(300);
@@ -24,11 +24,13 @@ const POLL: Duration = Duration::from_millis(300);
 const LOST: Duration = Duration::from_secs(10);
 const MAX_RESEARCH: usize = 3;
 const MAX_FIXES: usize = 2;
+const MAX_REFS: usize = 10;
 const MAX_REPLY: usize = 100_000;
 
 pub const CANCELLED: &str = "취소했어요";
 pub const INTERRUPTED: &str = "처리하다가 중단됐어요. 다시 시도해 주세요";
-pub const CONFLICT: &str = "처리하는 동안 같은 부분이 바뀌었어요. 다시 할까요?";
+pub const CONFLICT: &str = "처리하는 동안 문서가 바뀌어 결과를 넣지 못했어요";
+const NO_PAGE: &str = "요청한 페이지가 지워졌어요";
 
 pub enum Failure {
     Cancelled,
@@ -111,6 +113,7 @@ pub struct Runner {
     pub deadline: Instant,
     /// 진행 문구에 쓸 문서 제목
     titles: Mutex<Option<Arc<Snapshot>>>,
+    attached: Mutex<Vec<Attached>>,
     started: AtomicBool,
 }
 
@@ -121,6 +124,7 @@ impl Runner {
             stop,
             deadline,
             titles: Mutex::new(None),
+            attached: Mutex::new(vec![]),
             started: AtomicBool::new(false),
         }
     }
@@ -163,7 +167,14 @@ impl Runner {
                 }
             }
         };
+        let given = path.as_ref().is_some_and(|p| {
+            let rest = p
+                .strip_prefix('/')
+                .and_then(|p| p.strip_prefix(copy::FILES));
+            rest.is_some_and(|r| r.starts_with('/'))
+        });
         match v["tool"].as_str().unwrap_or("") {
+            "Read" if given => self.event("read", "첨부한 파일을 읽는 중"),
             "Read" => self.event("read", &named("문서를 읽는 중")),
             "Write" | "Edit" => self.event("write", &named("문서를 쓰는 중")),
             "Glob" | "Grep" => self.event("find", "문서를 찾는 중"),
@@ -245,6 +256,10 @@ impl Runner {
         })
         .await
         .map_err(inside)?;
+        let page = self.job.page.as_deref().map(paths::page);
+        if page.as_ref().is_some_and(|p| !base.docs.contains_key(p)) {
+            return Err(Failure::Because(NO_PAGE.into()));
+        }
         *self.titles.lock().unwrap_or_else(|e| e.into_inner()) = Some(base.clone());
 
         let (session, mut out) = self.first(&base).await?;
@@ -290,7 +305,7 @@ impl Runner {
     /// 첫 실행. 이어 갈 세션이 없으면 새로 시작하고 최근 대화를 앞에 붙인다
     async fn first(&self, base: &Arc<Snapshot>) -> Outcome<(String, Value)> {
         let (job, commit) = (self.job.clone(), base.commit.clone());
-        let (thread, changed, recent, files) = blocking(move || {
+        let (thread, changed, recent, (files, given, users)) = blocking(move || {
             let thread = table::thread(job.thread_id)?;
             let changed = match (&thread.session, &commit) {
                 (Some(_), Some(c)) => store::repo().touched(thread.last_commit.as_deref(), c),
@@ -305,18 +320,39 @@ impl Runner {
                 }
             };
             let recent = table::recent(job.thread_id, job.id, 5)?;
-            Ok((thread, changed, recent, files::all()?))
+            let given = attached(&job.c)?;
+            let list: Vec<Attached> = given.iter().filter_map(|(_, a)| a.clone()).collect();
+            copy::attach(&list)?;
+            Ok((thread, changed, recent, (files::all()?, given, users()?)))
         })
         .await
         .map_err(inside)?;
-        let scope = self.job.scope_path.as_deref();
-        let scope = scope.filter(|p| base.docs.contains_key(*p));
+        let list = given.iter().filter_map(|(_, a)| a.clone()).collect();
+        *self.attached.lock().unwrap_or_else(|e| e.into_inner()) = list;
+        let page = self.job.page.as_deref().map(paths::page);
+        let given: Vec<(String, Option<String>)> = given
+            .into_iter()
+            .map(|(id, a)| (id, a.map(|a| a.path())))
+            .collect();
+        let name = |id: &str| {
+            let row = files.iter().find(|f| db::text(f, "id") == Some(id));
+            row.and_then(|f| db::text(f, "name").map(String::from))
+        };
+        let words = prompt::words(
+            &self.job.c,
+            &|id| base.page(id).map(|p| p.title.clone()),
+            &name,
+            &|id| users.iter().find(|u| u.0 == id).map(|u| u.1.clone()),
+        );
         let mut edit = prompt::Edit {
-            prompt: &self.job.prompt,
-            scope,
+            prompt: &words,
+            page: page.as_deref(),
+            block: self.job.block.as_deref(),
             changed: &changed,
             recent: &[],
             files: &files,
+            attached: &given,
+            users: &users,
         };
         if let Some(s) = thread {
             let text = prompt::edit(&edit);
@@ -339,11 +375,21 @@ impl Runner {
     async fn research(&self, question: &str) -> Outcome<String> {
         self.event("web", &format!("웹에서 찾는 중: {question}"));
         let text = prompt::research(question);
+        // 웹을 보는 동안에는 첨부한 파일을 치운다
+        blocking(|| Ok(copy::detach()?)).await.map_err(inside)?;
         let answer = match self.execute(Kind::Research, &text, None).await {
             Ok(v) => Some(v),
             Err(Failure::Failed) => None,
             Err(f) => return Err(f),
         };
+        let list = self
+            .attached
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        blocking(move || Ok(copy::attach(&list)?))
+            .await
+            .map_err(inside)?;
         Ok(prompt::researched(question, answer.as_ref()))
     }
 
@@ -372,7 +418,7 @@ impl Runner {
         let base = base.clone();
         let checked = blocking(move || {
             let before = base.to_docs();
-            let (found, mut errors) = scan::scan(&copy::dir())?;
+            let (found, mut errors) = scan::scan(&copy::dir(), Some(copy::FILES))?;
             if errors.is_empty() && found == apply::to_files(&before) {
                 return Ok(Ok(None));
             }
@@ -466,47 +512,46 @@ fn clean(raw: &str) -> String {
     format!("/{}", nfc(path))
 }
 
-/// 응답의 경로와 id 중 실제로 있는 문서와 항목만 남긴다
+/// 요청에 직접 넣은 파일. 내용을 볼 수 있으면 사본에 둘 자리가 있다
+pub fn attached(c: &[Value]) -> db::Result<Vec<(String, Option<Attached>)>> {
+    let mut out: Vec<(String, Option<Attached>)> = vec![];
+    for id in c.iter().filter_map(|p| p.get("file")?.as_str()) {
+        if out.iter().any(|(i, _)| i == id) {
+            continue;
+        }
+        let found = files::find(id)?.and_then(|f| files::readable(&f));
+        let id = id.to_string();
+        let given = found.map(|ext| Attached {
+            id: id.clone(),
+            ext,
+        });
+        out.push((id, given));
+    }
+    Ok(out)
+}
+
+fn users() -> db::Result<Vec<(i64, String)>> {
+    let rows = db::all(
+        &db::conn(),
+        "SELECT id, username FROM users ORDER BY id",
+        &[],
+    )?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| Some((db::int(r, "id")?, db::text(r, "username")?.to_string())))
+        .collect())
+}
+
+/// 응답에 적힌 것 중 실제로 있는 페이지. id 나 경로로 적는다
 pub fn clean_refs(raw: &Value, now: &Snapshot) -> Value {
-    let mut out: Vec<(String, Vec<String>)> = vec![];
-    for r in raw.as_array().into_iter().flatten().take(50) {
-        let Some(path) = r["path"].as_str().map(clean) else {
-            continue;
-        };
-        // "docs/pages/p_1.jsonl" 처럼 폴더 이름만 붙은 것
-        let known = |p: &String| now.docs.contains_key(p);
-        let path = if known(&path) {
-            path
-        } else {
-            match path[1..].split_once('/') {
-                Some((_, rest)) if known(&format!("/{rest}")) => format!("/{rest}"),
-                _ => continue,
-            }
-        };
-        let Some(doc) = now.docs.get(&path) else {
-            continue;
-        };
-        let items: HashSet<&str> = doc
-            .parsed
-            .iter()
-            .flat_map(|p| p.items())
-            .filter_map(id_of)
-            .collect();
-        let mut ids = strings(&r["rowIds"]);
-        ids.retain(|i| items.contains(i.as_str()));
-        match out.iter_mut().find(|(p, _)| *p == path) {
-            Some((_, have)) => {
-                for i in ids {
-                    if !have.contains(&i) {
-                        have.push(i);
-                    }
-                }
-            }
-            None => out.push((path, ids)),
+    let mut out: Vec<String> = vec![];
+    for r in strings(raw) {
+        let name = r.rsplit('/').next().unwrap_or(&r);
+        let id = name.strip_suffix(".jsonl").unwrap_or(name);
+        if DocKind::Page.is_id(id) && now.page(id).is_some() && !out.iter().any(|o| o == id) {
+            out.push(id.to_string());
         }
     }
-    out.into_iter()
-        .take(10)
-        .map(|(path, ids)| json!({ "path": path, "rowIds": ids }))
-        .collect()
+    out.truncate(MAX_REFS);
+    out.into()
 }

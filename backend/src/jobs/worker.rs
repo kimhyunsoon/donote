@@ -63,7 +63,7 @@ fn settle(job: &Job) -> db::Result<()> {
     };
     table::set_thread(job.thread_id, None, None)?;
     match found {
-        Some(c) => table::done(job.id, Some(&c)),
+        Some(c) => table::done(job.id, Some(&c), 0),
         None => table::fail(job.id, "failed", run::INTERRUPTED),
     }
 }
@@ -163,11 +163,11 @@ fn begin_saving() -> bool {
 
 fn save(job: &Job, f: Finished) -> apply::Result<Option<Failure>> {
     let base = f.base.commit.as_deref();
-    let mut commit = None;
+    let (mut commit, mut left) = (None, 0);
     table::set_reply(job.id, &f.reply, &f.refs)?;
     if let Some(docs) = &f.docs {
         match apply::apply(job, base, &f.base.to_docs(), docs)? {
-            Applied::Saved(c) => commit = c,
+            Applied::Saved { commit: c, kept } => (commit, left) = (c, kept as i64),
             Applied::Conflict => {
                 table::set_thread(job.thread_id, None, None)?;
                 table::fail(job.id, "conflict", run::CONFLICT)?;
@@ -178,7 +178,7 @@ fn save(job: &Job, f: Finished) -> apply::Result<Option<Failure>> {
     let after = store::repo().snapshot().map_err(|e| e.to_string())?;
     table::set_reply(job.id, &f.reply, &run::clean_refs(&f.refs, &after))?;
     table::set_thread(job.thread_id, Some(&f.session), base)?;
-    table::done(job.id, commit.as_deref())?;
+    table::done(job.id, commit.as_deref(), left)?;
     Ok(None)
 }
 

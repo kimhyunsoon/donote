@@ -21,5 +21,17 @@ pub fn migrate() -> Result<()> {
             "ALTER TABLE files ADD COLUMN width INTEGER; ALTER TABLE files ADD COLUMN height INTEGER",
         )?;
     }
+    let jobs = db::columns(&c, "jobs")?;
+    for (name, kind) in [
+        ("user_id", "INTEGER"),
+        ("c", "TEXT"),
+        ("page", "TEXT"),
+        ("block", "TEXT"),
+        ("kept", "INTEGER NOT NULL DEFAULT 0"),
+    ] {
+        if !jobs.iter().any(|n| n == name) {
+            db::exec(&c, &format!("ALTER TABLE jobs ADD COLUMN {name} {kind}"))?;
+        }
+    }
     Ok(())
 }

@@ -1,16 +1,10 @@
-//! 파일 단위 3방향 병합. 결과는 검사기를 지나야 저장된다
+//! 줄 단위 3방향 병합. 결과는 검사기를 지나야 저장된다
 use std::collections::BTreeSet;
 use std::ops::Range;
 
 use similar::{Algorithm, DiffOp, capture_diff_slices};
 
 use super::check::Docs;
-
-/// `base` 에서 갈라진 두 쪽을 합친다. 같은 부분을 다르게 바꿨으면 None
-pub fn docs(base: &Docs, ours: &Docs, theirs: &Docs) -> Option<Docs> {
-    let (out, clean) = join(base, ours, theirs);
-    clean.then_some(out)
-}
 
 /// 겹친 파일은 `theirs` 의 것을 쓴다. 겹친 것이 없었으면 true
 pub fn join(base: &Docs, ours: &Docs, theirs: &Docs) -> (Docs, bool) {
@@ -156,12 +150,13 @@ mod tests {
         let ours = d(&[("/a.md", "A\n"), ("/b.md", "b\n"), ("/c.md", "c\n")]);
         let theirs = d(&[("/a.md", "a\n"), ("/c.md", "c\n"), ("/d.md", "d\n")]);
         let want = d(&[("/a.md", "A\n"), ("/c.md", "c\n"), ("/d.md", "d\n")]);
-        assert_eq!(docs(&base, &ours, &theirs).unwrap(), want);
+        assert_eq!(join(&base, &ours, &theirs), (want, true));
         // 한쪽은 고치고 한쪽은 지웠다
-        assert!(docs(&base, &ours, &d(&[("/b.md", "b\n"), ("/c.md", "c\n")])).is_none());
+        let gone = d(&[("/b.md", "b\n"), ("/c.md", "c\n")]);
+        assert!(!join(&base, &ours, &gone).1);
         // 같은 이름으로 다르게 만들었다
         let mut mine = base.clone();
         mine.insert("/d.md".into(), "x\n".into());
-        assert!(docs(&base, &mine, &theirs).is_none());
+        assert!(!join(&base, &mine, &theirs).1);
     }
 }

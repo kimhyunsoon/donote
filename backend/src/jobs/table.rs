@@ -2,7 +2,7 @@
 use serde_json::{Value, json};
 
 use crate::core::db::{self, Result, Row};
-use crate::params;
+use crate::{params, socket};
 
 pub const MAX_PROMPT: usize = 20_000;
 const TITLE: usize = 60;
@@ -11,8 +11,14 @@ const TITLE: usize = 60;
 pub struct Job {
     pub id: i64,
     pub thread_id: i64,
+    pub user: Option<i64>,
     pub prompt: String,
-    pub scope_path: Option<String>,
+    /// 요청 글의 조각
+    pub c: Vec<Value>,
+    /// 요청한 페이지. 모든 페이지면 None
+    pub page: Option<String>,
+    /// 요청을 적은 블럭
+    pub block: Option<String>,
     pub status: String,
     pub base_commit: Option<String>,
     pub commit: Option<String>,
@@ -24,13 +30,23 @@ impl Job {
         Job {
             id: db::int(r, "id").unwrap_or(0),
             thread_id: db::int(r, "thread_id").unwrap_or(0),
+            user: db::int(r, "user_id"),
             prompt: text("prompt").unwrap_or_default(),
-            scope_path: text("scope_path"),
+            c: pieces(r),
+            page: text("page"),
+            block: text("block"),
             status: text("status").unwrap_or_default(),
             base_commit: text("base_commit"),
             commit: text("commit"),
         }
     }
+}
+
+/// 조각이 없는 요청은 글자뿐이다
+pub fn pieces(r: &Row) -> Vec<Value> {
+    db::text(r, "c")
+        .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+        .unwrap_or_else(|| vec![json!(db::text(r, "prompt").unwrap_or(""))])
 }
 
 pub struct Thread {
@@ -50,27 +66,56 @@ pub fn title(prompt: &str) -> String {
     }
 }
 
-/// 요청을 줄에 세운다. 대화가 없으면 새로 만든다. 없는 대화면 None
-pub fn create(prompt: &str, thread: Option<i64>, scope: Option<&str>) -> Result<Option<i64>> {
+pub struct New<'a> {
+    pub user: Option<i64>,
+    pub prompt: &'a str,
+    pub c: &'a [Value],
+    pub page: Option<&'a str>,
+    pub block: Option<&'a str>,
+    /// 이어 갈 대화
+    pub thread: Option<i64>,
+}
+
+pub enum Created {
+    Job(i64),
+    NoThread,
+    /// 그 블럭의 요청이 아직 끝나지 않았다
+    Busy,
+}
+
+/// 요청을 줄에 세운다. 이어 갈 대화가 없으면 새로 만든다
+pub fn create(n: &New) -> Result<Created> {
     let c = db::conn();
-    db::transaction(&c, |c| {
-        let thread = match thread {
+    let out = db::transaction(&c, |c| {
+        if let Some(b) = n.block {
+            let sql = "SELECT id FROM jobs WHERE block = ? AND status IN ('queued', 'running')";
+            if db::get(c, sql, params![b])?.is_some() {
+                return Ok(Created::Busy);
+            }
+        }
+        let thread = match n.thread {
             Some(id) => {
                 let sql = "UPDATE threads SET updated_at = datetime('now') WHERE id = ?";
                 if db::run(c, sql, params![id])?.changes == 0 {
-                    return Ok(None);
+                    return Ok(Created::NoThread);
                 }
                 id
             }
             None => {
-                let sql = "INSERT INTO threads (title, scope_path) VALUES (?, ?)";
-                db::run(c, sql, params![title(prompt), scope])?.last_insert_rowid
+                let sql = "INSERT INTO threads (title) VALUES (?)";
+                db::run(c, sql, params![title(n.prompt)])?.last_insert_rowid
             }
         };
-        let sql = "INSERT INTO jobs (thread_id, prompt, scope_path) VALUES (?, ?, ?)";
-        let job = db::run(c, sql, params![thread, prompt, scope])?;
-        Ok(Some(job.last_insert_rowid))
-    })
+        let sql = "INSERT INTO jobs (thread_id, user_id, prompt, c, page, block) VALUES (?, ?, ?, ?, ?, ?)";
+        let pieces = Value::Array(n.c.to_vec()).to_string();
+        let row = params![thread, n.user, n.prompt, pieces, n.page, n.block];
+        let job = db::run(c, sql, row)?;
+        Ok::<_, db::DbError>(Created::Job(job.last_insert_rowid))
+    });
+    if let Ok(Created::Job(id)) = out {
+        socket::job(id);
+    }
+    out
 }
 
 pub fn get(id: i64) -> Result<Option<Job>> {
@@ -96,6 +141,7 @@ pub fn take() -> Result<Option<Job>> {
     };
     let sql = "UPDATE jobs SET status = 'running', started_at = datetime('now') WHERE id = ?";
     db::run(&c, sql, params![job.id])?;
+    socket::job(job.id);
     Ok(Some(job))
 }
 
@@ -112,9 +158,10 @@ pub fn set_reply(id: i64, reply: &str, refs: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn done(id: i64, commit: Option<&str>) -> Result<()> {
-    let sql = "UPDATE jobs SET status = 'done', \"commit\" = ?, finished_at = datetime('now') WHERE id = ?";
-    db::run(&db::conn(), sql, params![commit, id])?;
+pub fn done(id: i64, commit: Option<&str>, kept: i64) -> Result<()> {
+    let sql = "UPDATE jobs SET status = 'done', \"commit\" = ?, kept = ?, finished_at = datetime('now') WHERE id = ?";
+    db::run(&db::conn(), sql, params![commit, kept, id])?;
+    socket::job(id);
     Ok(())
 }
 
@@ -122,18 +169,24 @@ pub fn done(id: i64, commit: Option<&str>) -> Result<()> {
 pub fn fail(id: i64, status: &str, why: &str) -> Result<()> {
     let sql = "UPDATE jobs SET status = ?, error = ?, reply = NULL, refs = '[]', finished_at = datetime('now') WHERE id = ?";
     db::run(&db::conn(), sql, params![status, why, id])?;
+    socket::job(id);
     Ok(())
 }
 
 /// 아직 시작하지 않은 것을 취소한다
 pub fn cancel_queued(id: i64, why: &str) -> Result<bool> {
     let sql = "UPDATE jobs SET status = 'cancelled', error = ?, finished_at = datetime('now') WHERE id = ? AND status = 'queued'";
-    Ok(db::run(&db::conn(), sql, params![why, id])?.changes > 0)
+    let done = db::run(&db::conn(), sql, params![why, id])?.changes > 0;
+    if done {
+        socket::job(id);
+    }
+    Ok(done)
 }
 
 pub fn reverted(id: i64) -> Result<()> {
     let sql = "UPDATE jobs SET status = 'reverted' WHERE id = ?";
     db::run(&db::conn(), sql, params![id])?;
+    socket::job(id);
     Ok(())
 }
 
@@ -180,18 +233,15 @@ pub fn event(job: i64, kind: &str, text: &str) -> Result<()> {
     let seq = last.and_then(|r| db::int(&r, "seq")).unwrap_or(0) + 1;
     let sql = "INSERT INTO job_events (job_id, seq, kind, text) VALUES (?, ?, ?, ?)";
     db::run(&c, sql, params![job, seq, kind, text])?;
+    socket::job(job);
     Ok(())
 }
 
-pub fn events(job: i64, after: i64) -> Result<Vec<Value>> {
-    let sql = "SELECT seq, kind, text FROM job_events WHERE job_id = ? AND seq > ? ORDER BY seq";
-    let rows = db::all(&db::conn(), sql, params![job, after])?;
-    Ok(rows.into_iter().map(Value::Object).collect())
-}
-
-pub fn rows(thread: i64) -> Result<Vec<Row>> {
-    let sql = "SELECT * FROM jobs WHERE thread_id = ? ORDER BY id";
-    db::all(&db::conn(), sql, params![thread])
+/// 지금 하는 일
+pub fn note(job: i64) -> Result<Option<String>> {
+    let sql = "SELECT text FROM job_events WHERE job_id = ? ORDER BY seq DESC LIMIT 1";
+    let row = db::get(&db::conn(), sql, params![job])?;
+    Ok(row.and_then(|r| db::text(&r, "text").map(String::from)))
 }
 
 pub fn row(id: i64) -> Result<Option<Row>> {
@@ -199,33 +249,14 @@ pub fn row(id: i64) -> Result<Option<Row>> {
     db::get(&db::conn(), sql, params![id])
 }
 
-/// 최근에 쓴 대화부터. 끝나지 않은 작업의 번호를 함께 준다
-pub fn threads() -> Result<Vec<Value>> {
-    let c = db::conn();
-    let sql = "SELECT id, thread_id FROM jobs WHERE status IN ('queued', 'running') ORDER BY id";
-    let active = db::all(&c, sql, &[])?;
-    let sql = "SELECT id, title, scope_path, updated_at FROM threads ORDER BY updated_at DESC, id DESC LIMIT 200";
-    let rows = db::all(&c, sql, &[])?;
-    Ok(rows
-        .iter()
-        .map(|r| {
-            let id = db::int(r, "id");
-            let jobs: Vec<i64> = active
-                .iter()
-                .filter(|a| db::int(a, "thread_id") == id)
-                .filter_map(|a| db::int(a, "id"))
-                .collect();
-            json!({
-                "id": id, "title": r["title"], "scopePath": r["scope_path"],
-                "updatedAt": r["updated_at"], "active": jobs,
-            })
-        })
-        .collect())
+/// 끝나지 않은 것. 처리하는 순서다
+pub fn active() -> Result<Vec<Row>> {
+    let sql = "SELECT * FROM jobs WHERE status IN ('queued', 'running') ORDER BY id";
+    db::all(&db::conn(), sql, &[])
 }
 
-pub fn thread_row(id: i64) -> Result<Option<Value>> {
-    let sql = "SELECT id, title, scope_path, updated_at FROM threads WHERE id = ?";
-    Ok(db::get(&db::conn(), sql, params![id])?.map(|r| {
-        json!({ "id": r["id"], "title": r["title"], "scopePath": r["scope_path"], "updatedAt": r["updated_at"] })
-    }))
+/// 새것부터. `page` 가 있으면 그 페이지에서 요청한 것
+pub fn list(page: Option<&str>, before: Option<i64>, count: i64) -> Result<Vec<Row>> {
+    let sql = "SELECT * FROM jobs WHERE (? IS NULL OR page = ?) AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?";
+    db::all(&db::conn(), sql, params![page, page, before, before, count])
 }

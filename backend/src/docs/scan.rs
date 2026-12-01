@@ -13,7 +13,7 @@ pub fn check_dir(
     base: Option<&Docs>,
     known: &Known,
 ) -> io::Result<Result<Docs, Vec<String>>> {
-    let (files, mut errors) = scan(dir)?;
+    let (files, mut errors) = scan(dir, None)?;
     Ok(match check::check(&files, base, known) {
         Ok(docs) if errors.is_empty() => Ok(docs),
         Ok(_) => Err(errors),
@@ -24,14 +24,15 @@ pub fn check_dir(
     })
 }
 
-pub fn scan(dir: &Path) -> io::Result<(Files, Vec<String>)> {
+/// `skip` 은 들여다보지 않는 맨 위의 이름
+pub fn scan(dir: &Path, skip: Option<&str>) -> io::Result<(Files, Vec<String>)> {
     let mut files = Files::new();
     let mut errors = vec![];
     let mut left = Left {
         entries: MAX_ENTRIES,
         bytes: MAX_TOTAL,
     };
-    if !walk(dir, "", 1, &mut files, &mut errors, &mut left)? {
+    if !walk(dir, "", skip, &mut files, &mut errors, &mut left)? {
         errors.push(check::too_big());
     }
     Ok((files, errors))
@@ -46,7 +47,7 @@ struct Left {
 fn walk(
     dir: &Path,
     prefix: &str,
-    depth: usize,
+    skip: Option<&str>,
     files: &mut Files,
     errors: &mut Vec<String>,
     left: &mut Left,
@@ -64,6 +65,10 @@ fn walk(
             errors.push(format!("{prefix}/: 이름이 UTF-8 글자가 아닌 항목이 있어요"));
             continue;
         };
+        if prefix.is_empty() && Some(name.as_str()) == skip {
+            continue;
+        }
+        let depth = 1 + usize::from(!prefix.is_empty());
         let path = format!("{prefix}/{name}");
         let full = e.path();
         let meta = fs::symlink_metadata(&full)?;
@@ -74,7 +79,7 @@ fn walk(
                 errors.push(format!(
                     "{path}: 허용하지 않는 폴더예요 (pages 와 tables 만 가능)"
                 ));
-            } else if !walk(&full, &path, depth + 1, files, errors, left)? {
+            } else if !walk(&full, &path, skip, files, errors, left)? {
                 return Ok(false);
             }
         } else if !meta.is_file() {

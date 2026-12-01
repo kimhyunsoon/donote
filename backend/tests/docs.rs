@@ -25,7 +25,7 @@ fn known() -> Known {
 
 fn examples() -> Files {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
-    let (files, errors) = scan(&dir).unwrap();
+    let (files, errors) = scan(&dir, None).unwrap();
     assert!(errors.is_empty(), "{errors:?}");
     files
 }
@@ -698,7 +698,7 @@ fn repo_commits_and_reads() {
     assert_eq!(s.commit.as_deref(), Some(first.as_str()));
     assert_eq!(s.to_docs(), docs);
     // 작업 폴더도 커밋과 같다
-    let (on_disk, _) = scan(&dir).unwrap_or_default();
+    let (on_disk, _) = scan(&dir, None).unwrap_or_default();
     assert_eq!(
         on_disk.keys().collect::<Vec<_>>(),
         files_of(&docs).keys().collect::<Vec<_>>()

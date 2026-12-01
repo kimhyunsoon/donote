@@ -53,7 +53,7 @@ impl Failure {
 
 const EDIT_TOOLS: &str = "Read,Write,Edit,Glob,Grep";
 const RESEARCH_TOOLS: &str = "WebSearch,WebFetch";
-const EDIT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"properties":{"reply":{"type":"string","description":"사용자에게 보여 줄 마크다운 답변"},"refs":{"type":"array","description":"답변과 관련 있는 문서","items":{"type":"object","additionalProperties":false,"properties":{"path":{"type":"string"},"rowIds":{"type":"array","items":{"type":"string"}}},"required":["path"]}},"remove":{"type":"array","description":"지울 문서의 경로. 없으면 빈 목록","items":{"type":"string"}},"research":{"type":["string","null"],"description":"웹에서 조사할 질문 하나(500자 이하). 없으면 null"}},"required":["reply","refs","remove","research"]}"#;
+const EDIT_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"properties":{"reply":{"type":"string","description":"사용자에게 보여 줄 답변. 글자 그대로 보인다"},"refs":{"type":"array","description":"답변과 관련 있는 페이지의 id","items":{"type":"string"}},"remove":{"type":"array","description":"지울 문서의 경로. 없으면 빈 목록","items":{"type":"string"}},"research":{"type":["string","null"],"description":"웹에서 조사할 질문 하나(500자 이하). 없으면 null"}},"required":["reply","refs","remove","research"]}"#;
 const RESEARCH_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"properties":{"answer":{"type":"string","description":"조사한 내용"},"sources":{"type":"array","description":"출처 주소","items":{"type":"string"}}},"required":["answer","sources"]}"#;
 
 /// 출력 한 줄의 한도. 도구가 읽은 문서(1MB 까지)가 이스케이프되어 한 줄에 들어온다

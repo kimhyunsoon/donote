@@ -20,8 +20,8 @@ async fn users(_req: Req) -> HResult {
 }
 
 async fn list(req: Req) -> HResult {
-    let list = notices::list(user(&req))?;
     let unread = notices::unread(&db::conn(), user(&req))?;
+    let list = notices::list(user(&req))?;
     Ok(Reply::ok(json!({ "notices": list, "unread": unread })))
 }
 
