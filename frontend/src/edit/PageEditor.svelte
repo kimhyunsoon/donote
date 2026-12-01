@@ -21,10 +21,12 @@
   import IconPicker from '../ui/IconPicker.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import * as clipboard from './clipboard';
   import BlockEdit from './BlockEdit.svelte';
   import * as dom from './dom';
   import { dragBlock, type Drop } from './drag';
   import Line from './Line.svelte';
+  import { dragPick } from './pick';
   import PagePicker from './PagePicker.svelte';
   import Referenced from './Referenced.svelte';
 
@@ -55,12 +57,21 @@
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string } | { what: 'ref'; id: string; at: number } | null>(null);
+  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref'; id: string; at: number } | null>(null);
+  /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
+  let range = $state.raw<{ anchor: string; head: string } | null>(null);
+  let picking = $state(false);
   let drop = $state.raw<Drop | null>(null);
   let referenced = $state.raw<PageName[] | null>(null);
   let dragged = false;
 
   const numbers = $derived(numbersOf(editor.blocks));
+  const picked = $derived.by(() => {
+    if (!range) return [];
+    const ids = editor.blocks.map((b) => b.id);
+    const [a, b] = [ids.indexOf(range.anchor), ids.indexOf(range.head)];
+    return a < 0 || b < 0 ? [] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
+  });
   const items = $derived(slash ? filterItems(WRITE_ITEMS, slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
 
@@ -93,6 +104,100 @@
     else toast.show(e.status === 409 ? '그사이 바뀌었어요. 다시 해 주세요' : e.message);
   }
 
+  // 여러 블럭 고르기
+
+  function pick(anchor: string, head: string): void {
+    range = { anchor, head };
+    slash = null;
+    current = null;
+    getSelection()?.removeAllRanges();
+    body?.focus({ preventScroll: true });
+  }
+
+  function extend(by: -1 | 1): void {
+    const next = range && neighbor(range.head, by);
+    if (!range || !next) return;
+    range = { ...range, head: next.id };
+    rows[next.id]?.element()?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function pickAll(): void {
+    const first = editor.blocks[0];
+    const last = editor.blocks.at(-1);
+    if (first && last) pick(first.id, last.id);
+  }
+
+  function pickKey(e: KeyboardEvent): void {
+    if (e.target !== body || !range || picked.length === 0 || e.isComposing) return;
+    if (isUndo(e)) {
+      range = null;
+      return;
+    }
+    const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    const ctrl = e.ctrlKey || e.metaKey;
+    if (by !== 0 && e.altKey && !ctrl) {
+      editor.step(picked, by);
+      void tick().then(() => range && rows[range.head]?.element()?.scrollIntoView({ block: 'nearest' }));
+    } else if (by !== 0 && e.shiftKey && !ctrl) extend(by);
+    else if (by !== 0 && !ctrl) {
+      const edge = (by < 0 ? picked[0] : picked.at(-1)) as string;
+      range = null;
+      enterBlock(neighbor(edge, by) ?? editor.get(edge), by);
+    } else if (ctrl && e.key.toLowerCase() === 'a') pickAll();
+    else if (ctrl) return;
+    else if (e.key === 'Backspace' || e.key === 'Delete') void remove(picked);
+    else if (e.key === 'Escape' || e.key === 'Enter') {
+      const to = { id: range.head, at: -1 };
+      range = null;
+      void go(to);
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function oncopy(e: ClipboardEvent): void {
+    const at = document.activeElement;
+    if (picked.length === 0 || !e.clipboardData || (at !== body && !at?.classList.contains('grip'))) return;
+    const blocks = editor.blocks.filter((b) => picked.includes(b.id));
+    e.preventDefault();
+    if (e.type === 'cut' && blocks.some(ownsDocument)) {
+      toast.show('페이지와 표는 잘라낼 수 없어요. 다른 페이지로 옮기기를 써 주세요');
+      return;
+    }
+    e.clipboardData.setData('text/plain', clipboard.copy(blocks, editor.page));
+    if (e.type === 'cut') void remove(picked);
+  }
+
+  function onpointerdown(e: PointerEvent): void {
+    const t = e.target as Element;
+    if (e.button !== 0 || e.pointerType === 'touch' || !body) return;
+    // 메뉴와 모달은 고른 것을 두고 쓴다
+    if (t.closest('.grip, .pop, dialog')) return;
+    const row = t.closest<HTMLElement>('[data-block]')?.dataset.block;
+    if (e.shiftKey && row) {
+      const from = range?.anchor ?? (current !== null && editor.get(current) ? current : null);
+      if (from !== null && from !== row) {
+        e.preventDefault();
+        pick(from, row);
+        return;
+      }
+    }
+    range = null;
+    if (!t.closest('main') || t.closest('button:not(.rest), a, input, section, h1, .top')) return;
+    dragPick(e, body, {
+      onpick: (anchor, head) => {
+        picking = true;
+        pick(anchor, head);
+      },
+      onend: () => (picking = false),
+    });
+  }
+
+  // 손잡이가 고른 블럭의 것이면 고른 것 모두에 쓴다
+  function group(id: string): readonly string[] {
+    return picked.includes(id) ? picked : [id];
+  }
+
   // 옮겨 다니기
 
   function neighbor(id: string, by: -1 | 1): Block | undefined {
@@ -112,7 +217,7 @@
   }
 
   function step(id: string, by: -1 | 1, at: number): void {
-    editor.step(id, by);
+    editor.step([id], by);
     void go({ id, at });
   }
 
@@ -135,12 +240,23 @@
     const end = lengthOf(b.c);
     const el = rows[b.id]?.element()?.querySelector<HTMLElement>('.line');
     const up = e.key === 'ArrowUp';
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a' && at.from === 0 && at.to === end) {
+      e.preventDefault();
+      pickAll();
+      return;
+    }
     const done = (run: () => void): void => {
       e.preventDefault();
       run();
     };
     if (up || e.key === 'ArrowDown') {
       const by = up ? -1 : 1;
+      if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && el) {
+        const s = getSelection();
+        const head = s?.focusNode && el.contains(s.focusNode) ? dom.offsetOf(el, s.focusNode, s.focusOffset) : at.to;
+        if (dom.atEdge(el, head, up ? 'top' : 'bottom')) done(() => pick(b.id, (neighbor(b.id, by) ?? b).id));
+        return;
+      }
       if (e.altKey && !e.shiftKey && !e.ctrlKey) done(() => step(b.id, by, at.to));
       else if (plain && caret && el && dom.atEdge(el, at.to, up ? 'top' : 'bottom')) {
         const next = neighbor(b.id, by);
@@ -164,10 +280,14 @@
   }
 
   function onblockkey(b: Block, e: KeyboardEvent, where: 'block' | 'grip'): void {
-    if (e.isComposing || isUndo(e) || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.isComposing || isUndo(e) || e.ctrlKey || e.metaKey) return;
     const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-    if (by !== 0 && e.altKey) {
-      editor.step(b.id, by);
+    if (by !== 0 && e.shiftKey && !e.altKey) {
+      pick(b.id, (neighbor(b.id, by) ?? b).id);
+    } else if (e.shiftKey) {
+      return;
+    } else if (by !== 0 && e.altKey) {
+      editor.step(group(b.id), by);
       void tick().then(() => (where === 'grip' ? rows[b.id]?.focusGrip() : rows[b.id]?.focus(0)));
     } else if (by !== 0) {
       const next = neighbor(b.id, by);
@@ -177,7 +297,7 @@
       if (where === 'block') rows[b.id]?.focusGrip();
       else rows[b.id]?.focus(-1);
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
-      void remove(b);
+      void remove(group(b.id));
     } else if (where === 'block' && e.key === 'Enter') {
       void go(editor.blankAfter(b.id));
     } else if (where === 'block' && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -257,6 +377,11 @@
     if (o?.what === 'ref') void go({ id: o.id, at: o.at });
   }
 
+  function paste(id: string, text: string, at: dom.Span): void {
+    const got = clipboard.pasted(text);
+    void go(got ? editor.pasteBlocks(id, got.blocks, got.names) : editor.paste(id, text, at));
+  }
+
   function enterTitle(at: dom.Span): void {
     const rest = editor.title.slice(at.to).trim();
     const tail = editor.title.slice(at.to) !== '';
@@ -283,17 +408,15 @@
 
   // 블럭 메뉴
 
-  function pickBlock(id: string, what: string): void {
-    const b = editor.get(id);
+  function pickBlock(id: string, ids: readonly string[], what: string): void {
     if (what === 'up' || what === 'down') {
-      editor.step(id, what === 'up' ? -1 : 1);
+      editor.step(ids, what === 'up' ? -1 : 1);
       return;
     }
     open = null;
-    if (!b) return;
-    if (what === 'remove') void remove(b);
-    else if (editor.conflicts.has(id)) toast.show('어느 글을 쓸지 먼저 골라 주세요');
-    else if (what === 'move') open = { what: 'send', id };
+    if (what === 'remove') void remove(ids);
+    else if (ids.some((i) => editor.conflicts.has(i))) toast.show('어느 글을 쓸지 먼저 골라 주세요');
+    else if (what === 'move') open = { what: 'send', id, ids };
   }
 
   function inside(id: string): number {
@@ -307,21 +430,36 @@
     return confirm.ask({ title: '이 페이지를 지울까요', detail, action: '지우기', danger: true });
   }
 
-  async function remove(b: Block): Promise<void> {
-    if (!ownsDocument(b)) {
-      void go(editor.remove(b.id));
+  function askBlocks(list: readonly Block[]): Promise<boolean> {
+    const only = list.length === 1 ? list[0] : undefined;
+    if (only?.t === 'page') return askPage(only.page, titleOf(editor.page.pages[only.page] ?? { title: '' }));
+    if (only) return confirm.ask({ title: '이 표를 지울까요', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
+    const inner = list.reduce((n, b) => (b.t === 'page' ? n + 1 + inside(b.page) : n), 0);
+    const tables = list.filter((b) => b.t === 'table').length;
+    const what = [inner > 0 ? `페이지 ${inner}개` : '', tables > 0 ? `표 ${tables}개` : ''].filter((x) => x !== '').join(', ');
+    return confirm.ask({ title: `블럭 ${list.length}개를 지울까요`, detail: `${what}의 내용도 함께 지워져요.`, action: '지우기', danger: true });
+  }
+
+  async function remove(ids: readonly string[]): Promise<void> {
+    const list = editor.blocks.filter((b) => ids.includes(b.id));
+    const last = list.at(-1);
+    if (!last) return;
+    if (!list.some(ownsDocument)) {
+      range = null;
+      void go(editor.remove(ids));
       return;
     }
-    let yes: boolean;
-    if (b.t === 'page') yes = await askPage(b.page, titleOf(editor.page.pages[b.page] ?? { title: '' }));
-    else yes = await confirm.ask({ title: '이 표를 지울까요', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
-    if (!yes) {
-      void go({ id: b.id, at: 0 });
+    if (!(await askBlocks(list))) {
+      if (range) body?.focus({ preventScroll: true });
+      else void go({ id: last.id, at: 0 });
       return;
     }
     try {
-      if (!(await editor.destroy(b.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
-      else if (b.t === 'page') pages.drop(b.page);
+      if (!(await editor.destroy(ids))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
+      else {
+        range = null;
+        for (const b of list) if (b.t === 'page') pages.drop(b.page);
+      }
     } catch (e) {
       failed(e);
       void editor.refresh().catch(() => undefined);
@@ -341,10 +479,11 @@
     }
   }
 
-  async function send(id: string, to: PageName): Promise<void> {
+  async function send(ids: readonly string[], to: PageName): Promise<void> {
     open = null;
+    range = null;
     try {
-      if (!(await editor.send(id, to.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
+      if (!(await editor.send(ids, to.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
       else toast.show(`${titleOf(to)} 로 옮겼어요`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
     } catch (e) {
       failed(e);
@@ -357,14 +496,16 @@
   function ongrip(b: Block, e: PointerEvent): void {
     if (e.button !== 0 || !body) return;
     dragged = false;
-    dragBlock(e, body, b.id, {
+    const ids = group(b.id);
+    if (ids.length === 1) range = null;
+    dragBlock(e, body, ids, {
       onmove: (d) => {
         dragged = true;
         drop = d;
       },
       onend: (after) => {
         drop = null;
-        if (after !== undefined) editor.place(b.id, after);
+        if (after !== undefined) editor.place(ids, after);
       },
     });
   }
@@ -374,7 +515,7 @@
     const id = grip?.closest<HTMLElement>('[data-block]')?.dataset.block;
     if (!id) return;
     // 끌고 난 뒤의 누름은 메뉴를 열지 않는다
-    if (!dragged) open = open?.what === 'block' && open.id === id ? null : { what: 'block', id };
+    if (!dragged) open = open?.what === 'block' && open.id === id ? null : { what: 'block', id, ids: group(id) };
     dragged = false;
   }
 
@@ -384,6 +525,10 @@
 
   const icon = $derived(editor.icon !== null && Object.hasOwn(PAGE_ICONS, editor.icon) ? (editor.icon as PageIcon) : undefined);
 </script>
+
+<svelte:document oncopy={oncopy} oncut={oncopy} />
+
+<svelte:window {onpointerdown} />
 
 <article>
   <div class="top">
@@ -408,8 +553,8 @@
     <div class="clash"><ConflictChoice mine={editor.title} saved={editor.titleConflict} savedAt={editor.page.at} onpick={(w) => editor.resolveTitle(w)} /></div>
   {/if}
   <!-- 손잡이의 누름을 한곳에서 받는다. 키보드는 손잡이 버튼이 맡는다 -->
-  <!-- svelte-ignore a11y_click_events_have_key_events -->
-  <div class="body" role="presentation" bind:this={body} {onclick}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onkeydown={pickKey}>
     {#each editor.blocks as b, i (b.id)}
       <BlockEdit
         bind:this={rows[b.id]}
@@ -418,16 +563,18 @@
         number={numbers[i] ?? 0}
         conflict={editor.conflicts.get(b.id)}
         current={current === b.id}
-        moving={drop?.id === b.id}
+        picked={picked.includes(b.id)}
+        moving={drop?.ids.includes(b.id) ?? false}
         onwrite={(c) => editor.write(b.id, c)}
         oncheck={() => editor.toggle(b.id)}
         onkey={(e, at) => onkey(b, e, at)}
         onenter={(at) => void go(editor.enter(b.id, at))}
         ontyped={(at) => ontyped(b, at)}
         onmoved={(at) => onmoved(b, at)}
-        onpaste={(text, at) => void go(editor.paste(b.id, text, at))}
+        onpaste={(text, at) => paste(b.id, text, at)}
         onfocus={() => {
           current = b.id;
+          range = null;
           if (slash && slash.id !== b.id) slash = null;
         }}
         onblockkey={(e, where) => onblockkey(b, e, where)}
@@ -454,15 +601,17 @@
   </Popover>
 {:else if open?.what === 'block' && gripOf(open.id)}
   {@const id = open.id}
+  {@const ids = open.ids}
   {#key id}
     <Popover label="블럭 메뉴" anchor={gripOf(id) as HTMLElement} width={280} onclose={() => (open = null)}>
-      <BlockMenu focus onpick={(what) => pickBlock(id, what)} onclose={() => (open = null)} />
+      <BlockMenu focus onpick={(what) => pickBlock(id, ids, what)} onclose={() => (open = null)} />
     </Popover>
   {/key}
 {:else if open?.what === 'send' && rows[open.id]?.element()}
   {@const id = open.id}
-  {@const b = editor.get(id)}
-  <PagePicker label="옮길 페이지" anchor={rows[id]?.element() as HTMLElement} except={editor.id} without={b?.t === 'page' ? b.page : undefined} onpick={(p) => void send(id, p)} onclose={() => (open = null)} />
+  {@const ids = open.ids}
+  {@const inner = editor.blocks.flatMap((b) => (b.t === 'page' && ids.includes(b.id) ? [b.page] : []))}
+  <PagePicker label="옮길 페이지" anchor={rows[id]?.element() as HTMLElement} except={editor.id} without={inner} onpick={(p) => void send(ids, p)} onclose={() => (open = null)} />
 {:else if open?.what === 'ref' && rows[open.id]?.element()}
   <PagePicker label="참조할 페이지" anchor={rows[open.id]?.element() as HTMLElement} except={editor.id} onpick={pickRef} onclose={closeRef} />
 {/if}
@@ -478,7 +627,8 @@
   h1 { margin-top: 10px; font-size: var(--fs-title); }
   h1 :global(.line) { min-height: 1.3em; }
   .clash { margin-top: 14px; }
-  .body { position: relative; z-index: 0; margin-top: 26px; font-size: var(--fs-body); }
+  .body { position: relative; z-index: 0; outline: none; margin-top: 26px; font-size: var(--fs-body); }
+  .picking { user-select: none; -webkit-user-select: none; }
   .drop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; }
   .rest { display: block; width: 100%; min-height: 34vh; cursor: text; }
   .rest:focus-visible { outline: none; }

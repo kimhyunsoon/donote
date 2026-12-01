@@ -16,6 +16,8 @@
     conflict: Conflict | undefined;
     /** 지금 글을 쓰고 있는 블럭 */
     current: boolean;
+    /** 여러 블럭을 고른 가운데 하나 */
+    picked: boolean;
     /** 끌고 있는 블럭 */
     moving: boolean;
     onwrite: (c: Piece[]) => void;
@@ -32,7 +34,7 @@
     onresolve: (which: 'mine' | 'saved') => void;
   }
   let {
-    page, block, number, conflict, current, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblockkey, ongrip, onresolve,
+    page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfocus, onblockkey, ongrip, onresolve,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -72,6 +74,7 @@
 <div
   class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''}"
   class:moving
+  class:picked
   class:still={!isWritten(block)}
   data-block={block.id}
   bind:this={root}
@@ -109,7 +112,7 @@
   .blk.still { padding: 0; }
   .blk.still > .grip { top: 9px; }
   .blk:focus { outline: none; }
-  .blk.still:focus::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
+  .blk.still:focus::before, .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
   .blk:focus-within { z-index: 1; }
   .h1 { margin-top: 26px; }
   .h2 { margin-top: 16px; }

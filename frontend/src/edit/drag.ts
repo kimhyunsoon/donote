@@ -1,6 +1,6 @@
 /** 놓일 자리를 보이는 선 */
 export interface Drop {
-  id: string;
+  ids: readonly string[];
   y: number;
 }
 
@@ -14,7 +14,7 @@ const START = 5;
 const EDGE = 70;
 
 /** 손잡이를 누른 때부터 놓을 때까지 */
-export function dragBlock(e: PointerEvent, body: HTMLElement, id: string, on: Handlers): void {
+export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly string[], on: Handlers): void {
   const grip = e.currentTarget as HTMLElement;
   const scroller = body.closest<HTMLElement>('[data-scroll]');
   const from = { x: e.clientX, y: e.clientY };
@@ -36,7 +36,7 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, id: string, on: Ha
     }
     if (prev === null && rows[0]) line = rows[0].getBoundingClientRect().top - top;
     after = prev;
-    on.onmove({ id, y: line });
+    on.onmove({ ids, y: line });
   }
 
   // 위아래 가장자리에서는 화면을 굴린다
@@ -68,7 +68,7 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, id: string, on: Ha
 
   function up(): void {
     stop();
-    on.onend(active && after !== id ? after : undefined);
+    on.onend(active && !(after != null && ids.includes(after)) ? after : undefined);
   }
 
   function cancel(): void {

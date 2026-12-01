@@ -11,7 +11,7 @@
     label: string;
     anchor: HTMLElement;
     /** 고를 수 없는 페이지. 그 안쪽 페이지도 고를 수 없다 */
-    without?: string;
+    without?: readonly string[];
     /** 고를 수 없는 페이지 하나 */
     except?: string;
     onpick: (page: PageName) => void;
@@ -25,7 +25,7 @@
 
   function list(nodes: readonly PageNode[], path: string[]): { node: PageNode; item: MenuItem }[] {
     return nodes
-      .filter((n) => n.id !== without)
+      .filter((n) => !without?.includes(n.id))
       .flatMap((n) => {
         const item = { id: n.id, label: titleOf(n), icon: iconOf(n), end: path.join(' / ') };
         const rest = list(n.children, [...path, titleOf(n)]);

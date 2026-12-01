@@ -247,38 +247,57 @@ export class Editor {
     return this.insert(after, blank());
   }
 
-  /** 한 칸 옮긴다 */
-  step(id: string, by: -1 | 1): void {
-    const i = this.#at(id);
-    const b = this.blocks[i];
-    if (!b || !this.blocks[i + by]) return;
-    const rest = this.blocks.filter((x) => x.id !== id);
-    this.#commit([...rest.slice(0, i + by), b, ...rest.slice(i + by)]);
+  /** 이어진 블럭을 한 칸 옮긴다 */
+  step(ids: readonly string[], by: -1 | 1): void {
+    const edge = this.#at((by < 0 ? ids[0] : ids.at(-1)) ?? '');
+    if (edge < 0 || !this.blocks[edge + by]) return;
+    const moved = this.blocks.filter((b) => ids.includes(b.id));
+    const rest = this.blocks.filter((b) => !ids.includes(b.id));
+    const i = edge + by - (by < 0 ? 0 : moved.length - 1);
+    this.#commit([...rest.slice(0, i), ...moved, ...rest.slice(i)]);
   }
 
   /** 이 블럭 다음으로 옮긴다. null 이면 맨 앞 */
-  place(id: string, after: string | null): void {
-    const b = this.get(id);
-    if (!b || after === id) return;
-    const rest = this.blocks.filter((x) => x.id !== id);
+  place(ids: readonly string[], after: string | null): void {
+    if (after !== null && ids.includes(after)) return;
+    const moved = this.blocks.filter((b) => ids.includes(b.id));
+    const rest = this.blocks.filter((b) => !ids.includes(b.id));
     const i = after === null ? 0 : rest.findIndex((x) => x.id === after) + 1;
-    const next = [...rest.slice(0, i), b, ...rest.slice(i)];
+    const next = [...rest.slice(0, i), ...moved, ...rest.slice(i)];
     if (next.some((x, n) => x !== this.blocks[n])) this.#commit(next);
   }
 
   /** 하위 페이지와 표는 지우지 않는다 */
-  remove(id: string): Target {
-    const i = this.#at(id);
-    const b = this.blocks[i];
-    if (!b || ownsDocument(b)) return null;
-    const near = this.blocks[i - 1] ?? this.blocks[i + 1];
-    this.#drop(id);
+  remove(ids: readonly string[]): Target {
+    const gone = this.blocks.filter((b) => ids.includes(b.id));
+    if (gone.length === 0 || gone.some(ownsDocument)) return null;
+    const near = this.#near(ids);
+    this.conflicts = new Map([...this.conflicts].filter(([k]) => !ids.includes(k)));
+    this.#commit(this.blocks.filter((b) => !ids.includes(b.id)));
+    return near;
+  }
+
+  /** 지운 뒤에 설 자리 */
+  #near(ids: readonly string[]): Target {
+    const i = this.blocks.findIndex((b) => ids.includes(b.id));
+    const near = this.blocks[i - 1] ?? this.blocks.slice(i).find((b) => !ids.includes(b.id));
     return near ? { id: near.id, at: -1 } : 'title';
   }
 
-  #drop(id: string): void {
-    this.conflicts = new Map([...this.conflicts].filter(([k]) => k !== id));
-    this.#commit(this.#replace(id));
+  /** 블럭째 붙여 넣는다. 비었으면 그 자리에, 아니면 다음에 */
+  pasteBlocks(id: string, blocks: readonly Block[], names: Pick<Page, 'pages' | 'files' | 'users'>): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    const join = <T>(a: Record<string, T>, c: Record<string, T>): Record<string, T> => ({ ...a, ...c });
+    this.page = {
+      ...this.page,
+      pages: join(names.pages, this.page.pages),
+      files: join(names.files, this.page.files),
+      users: join(names.users, this.page.users),
+    };
+    this.#commit(this.#replace(id, ...(isEmpty(b) ? [] : [b]), ...blocks));
+    const last = blocks.at(-1);
+    return last ? { id: last.id, at: -1 } : null;
   }
 
   /** 글이 있으면 다음에, 비었으면 그 자리에 하위 페이지를 만든다 */
@@ -515,31 +534,38 @@ export class Editor {
   // 페이지 밖으로
 
   /** 다른 페이지로 옮긴다. 옮기지 못하면 ApiError */
-  async send(id: string, to: string): Promise<boolean> {
+  async send(ids: readonly string[], to: string): Promise<boolean> {
     if (!(await this.flush()) && this.#ops().length > 0) return false;
     return this.#lock(async () => {
-      await api<Saved>(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops: [{ op: 'send', id, to }] }) });
-      this.#gone(id);
+      await this.#batch(ids, (id) => [{ op: 'send', id, to }]);
       return true;
     });
   }
 
-  /** 하위 페이지나 표를 블럭과 함께 지운다. 지우지 못하면 ApiError */
-  async destroy(id: string): Promise<boolean> {
+  /** 하위 페이지와 표를 블럭과 함께 지운다. 지우지 못하면 ApiError */
+  async destroy(ids: readonly string[]): Promise<boolean> {
     if (!(await this.flush()) && this.#ops().length > 0) return false;
     return this.#lock(async () => {
-      const b = this.#saved.find((x) => x.id === id);
-      if (b?.t === 'page') await api(`/api/pages/${b.page}`, { method: 'DELETE' });
-      else if (b) await api(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops: [{ op: 'remove', id, rev: b.rev }] }) });
-      this.#gone(id);
+      const revs = new Map(this.#saved.map((b) => [b.id, b.rev]));
+      await this.#batch(ids, (id) => (revs.has(id) ? [{ op: 'remove', id, rev: revs.get(id) as string }] : []));
       return true;
     });
   }
 
-  #gone(id: string): void {
+  async #batch(ids: readonly string[], op: (id: string) => Record<string, unknown>[]): Promise<void> {
+    for (let i = 0; i < ids.length; i += MAX_OPS) {
+      const part = ids.slice(i, i + MAX_OPS);
+      const ops = part.flatMap(op);
+      if (ops.length > 0) await api(`/api/pages/${this.id}/ops`, { method: 'POST', body: JSON.stringify({ ops }) });
+      this.#gone(part);
+    }
+  }
+
+  #gone(ids: readonly string[]): void {
     this.touched = true;
-    this.#saved = this.#saved.filter((b) => b.id !== id);
-    this.blocks = this.blocks.filter((b) => b.id !== id);
+    this.#saved = this.#saved.filter((b) => !ids.includes(b.id));
+    this.blocks = this.blocks.filter((b) => !ids.includes(b.id));
+    this.conflicts = new Map([...this.conflicts].filter(([k]) => !ids.includes(k)));
     this.#forget();
     this.#onnames();
   }
