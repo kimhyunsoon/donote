@@ -4,6 +4,7 @@ pub mod files;
 pub mod jobs;
 pub mod notices;
 pub mod pages;
+pub mod share;
 
 use serde_json::json;
 
@@ -21,5 +22,6 @@ pub fn build() -> Routes {
     notices::register(&mut r);
     r.enable_multipart();
     files::register(&mut r);
+    share::register(&mut r);
     r
 }

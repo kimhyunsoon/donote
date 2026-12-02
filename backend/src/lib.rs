@@ -15,6 +15,7 @@ pub mod order;
 pub mod pending;
 pub mod routes;
 pub mod server;
+pub mod shares;
 pub mod socket;
 pub mod store;
 pub mod users;

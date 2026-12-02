@@ -41,7 +41,7 @@ fn moment(at: Option<i64>) -> Value {
 }
 
 /// 가리키는 파일과 사용자의 이름을 넣는다
-fn with_names(mut v: View) -> Result<Value, Error> {
+pub(crate) fn with_names(mut v: View) -> Result<Value, Error> {
     let mut list = Map::new();
     for id in &v.files {
         if let Some(mut f) = files::find(id)? {

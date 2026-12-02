@@ -153,3 +153,10 @@ CREATE TABLE IF NOT EXISTS claude_login (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   at TEXT NOT NULL
 );
+
+-- 로그인 없이 읽는 페이지 주소. 끄면 줄을 지우고 다시 켜면 새 주소다
+CREATE TABLE IF NOT EXISTS shares (
+  page  TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  at    INTEGER NOT NULL                -- ms
+);

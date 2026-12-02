@@ -198,6 +198,8 @@ async fn pages_blocks_and_files() {
         ("GET", "/api/files/unused"),
         ("GET", "/api/files/abc"),
         ("DELETE", "/api/files/abc"),
+        ("GET", "/api/pages/p_a/share"),
+        ("POST", "/api/pages/p_a/share"),
     ] {
         let res = c.send(method, path, "", vec![]).await;
         assert_eq!(res.status(), 401, "{method} {path}");
@@ -218,6 +220,7 @@ async fn pages_blocks_and_files() {
     places(&c).await;
     commits(&c).await;
     files(&c, &dir).await;
+    shares(&c).await;
     broken(&c).await;
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -980,6 +983,135 @@ async fn file_blocks(c: &Client, file: &str) {
     let put = json!([{ "op": "insert", "after": null, "block": block }]);
     let (status, v) = c.ops("p_box", put).await;
     assert_eq!((status, &v["files"]), (422, &json!([up["id"]])));
+}
+
+async fn shares(c: &Client) {
+    let new = json!({ "id": "p_sh", "title": "나눔", "icon": "house" });
+    assert_eq!(c.post("/api/pages", new).await.0, 201);
+    let (_, shown) = c.upload("보임.png", PNG).await;
+    let (_, other) = c.upload("숨김.png", PNG).await;
+    let shown = shown["id"].as_str().unwrap().to_string();
+    let other = other["id"].as_str().unwrap().to_string();
+    let put = json!([
+        { "op": "insert", "after": null, "block": { "id": "b_s1", "t": "text", "c": ["부름 ", { "user": 1 }, " ", { "page": "p_house" }] } },
+        { "op": "insert", "after": "b_s1", "block": { "id": "b_s2", "t": "file", "file": shown, "as": "thumb" } },
+        { "op": "insert", "after": "b_s2", "block": { "id": "b_s3", "t": "page", "page": "p_shk" }, "page": { "title": "안쪽" } },
+    ]);
+    c.ok("p_sh", put).await;
+    let inner = json!([{ "op": "insert", "after": null, "block": text("b_k1", "안쪽 글") }]);
+    c.ok("p_shk", inner).await;
+    let hide = json!([{ "op": "insert", "after": null, "block": { "id": "b_o1", "t": "file", "file": other, "as": "file" } }]);
+    c.ok("p_house", hide).await;
+
+    assert_eq!(c.get("/api/pages/p_sh/share").await["token"], Value::Null);
+    let (status, v) = c.post("/api/pages/p_sh/share", json!({ "on": true })).await;
+    assert_eq!(status, 200);
+    let token = v["token"].as_str().unwrap().to_string();
+    assert_eq!(token.len(), 32);
+    assert_eq!(c.get("/api/pages/p_sh/share").await["token"], token);
+    assert_eq!(
+        c.post("/api/pages/p_none/share", json!({ "on": true }))
+            .await
+            .0,
+        404
+    );
+    assert_eq!(
+        c.post("/api/pages/p_sh/share", json!({ "on": 1 })).await.0,
+        400
+    );
+
+    // 로그인하지 않은 사람
+    let out = Client {
+        app: c.app.clone(),
+        cookie: String::new(),
+    };
+    let at = format!("/api/share/{token}");
+    let res = out.send("GET", &at, "", vec![]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["cache-control"], "no-store");
+    let v = json_of(res).await;
+    assert_eq!(v["title"], "나눔");
+    let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "blocks", "files", "icon", "pages", "tables", "title", "users"
+        ]
+    );
+    assert_eq!(v["blocks"][0]["c"][0], "부름 ");
+    assert_eq!(v["blocks"][0].get("rev"), None);
+    assert_eq!(v["users"]["1"], "tester");
+    assert_eq!(v["pages"]["p_shk"]["title"], "안쪽");
+    assert_eq!(v["pages"]["p_house"]["title"], "집");
+    assert_eq!(v["pages"]["p_house"].as_object().unwrap().len(), 3);
+    assert!(v["files"][&shown].is_object());
+    assert!(!v.to_string().contains("안쪽 글"));
+
+    // 그 페이지가 가리키는 파일만
+    let file = |id: &str| format!("/api/share/{token}/files/{id}");
+    let res = out.send("GET", &file(&shown), "", vec![]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(res.headers()["content-type"], "image/png");
+    assert_eq!(bytes_of(res).await, PNG);
+    for path in [
+        file(&other),
+        file("../donote.db"),
+        format!("/api/files/{shown}"),
+        "/api/pages/p_sh".into(),
+        "/api/pages/p_shk".into(),
+        "/api/pages/p_sh/share".into(),
+    ] {
+        let res = out.send("GET", &path, "", vec![]).await;
+        assert!([401, 404].contains(&res.status().as_u16()), "{path}");
+    }
+    for (method, path) in [
+        ("POST", at.clone()),
+        ("DELETE", at.clone()),
+        ("POST", "/api/pages/p_sh/share".into()),
+        ("POST", "/api/pages/p_sh/ops".into()),
+    ] {
+        let res = out
+            .send(method, &path, "application/json", b"{}".to_vec())
+            .await;
+        assert!(!res.status().is_success(), "{method} {path}");
+    }
+
+    // 블럭에서 빠진 파일은 더 받을 수 없다
+    let rev = c.rev("p_sh", "b_s2").await;
+    c.ok(
+        "p_sh",
+        json!([{ "op": "remove", "id": "b_s2", "rev": rev }]),
+    )
+    .await;
+    let res = out.send("GET", &file(&shown), "", vec![]).await;
+    assert_eq!(res.status(), 404);
+
+    // 다시 켜면 새 주소이고 전 주소는 없는 주소와 같다
+    let unknown = out
+        .send("GET", &format!("/api/share/{}", "a".repeat(32)), "", vec![])
+        .await;
+    let unknown = (unknown.status(), bytes_of(unknown).await);
+    let (_, v) = c.post("/api/pages/p_sh/share", json!({ "on": true })).await;
+    let again = v["token"].as_str().unwrap().to_string();
+    assert_ne!(again, token);
+    let res = out.send("GET", &at, "", vec![]).await;
+    assert_eq!((res.status(), bytes_of(res).await), unknown);
+    let (status, v) = c
+        .post("/api/pages/p_sh/share", json!({ "on": false }))
+        .await;
+    assert_eq!((status, &v["token"]), (200, &Value::Null));
+    let res = out
+        .send("GET", &format!("/api/share/{again}"), "", vec![])
+        .await;
+    assert_eq!(res.status(), 404);
+
+    // 지운 페이지의 주소는 열리지 않는다
+    let (_, v) = c.post("/api/pages/p_sh/share", json!({ "on": true })).await;
+    let last = format!("/api/share/{}", v["token"].as_str().unwrap());
+    assert_eq!(c.delete("/api/pages/p_sh").await.0, 200);
+    assert_eq!(out.send("GET", &last, "", vec![]).await.status(), 404);
+    flush();
 }
 
 async fn broken(c: &Client) {

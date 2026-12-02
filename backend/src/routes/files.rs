@@ -54,7 +54,13 @@ async fn upload(req: Req) -> HResult {
 }
 
 async fn file(req: Req) -> HResult {
-    let Some(f) = files::find(req.param("id"))? else {
+    let id = req.param("id").to_string();
+    send(&req, &id).await
+}
+
+/// 파일 하나를 내준다. 이미지와 PDF 만 브라우저에서 열린다
+pub async fn send(req: &Req, id: &str) -> HResult {
+    let Some(f) = files::find(id)? else {
         return Ok(Reply::error(404, "not_found"));
     };
     let get = |k: &str| db::text(&f, k).unwrap_or("").to_string();
@@ -62,7 +68,7 @@ async fn file(req: Req) -> HResult {
     let save = req.query("save").is_some();
     let disposition = files::disposition(&name, &mime, save);
     let Served::File(mut reply) =
-        static_files::serve(&req, &files::dir(), &id, "private, no-cache").await
+        static_files::serve(req, &files::dir(), &id, "private, no-cache").await
     else {
         return Ok(Reply::error(404, "not_found"));
     };
