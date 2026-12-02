@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+  import { tick } from 'svelte';
   import type { MenuItem } from '../lib/menu';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -22,16 +23,26 @@
     siblings?: readonly (Crumb & { id: string; on: boolean })[];
     /** 있으면 로고로 시작하고 누르면 이 주소(홈)로 간다 */
     home?: string;
-    /** 이보다 많으면 앞의 것은 '…' 로 줄이고 눌러서 고른다 */
-    most?: number;
+    /** 로고를 넣어 넷 칸을 넘거나 폭이 모자라면 마지막 두 칸 앞을 '…' 로 줄이고 눌러서 고른다 */
+    fold?: boolean;
   }
-  let { items, siblings = [], home, most = Infinity }: Props = $props();
+  let { items, siblings = [], home, fold = false }: Props = $props();
 
+  /** 줄여도 남기는 칸 */
+  const KEEP = 2;
+  /** 로고를 넣어 이만큼까지는 줄이지 않는다 */
+  const CELLS = 4;
+
+  let nav: HTMLElement | undefined = $state();
   let here: HTMLButtonElement | undefined = $state();
   let more: HTMLButtonElement | undefined = $state();
   let open = $state<'siblings' | 'more' | null>(null);
+  /** 다 보이면 이름이 잘린다 */
+  let tight = $state(false);
 
-  const hidden = $derived(items.length > most ? items.slice(0, items.length - most) : []);
+  const cells = $derived(items.length + (home === undefined ? 0 : 1));
+  const folding = $derived(fold && items.length > KEEP && (cells > CELLS || tight));
+  const hidden = $derived(folding ? items.slice(0, items.length - KEEP) : []);
   const shown = $derived(items.slice(hidden.length));
   const menu = $derived(siblings.map((c): MenuItem => ({ id: c.id, label: c.label, ...(c.icon ? { icon: c.icon } : {}), checked: c.on })));
   const folded = $derived(hidden.map((c, i): MenuItem => ({ id: String(i), label: c.label, ...(c.icon ? { icon: c.icon } : {}) })));
@@ -42,6 +53,27 @@
     if (to?.href && !to.on) location.hash = to.href;
   }
 
+  // 폭이 바뀌거나 경로가 바뀌면 다 보였을 때 잘리는지 다시 잰다
+  async function measure(): Promise<void> {
+    if (!fold || !nav) return;
+    tight = false;
+    await tick();
+    tight = [...nav.querySelectorAll<HTMLElement>('li > a > span, li > .here > span')].some((s) => s.scrollWidth > s.clientWidth + 1);
+  }
+
+  $effect(() => {
+    void items;
+    if (!fold || !nav) return;
+    let width = -1;
+    const watch = new ResizeObserver(([e]) => {
+      if (!e || e.contentRect.width === width) return;
+      width = e.contentRect.width;
+      void measure();
+    });
+    watch.observe(nav);
+    return () => watch.disconnect();
+  });
+
   function pickHidden(i: string): void {
     open = null;
     const to = hidden[Number(i)];
@@ -49,7 +81,7 @@
   }
 </script>
 
-<nav aria-label="경로" class:logo={home !== undefined}>
+<nav aria-label="경로" class:logo={home !== undefined} bind:this={nav}>
   <ol>
     {#if home !== undefined}
       <li class="home"><a href={home} aria-label="donote 홈"><Logo size={24} word={false} /></a></li>
@@ -87,6 +119,8 @@
 
 <style>
   nav { min-width: 0; }
+  /* 줄일지는 남은 폭으로 정하므로 글에 따라 폭이 바뀌지 않게 한다 */
+  nav.logo { flex: 1; }
   ol { display: flex; margin: 0; padding: 0; list-style: none; font-size: var(--fs-menu); white-space: nowrap; }
   li { display: flex; align-items: center; flex: 0 1 auto; min-width: 2.2em; }
   .first { flex-shrink: 0; min-width: 0; }

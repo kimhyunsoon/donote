@@ -72,8 +72,7 @@
 <div class="shell" inert={sheets.count > 0}>
   <header>
     {#if view.name === 'page'}
-      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} most={2} />
-      <span class="grow"></span>
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold />
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={false} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={28} /></a>
