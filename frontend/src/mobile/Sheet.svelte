@@ -44,7 +44,11 @@
     };
   });
 
+  /** 닫기 요청은 한 번만 보낸다. 두 번 보내면 히스토리가 두 칸 돌아간다 */
+  let asked = false;
   export function close(): void {
+    if (asked) return;
+    asked = true;
     modal?.requestClose();
   }
 

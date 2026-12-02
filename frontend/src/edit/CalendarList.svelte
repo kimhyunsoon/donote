@@ -146,9 +146,13 @@
   {@render list(all.undated)}
 {/if}
 
-{#if open && opened}
-  <Sheet bind:this={sheet} title={nameOfRow(table, opened, editor.page) || '이름 없음'} onclosed={() => (open = null)}>
-    <RowCard {editor} {block} {id} {table} row={opened} fresh={open.fresh} onremove={() => remove(opened.id)} {onundo} />
+<!-- 행이 사라져도 시트는 스스로 닫혀야 히스토리 칸이 남지 않는다 -->
+{#if open}
+  <Sheet bind:this={sheet} title={(opened && nameOfRow(table, opened, editor.page)) || '이름 없음'} onclosed={() => (open = null)}>
+    {#if opened}
+      {@const row = opened}
+      <RowCard {editor} {block} {id} {table} {row} fresh={open.fresh} onremove={() => remove(row.id)} {onundo} />
+    {/if}
   </Sheet>
 {/if}
 
