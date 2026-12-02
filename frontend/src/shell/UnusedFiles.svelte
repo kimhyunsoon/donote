@@ -7,8 +7,8 @@
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
 
-  /** 앞에 다른 설정이 없으면 위 여백 없이 */
-  let { first = false }: { first?: boolean } = $props();
+  /** 앞에 다른 설정이 없으면 위 여백 없이. title 이 false 면 제목은 바깥에 있다 */
+  let { first = false, title = true }: { first?: boolean; title?: boolean } = $props();
 
   let list = $state.raw<StoredFile[] | null>(null);
   let error = $state('');
@@ -43,7 +43,7 @@
 </script>
 
 <section class:first>
-  <h2 class="disp">안 쓰는 파일</h2>
+  {#if title}<h2 class="disp">안 쓰는 파일</h2>{/if}
   {#if error}
     <p class="sub">{error}</p>
     <Button onclick={() => void load()}>다시 시도</Button>

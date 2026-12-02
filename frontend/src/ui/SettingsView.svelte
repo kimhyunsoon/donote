@@ -1,10 +1,22 @@
 <script lang="ts" module>
+  import type { IconName } from '../icons';
+
   export type SettingsPart = 'account' | 'screen' | 'notify' | 'link';
+
+  /** 설정의 쪽. PC 설정 창의 왼쪽 목록과 모바일 시트의 묶음 제목 */
+  export const SETTINGS_PARTS: { id: SettingsPart | 'files'; label: string; icon: IconName }[] = [
+    { id: 'account', label: '계정', icon: 'user-circle' },
+    { id: 'screen', label: '화면', icon: 'palette' },
+    { id: 'notify', label: '알림', icon: 'bell' },
+    { id: 'link', label: '연결', icon: 'plugs' },
+    { id: 'files', label: '파일', icon: 'file' },
+  ];
 </script>
 
 <script lang="ts">
   import type { Theme } from '../lib/theme';
   import Button from './Button.svelte';
+  import Icon from './Icon.svelte';
   import Segmented from './Segmented.svelte';
   import SettingRow from './SettingRow.svelte';
   import Toggle from './Toggle.svelte';
@@ -23,13 +35,15 @@
     name: string;
     /** 이 쪽만 보인다. 없으면 모두 */
     only?: SettingsPart;
+    /** 모두 보일 때 쪽마다 제목을 단다 */
+    grouped?: boolean;
     claude: Status;
     backup: Status;
     onpush: (on: boolean) => void;
     ontheme: (theme: Theme) => void;
     onlogout: () => void;
   }
-  let { push, pushNote = '', theme, name, only, claude, backup, onpush, ontheme, onlogout }: Props = $props();
+  let { push, pushNote = '', theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 </script>
@@ -39,23 +53,37 @@
   {#if s.onretry}<Button small onclick={s.onretry}>다시 확인</Button>{/if}
 {/snippet}
 
-<div class="frame">
+{#snippet head(part: SettingsPart)}
+  {#if grouped && only === undefined}
+    {@const p = SETTINGS_PARTS.find((x) => x.id === part)}
+    {#if p}<h3 class="group"><Icon name={p.icon} size={17} />{p.label}</h3>{/if}
+  {/if}
+{/snippet}
+
+<div class="frame" class:grouped>
   {#if show('account')}
+    {@render head('account')}
     <SettingRow label="이름">{name}</SettingRow>
   {/if}
+  {#if show('account') && grouped}
+    <button type="button" class="out" onclick={onlogout}>로그아웃</button>
+  {/if}
   {#if show('screen')}
+    {@render head('screen')}
     <SettingRow label="화면">
       <Segmented label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
     </SettingRow>
   {/if}
   {#if show('notify')}
+    {@render head('notify')}
     <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
   {/if}
   {#if show('link')}
+    {@render head('link')}
     <SettingRow label="Claude 연결">{@render status(claude)}</SettingRow>
     <SettingRow label="마지막 백업">{@render status(backup)}</SettingRow>
   {/if}
-  {#if show('account')}
+  {#if show('account') && !grouped}
     <button type="button" class="out" onclick={onlogout}>로그아웃</button>
   {/if}
 </div>
@@ -64,6 +92,9 @@
   .frame { padding: 8px 20px; }
   .note { font-size: var(--fs-small); }
   .out { width: 100%; min-height: 54px; border-top: 1px solid var(--line); text-align: left; }
+  .group { display: flex; align-items: center; gap: 8px; padding: 20px 0 2px; color: var(--sub); font-size: var(--fs-small); font-weight: 600; }
+  .frame.grouped { padding: 0; border: 0; }
+  .grouped > .group:first-child { padding-top: 6px; }
   @media (hover: hover) {
     .out:hover { text-decoration: underline; text-underline-offset: 4px; }
   }

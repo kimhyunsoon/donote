@@ -7,11 +7,12 @@
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
-  import SettingsView, { type SettingsPart } from '../ui/SettingsView.svelte';
+  import Icon from '../ui/Icon.svelte';
+  import SettingsView, { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import UnusedFiles from './UnusedFiles.svelte';
 
-  /** 이 쪽만 보인다. 없으면 모두 */
-  let { only }: { only?: SettingsPart | 'files' } = $props();
+  /** 이 쪽만 보인다. 없으면 모두. grouped 면 쪽마다 제목을 단다 */
+  let { only, grouped = false }: { only?: SettingsPart | 'files'; grouped?: boolean } = $props();
 
   type Claude = 'ready' | 'login' | 'unreachable';
   /** at 은 마지막으로 성공한 한국 시각 */
@@ -92,6 +93,7 @@
     {theme}
     name={session.username}
     {only}
+    {grouped}
     claude={claudeStatus}
     backup={backupStatus}
     onpush={(on) => void turn(on)}
@@ -99,4 +101,14 @@
     onlogout={() => void leave()}
   />
 {/if}
-{#if only === undefined || only === 'files'}<UnusedFiles first={only === 'files'} />{/if}
+{#if only === undefined || only === 'files'}
+  {#if grouped && only === undefined}
+    {@const p = SETTINGS_PARTS.find((x) => x.id === 'files')}
+    {#if p}<h3 class="group"><Icon name={p.icon} size={17} />{p.label}</h3>{/if}
+  {/if}
+  <UnusedFiles first={only === 'files' || grouped} title={!grouped} />
+{/if}
+
+<style>
+  .group { display: flex; align-items: center; gap: 8px; padding: 20px 0 2px; color: var(--sub); font-size: var(--fs-small); font-weight: 600; }
+</style>

@@ -1,22 +1,15 @@
 <script lang="ts">
-  import type { IconName } from '../icons';
   import { session } from '../stores/session.svelte';
   import Icon from '../ui/Icon.svelte';
   import Modal from '../ui/Modal.svelte';
-  import type { SettingsPart } from '../ui/SettingsView.svelte';
+  import { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import Settings from './Settings.svelte';
 
   let { onclosed }: { onclosed: () => void } = $props();
 
   type Part = SettingsPart | 'files';
 
-  const PARTS: { id: Part; label: string; icon: IconName }[] = [
-    { id: 'account', label: '계정', icon: 'user-circle' },
-    { id: 'screen', label: '화면', icon: 'palette' },
-    { id: 'notify', label: '알림', icon: 'bell' },
-    { id: 'link', label: '연결', icon: 'plugs' },
-    { id: 'files', label: '파일', icon: 'file' },
-  ];
+  const PARTS = SETTINGS_PARTS;
 
   let part = $state<Part>('account');
   let modal: Modal | undefined = $state();
