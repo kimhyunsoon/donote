@@ -84,7 +84,7 @@
 </script>
 
 <!-- 줄일 때는 남은 폭(room)으로 재고, 경로는 그 안에서 글만큼의 떠 있는 띠다 -->
-<div class="room" class:fold bind:this={room}>
+<div class="room" class:wide={fold} bind:this={room}>
 <nav aria-label="경로" class:logo={home !== undefined} class:pill={fold} bind:this={nav}>
   <ol>
     {#if home !== undefined}
@@ -126,7 +126,7 @@
   .room, nav { min-width: 0; }
   .room { display: contents; }
   /* 줄일지는 남은 폭으로 정하므로 그 폭은 글에 따라 바뀌지 않는다 */
-  .room.fold { display: flex; flex: 1; }
+  .room.wide { display: flex; flex: 1; }
   .pill {
     display: flex;
     align-items: center;
