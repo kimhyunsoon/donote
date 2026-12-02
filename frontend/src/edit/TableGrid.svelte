@@ -50,6 +50,8 @@
   /** 마지막으로 선 칸. Tab 으로 들어오는 자리다 */
   let stood = $state.raw<{ row: string; col: string } | null>(null);
   let hovered = $state<string | null>(null);
+  /** 표 안에 초점이 있는지. 터치에서는 이때만 행 손잡이가 보인다 */
+  let inside = $state(false);
   /** 손잡이가 놓인 높이 */
   let gripTop = $state(0);
   let open = $state.raw<{ what: 'row'; row: string } | { what: 'col' | 'add' | 'filter' | 'kinds'; col: string } | null>(null);
@@ -321,7 +323,8 @@
   // 열
 
   function onhead(c: Column, e: PointerEvent): void {
-    if (e.button !== 0 || !head || !wrap || (e.target as Element).closest('.pop')) return;
+    // 터치로 밀면 표가 가로로 굴러간다. 열은 메뉴로 옮긴다
+    if (e.button !== 0 || e.pointerType === 'touch' || !head || !wrap || (e.target as Element).closest('.pop')) return;
     dragged = false;
     const left = wrap.getBoundingClientRect().left;
     dragCol(e, head, c.id, {
@@ -396,10 +399,14 @@
     const tr = (e.target as Element).closest<HTMLElement>('tbody [data-row]');
     if (tr) hovered = tr.dataset.row ?? null;
   }}
-  onpointerleave={() => (hovered = null)}
+  onpointerleave={(e) => e.pointerType !== 'touch' && (hovered = null)}
   onfocusin={(e) => {
+    inside = true;
     const tr = (e.target as Element).closest<HTMLElement>('tbody [data-row]');
     if (tr) hovered = tr.dataset.row ?? null;
+  }}
+  onfocusout={(e) => {
+    if (!wrap?.contains(e.relatedTarget as Node | null)) inside = false;
   }}
 >
   <div class="tbwrap">
@@ -469,6 +476,7 @@
     <button
       type="button"
       class="rowgrip"
+      class:idle={!inside && open === null && drop === null}
       tabindex="-1"
       aria-label="행 메뉴"
       aria-haspopup="menu"
@@ -553,5 +561,14 @@
   .dropcol { position: absolute; top: 0; bottom: 40px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: left var(--t-fast) var(--ease); }
   @media (hover: hover) {
     th:hover { color: var(--ink); background: var(--sel); border-radius: 4px 4px 0 0; }
+  }
+  /* 터치에서는 칸에 선 행에만 보인다 */
+  @media (hover: none) {
+    .rowgrip.idle { opacity: 0; pointer-events: none; }
+  }
+  /* 좁은 화면은 여백이 좁아 손잡이를 여백 안에 둔다 */
+  @media (max-width: 1023.98px) {
+    .rowgrip { left: -20px; }
+    .rowgrip::after { inset: -12px -8px; }
   }
 </style>
