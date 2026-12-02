@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { PAGE_ICONS, type PageIcon } from '../../icons';
+  import { HOLD, rollBy, WOBBLE } from '../../edit/drag';
   import { flip, unfold } from '../../lib/motion';
   import { iconOf, titleOf, type PageNode } from '../../lib/page';
   import { createPage } from '../../stores/new-page';
@@ -14,7 +15,7 @@
   import Popover from '../../ui/Popover.svelte';
 
   interface Props {
-    /** 마우스로 끌어 자리를 바꾼다 */
+    /** 끌어 자리를 바꾼다. 터치는 길게 눌러 끈다 */
     drag?: boolean;
     /** 다른 곳으로 옮겨 갈 수 있는 일은 이것을 거쳐 한다 */
     away?: (run: () => void) => void;
@@ -40,10 +41,14 @@
   let renaming = $state<string | null>(null);
   let draft = $state('');
   let open = $state.raw<{ what: 'menu' | 'icon'; id: string; el: HTMLElement } | null>(null);
-  let held = $state.raw<{ id: string; x: number; y: number; pointer: number } | null>(null);
+  let held = $state.raw<{ id: string; x: number; y: number; pointer: number; touch: boolean } | null>(null);
   let dragging = $state<string | null>(null);
   let target = $state.raw<{ id: string; where: Where; top: number; left: number } | null>(null);
   let moved = false;
+  /** 터치를 길게 누르는 동안 */
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let frame = 0;
+  let at = { x: 0, y: 0 };
 
   const view = $derived(router.current);
   const here = $derived(view.name === 'page' ? view.id : null);
@@ -169,18 +174,57 @@
   }
 
   function down(e: PointerEvent, n: PageNode): void {
-    if (!drag || e.pointerType !== 'mouse' || e.button !== 0 || renaming === n.id) return;
+    if (!drag || e.pointerType === 'pen' || e.button !== 0 || renaming === n.id) return;
     if ((e.target as Element).closest('button, input')) return;
-    held = { id: n.id, x: e.clientX, y: e.clientY, pointer: e.pointerId };
+    const touch = e.pointerType === 'touch';
+    held = { id: n.id, x: e.clientX, y: e.clientY, pointer: e.pointerId, touch };
+    at = { x: e.clientX, y: e.clientY };
     moved = false;
+    clearTimeout(timer);
+    if (touch) timer = setTimeout(() => held && begin(held.id), HOLD);
+  }
+
+  function begin(id: string): void {
+    dragging = id;
+    open = null;
+    target = aim(at.x, at.y);
+    if (!held?.touch) return;
+    navigator.vibrate?.(10);
+    // 터치로 끄는 동안 목록이 굴러가지 않게 하고, 위아래 끝에서는 직접 굴린다
+    window.addEventListener('touchmove', still, { passive: false });
+    frame = requestAnimationFrame(roll);
+  }
+
+  function still(e: TouchEvent): void {
+    e.preventDefault();
+  }
+
+  function roll(): void {
+    frame = requestAnimationFrame(roll);
+    const scroller = list ? scrollerOf(list) : null;
+    const by = rollBy(at.y, scroller);
+    if (by === 0 || !scroller) return;
+    scroller.scrollBy(0, by);
+    target = aim(at.x, at.y);
+  }
+
+  function scrollerOf(el: HTMLElement): HTMLElement | null {
+    for (let n = el.parentElement; n; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+    return null;
   }
 
   function move(e: PointerEvent): void {
     if (!held || e.pointerId !== held.pointer) return;
+    at = { x: e.clientX, y: e.clientY };
     if (!dragging) {
-      if (Math.hypot(e.clientX - held.x, e.clientY - held.y) < SLOP) return;
-      dragging = held.id;
-      open = null;
+      const far = Math.hypot(e.clientX - held.x, e.clientY - held.y);
+      // 길게 누르기 전에 움직이면 목록을 굴리는 것이다
+      if (held.touch) {
+        if (far > WOBBLE) cancel();
+        return;
+      }
+      if (far < SLOP) return;
+      begin(held.id);
       list?.setPointerCapture(e.pointerId);
     }
     target = aim(e.clientX, e.clientY);
@@ -205,20 +249,28 @@
     if (!held || e.pointerId !== held.pointer) return;
     const id = dragging;
     const to = target;
-    held = null;
-    dragging = null;
-    target = null;
+    end();
     if (list?.hasPointerCapture(e.pointerId)) list.releasePointerCapture(e.pointerId);
+    // 끈 뒤의 누름은 페이지를 열지 않는다
+    if (id) moved = true;
     if (!id || !to) return;
-    moved = true;
     void place(id, to);
   }
 
-  function cancel(): void {
+  function end(): void {
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    window.removeEventListener('touchmove', still);
     held = null;
     dragging = null;
     target = null;
   }
+
+  function cancel(): void {
+    end();
+  }
+
+  $effect(() => () => end());
 
   async function place(id: string, to: NonNullable<typeof target>): Promise<void> {
     const row = rows.find((r) => r.node.id === to.id);
@@ -273,7 +325,8 @@
   onpointermove={move}
   onpointerup={up}
   onpointercancel={cancel}
-  onlostpointercapture={() => dragging && cancel()}
+  onlostpointercapture={() => dragging && !held?.touch && cancel()}
+  oncontextmenu={(e) => held?.touch && e.preventDefault()}
   {onclickcapture}
 >
   {#each rows as r (r.node.id)}
@@ -369,6 +422,6 @@
   }
   @media (hover: none) {
     .tools { opacity: 1; }
-    .row { min-height: var(--tap); }
+    .row { min-height: var(--tap); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   }
 </style>

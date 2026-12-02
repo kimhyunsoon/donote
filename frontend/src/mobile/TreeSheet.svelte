@@ -37,7 +37,7 @@
   {/snippet}
   <div class="view">
     <div class="track" class:second={prefs.sheet === 'settings'}>
-      <div class="pane" inert={prefs.sheet !== 'tree'}><PageTree {away} /></div>
+      <div class="pane" inert={prefs.sheet !== 'tree'}><PageTree drag {away} /></div>
       <div class="pane" inert={prefs.sheet !== 'settings'}><Settings /></div>
     </div>
   </div>
