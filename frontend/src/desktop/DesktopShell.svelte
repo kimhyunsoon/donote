@@ -1,60 +1,47 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { ApiError } from '../lib/api';
   import { rise } from '../lib/motion';
   import PageView from '../parts/PageView.svelte';
-  import { crumbsOf } from '../shell/crumbs';
+  import { crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
+  import HomeViewPick from '../shell/home/HomeViewPick.svelte';
+  import PageMenu from '../shell/PageMenu.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
-  import Settings from '../shell/Settings.svelte';
+  import SettingsModal from '../shell/SettingsModal.svelte';
+  import { newPage } from '../stores/new-page';
   import { notices } from '../stores/notices.svelte';
   import { pages } from '../stores/pages.svelte';
-  import { href, router } from '../stores/route.svelte';
+  import { prefs } from '../stores/prefs.svelte';
+  import { router } from '../stores/route.svelte';
   import AskPanel from '../shell/AskPanel.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
-  import { toast } from '../stores/toast.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
-  import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
+  import SidePanel from './SidePanel.svelte';
 
   let panel = $state<'search' | 'notices' | 'ai' | null>(null);
+  let settings = $state(false);
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
 
   let panelEl: HTMLElement | undefined = $state();
 
   const view = $derived(router.current);
-  const active = $derived<DockId | null>(panel ?? (view.name === 'home' || view.name === 'settings' ? view.name : null));
+  const wide = $derived(view.name === 'page' && prefs.wide.has(view.id));
+  const shown = $derived(view.name === 'page' && pages.page !== null && pages.editor !== null);
 
   function pick(id: DockId): void {
     if (id === 'search' || id === 'notices' || id === 'ai') panel = panel === id ? null : id;
-    else if (id === 'home' || id === 'settings') {
+    else if (id === 'new') {
       panel = null;
-      router.go({ name: id });
-    } else if (id === 'new') {
-      panel = null;
-      void create();
+      void newPage();
     }
   }
 
   $effect(() => {
     if (panel === 'notices') untrack(() => notices.show());
   });
-
-  let creating = false;
-
-  async function create(): Promise<void> {
-    if (creating) return;
-    creating = true;
-    try {
-      router.go({ name: 'page', id: (await pages.create()).id });
-    } catch (e) {
-      toast.show(e instanceof ApiError ? e.message : '페이지를 만들지 못했어요');
-    } finally {
-      creating = false;
-    }
-  }
 
   function closePanel(): void {
     const id = panel;
@@ -89,16 +76,22 @@
 
 <svelte:window {onkeydown} onpointerdown={outside} ondragover={block} ondrop={block} />
 
+<SidePanel onsettings={() => (settings = true)} />
+
 <div class="shell" data-scroll>
-  <header class:home={view.name === 'home'}>
-    <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo /></a>
-    {#if view.name !== 'home'}<Breadcrumb items={crumbsOf(view)} />{/if}
+  <header class="col {view.name}" class:wide>
+    {#if view.name === 'page'}
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} />
+      <span class="grow"></span>
+      {#if shown}<PageMenu id={view.id} />{/if}
+    {:else}
+      <span class="grow"></span>
+      <HomeViewPick />
+    {/if}
   </header>
 
-  <main class={view.name}>
-    {#if view.name === 'settings'}
-      <Settings />
-    {:else if view.name === 'page'}
+  <main class="col {view.name}" class:wide>
+    {#if view.name === 'page'}
       <PageView />
     {:else}
       <Home />
@@ -123,26 +116,27 @@
       {/if}
     </div>
   {/if}
-  <Dock {active} unread={notices.unread} onpick={pick} />
+  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} onpick={pick} />
 </div>
+
+{#if settings}<SettingsModal onclosed={() => (settings = false)} />{/if}
 
 <style>
   /* 쓰는 자리가 아래 막대에 가리지 않게 한다 */
-  .shell { position: fixed; inset: 0; overflow-y: auto; scroll-padding-bottom: 120px; }
-  header { display: flex; align-items: center; gap: 38px; min-height: 92px; padding: 14px 40px 0; flex-shrink: 0; }
-  header.home { padding: 29px var(--gutter) 0; min-height: 124px; align-items: flex-start; }
-  .brand { display: flex; align-items: center; min-height: 44px; border-radius: var(--rc); }
-  main { padding: 0 40px 120px; }
-  .home, .page, .settings { padding: 0 var(--gutter) 140px; }
-  .page, .settings { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; }
-  .dock { position: fixed; left: 0; right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
+  .shell { position: fixed; top: 0; right: 0; bottom: 0; left: var(--side); overflow-y: auto; scroll-padding-bottom: 120px; }
+  .col { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; padding: 0 var(--gutter); }
+  .col.home, .col.wide { width: 100%; }
+  header { display: flex; align-items: center; gap: 16px; min-height: 72px; padding-top: 14px; padding-bottom: 6px; }
+  main { padding-bottom: 140px; }
+  .dock { position: fixed; left: var(--side); right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
-  .panel { width: min(var(--page), calc(100vw - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; }
+  .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; }
   .panel.narrow { width: 420px; padding: 10px; }
   .float { position: fixed; right: 28px; bottom: 28px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: 380px; pointer-events: none; }
   .float > :global(*) { pointer-events: auto; }
   .float > :global(.cards) { width: 100%; }
-  @media (max-width: 1399.98px) {
+  /* 아래 막대와 겹치는 폭 */
+  @media (max-width: 1319.98px) {
     .float { bottom: 104px; }
   }
 </style>

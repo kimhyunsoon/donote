@@ -16,6 +16,7 @@
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
   import { network } from '../stores/network.svelte';
+  import { pageActions } from '../stores/page-actions.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
   import { router } from '../stores/route.svelte';
@@ -67,12 +68,11 @@
   let title: Line | undefined = $state();
   let body: HTMLElement | undefined = $state();
   let iconEl: HTMLElement | undefined = $state();
-  let moreEl: HTMLElement | undefined = $state();
   let menu: Menu | undefined = $state();
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' | 'more' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
+  let open = $state.raw<{ what: 'icon' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
   /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
@@ -120,7 +120,9 @@
 
   onMount(() => {
     self.around = around;
+    self.goto = (to) => void go(to);
     return () => {
+      self.goto = null;
       // 사라진 칸은 초점이 빠졌다고 알리지 않기도 한다
       self.writing = null;
       if (self.around === around) self.around = null;
@@ -722,22 +724,11 @@
     else if (what === 'move') open = { what: 'send', id, ids };
   }
 
-  function inside(id: string): number {
-    const count = (list: typeof library.tree.nodes): number => list.reduce((n, p) => n + 1 + count(p.children), 0);
-    return count(library.trail(id).at(-1)?.children ?? []);
-  }
-
-  async function askPage(id: string, name: string): Promise<boolean> {
-    const n = inside(id);
-    const detail = n > 0 ? `${name} 과 안쪽 페이지 ${n}개가 함께 지워져요.` : `${name} 의 내용이 모두 지워져요.`;
-    return confirm.ask({ title: '이 페이지를 지울까요', detail, action: '지우기', danger: true });
-  }
-
   function askBlocks(list: readonly Block[]): Promise<boolean> {
     const only = list.length === 1 ? list[0] : undefined;
-    if (only?.t === 'page') return askPage(only.page, titleOf(editor.page.pages[only.page] ?? { title: '' }));
+    if (only?.t === 'page') return pageActions.ask(only.page, titleOf(editor.page.pages[only.page] ?? { title: '' }));
     if (only) return confirm.ask({ title: '이 표를 지울까요', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
-    const inner = list.reduce((n, b) => (b.t === 'page' ? n + 1 + inside(b.page) : n), 0);
+    const inner = list.reduce((n, b) => (b.t === 'page' ? n + 1 + pageActions.inside(b.page) : n), 0);
     const tables = list.filter((b) => b.t === 'table').length;
     const what = [inner > 0 ? `페이지 ${inner}개` : '', tables > 0 ? `표 ${tables}개` : ''].filter((x) => x !== '').join(', ');
     return confirm.ask({ title: `블럭 ${list.length}개를 지울까요`, detail: `${what}의 내용도 함께 지워져요.`, action: '지우기', danger: true });
@@ -775,19 +766,6 @@
     } catch (e) {
       failed(e);
       void editor.refresh().catch(() => undefined);
-    }
-  }
-
-  async function removePage(): Promise<void> {
-    open = null;
-    const up = editor.page.path.at(-1);
-    if (!(await askPage(editor.id, titleOf(editor)))) return;
-    try {
-      await pages.destroy(editor.id);
-      router.go(up ? { name: 'page', id: up.id } : { name: 'home' });
-      toast.show('페이지를 지웠어요');
-    } catch (e) {
-      failed(e);
     }
   }
 
@@ -862,7 +840,6 @@
 <article>
   <div class="top">
     <button type="button" class="icon" aria-label="아이콘 바꾸기" bind:this={iconEl} onclick={() => (open = open?.what === 'icon' ? null : { what: 'icon' })}><Icon name={iconOf(editor)} size={56} /></button>
-    <span bind:this={moreEl}><Button variant="ghost" icon="dots-three" aria-label="페이지 메뉴" onclick={() => (open = open?.what === 'more' ? null : { what: 'more' })} /></span>
   </div>
   <h1 class="disp">
     <Line
@@ -938,10 +915,6 @@
 {:else if open?.what === 'icon' && iconEl}
   <Popover label="페이지 아이콘" anchor={iconEl} width={400} onclose={() => (open = null)}>
     <div class="pad"><IconPicker value={icon} onpick={(i) => editor.setIcon(i)} /></div>
-  </Popover>
-{:else if open?.what === 'more' && moreEl}
-  <Popover label="페이지 메뉴" anchor={moreEl} width={220} onclose={() => (open = null)}>
-    <Menu label="페이지 메뉴" focus items={[{ id: 'remove', label: '페이지 지우기', icon: 'trash', danger: true }]} onpick={() => void removePage()} onclose={() => (open = null)} />
   </Popover>
 {:else if open?.what === 'block' && gripOf(open.id)}
   {@const id = open.id}

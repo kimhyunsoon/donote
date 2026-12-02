@@ -58,6 +58,8 @@
 
   --gutter: clamp(40px, 7.8vw, 112px);
   --page: 820px;
+  /* PC 의 왼쪽 사이드 패널 */
+  --side: 260px;
   /* 움직임의 길이와 속도. 누름과 빛깔은 t-fast, 나타남과 닫힘은 t, 자리 옮김과 큰 창은 t-slow */
   --t-fast: 0.12s;
   --t: 0.2s;
