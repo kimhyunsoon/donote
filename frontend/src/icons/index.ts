@@ -1,3 +1,5 @@
+import { matchOf } from '../lib/hangul';
+import { ICON_TAGS } from './tags';
 /** 페이지에 붙이는 아이콘. 이름이 문서에 저장된다 */
 export const PAGE_ICONS = {
   lamp: '조명', island: '섬', plant: '식물', airplane: '비행기', coffee: '커피', 'cooking-pot': '냄비', camera: '사진기', 'music-notes': '음악',
@@ -38,4 +40,16 @@ const pageNames = Object.keys(PAGE_ICONS) as PageIcon[];
 export function randomIcon(current?: PageIcon): PageIcon {
   const rest = pageNames.filter((n) => n !== current);
   return rest[Math.floor(Math.random() * rest.length)] ?? 'notebook';
+}
+
+/** 이름, 보이는 이름, 태그에 이 말이 든 아이콘. 빈 말이면 모두 */
+export function findIcons(query: string): PageIcon[] {
+  const q = query.trim();
+  if (q === '') return pageNames;
+  const best = (n: PageIcon): number => {
+    const all = [n, n.replace(/-/g, ' '), PAGE_ICONS[n], ...ICON_TAGS[n]].map((w) => matchOf(w, q)).filter((m) => m >= 0);
+    return all.length === 0 ? -1 : Math.min(...all);
+  };
+  const scored = pageNames.map((n) => [n, best(n)] as const).filter(([, m]) => m >= 0);
+  return [0, 1, 2].flatMap((rank) => scored.filter(([, m]) => m === rank).map(([n]) => n));
 }
