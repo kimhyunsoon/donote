@@ -105,7 +105,9 @@
   function draw(p: Exclude<Piece, string>): HTMLElement {
     const host = document.createElement('span');
     host.className = 'atom';
-    mounted.push(mount(Pieces, { target: host, props: { page: page as Page, pieces: [p] } }));
+    // 조각의 이름은 글 칸이 다시 그릴 때만 바뀐다. 조합 중에 옆 DOM 이 바뀌지 않게 한다
+    const named = 'user' in p ? { ...page, users: { ...page.users, [p.user]: users.name(page.users, p.user) ?? '' } } : page;
+    mounted.push(mount(Pieces, { target: host, props: { page: named as Page, pieces: [p], live: false } }));
     return host;
   }
 

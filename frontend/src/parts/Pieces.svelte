@@ -9,11 +9,13 @@
   import PageLink from './PageLink.svelte';
   import UploadChip from './UploadChip.svelte';
 
-  let { page, pieces }: { page: Page; pieces: readonly Piece[] } = $props();
+  /** live 가 아니면 사용자 이름을 page 의 것으로만 보인다 */
+  let { page, pieces, live = true }: { page: Page; pieces: readonly Piece[]; live?: boolean } = $props();
+  const userName = (id: number): string | undefined => (live ? users.name(page.users, id) : own(page.users, String(id)));
 </script>
 
 <!-- 글의 줄바꿈과 빈칸이 그대로 보이므로 조각 사이에 줄을 나누지 않는다 -->
-<span class="pieces">{#each pieces as p, i (i)}{#if typeof p === 'string'}{#each split(p) as s, j (j)}{#if s.href}<a class="link" href={s.href} target="_blank" rel="noopener noreferrer">{s.text}</a>{:else}{s.text}{/if}{/each}{:else if 'user' in p}<span class="men">@{users.name(page.users, p.user) ?? '없는 사용자'}</span>{:else if 'page' in p}<PageLink inline page={own(page.pages, p.page)} />{:else if 'file' in p}<FileChip id={p.file} file={own(page.files, p.file)} />{:else if 'up' in p}<UploadChip up={p.up} />{:else if 'icon' in p}<InlineIcon name={p.icon} />{:else}<span class="when num"><Icon name="bell-ringing" size={16} />{dateLabel(p.remind)}</span>{/if}{/each}</span>
+<span class="pieces">{#each pieces as p, i (i)}{#if typeof p === 'string'}{#each split(p) as s, j (j)}{#if s.href}<a class="link" href={s.href} target="_blank" rel="noopener noreferrer">{s.text}</a>{:else}{s.text}{/if}{/each}{:else if 'user' in p}<span class="men">@{userName(p.user) ?? '없는 사용자'}</span>{:else if 'page' in p}<PageLink inline page={own(page.pages, p.page)} />{:else if 'file' in p}<FileChip id={p.file} file={own(page.files, p.file)} />{:else if 'up' in p}<UploadChip up={p.up} />{:else if 'icon' in p}<InlineIcon name={p.icon} />{:else}<span class="when num"><Icon name="bell-ringing" size={16} />{dateLabel(p.remind)}</span>{/if}{/each}</span>
 
 <style>
   .pieces { white-space: pre-wrap; overflow-wrap: anywhere; }
