@@ -29,7 +29,7 @@
 <dialog
   bind:this={dialog}
   aria-label={label}
-  out:leave|global={{ by: 8, dim: true }}
+  out:leave|global={{ dim: true }}
   oncancel={(e) => {
     e.preventDefault();
     close();
