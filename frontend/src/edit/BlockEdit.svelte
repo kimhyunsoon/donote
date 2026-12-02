@@ -198,7 +198,7 @@
     <RequestBox note={job ? noteOf(job) : '보내는 중'} value={null} stopping={!job || requests.stopping(job.id)} oncancel={() => job && void requests.cancel(job.id)}><Pieces {page} pieces={block.c} /></RequestBox>
   {:else if isWritten(block)}
     {#if askable}
-      <button type="button" class="ask" tabindex="-1" aria-label="AI 에게 요청" title="AI 에게 요청 (Ctrl Enter)" onmousedown={(e) => e.preventDefault()} onclick={onask}></button>
+      <button type="button" class="ask" tabindex="-1" aria-label="AI 에게 요청" title="AI 에게 요청 (Ctrl Enter)" onmousedown={(e) => e.preventDefault()} onclick={onask}><Icon name="sparkle" size={18} /></button>
     {/if}
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} tabindex={-1} onchange={oncheck} /></span>
@@ -236,14 +236,12 @@
   .blk.asking { padding: 5px 0; }
   .blk.asking > .grip { top: 22px; }
   .blk.still.asking:focus::before { content: none; }
-  .ask { position: absolute; right: -44px; top: 4px; display: grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); opacity: 0.55; animation: ask var(--t) var(--ease); transition: opacity var(--t-fast) var(--ease), background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
-  .ask::after { content: ''; width: 7px; height: 7px; border: solid var(--ink); border-width: 1.6px 1.6px 0 0; transform: translateY(1.5px) rotate(-45deg); }
+  .ask { position: absolute; right: -46px; top: 2px; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); animation: ask var(--t) var(--ease); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .ask::before { content: ''; position: absolute; inset: -5px; }
   .ask:active { transform: scale(0.9); }
   @keyframes ask { from { opacity: 0; transform: translateX(-6px); } }
   @media (hover: hover) {
-    .ask:hover { opacity: 1; background: var(--acc); border-color: transparent; }
-    .ask:hover::after { border-color: var(--on); }
+    .ask:hover { background: var(--acc); color: var(--on); border-color: transparent; }
   }
   .blk:focus { outline: none; }
   .blk.still:focus::before, .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
