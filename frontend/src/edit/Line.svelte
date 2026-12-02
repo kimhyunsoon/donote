@@ -232,13 +232,16 @@
     onmoved?.(caret());
   }
 
-  // 마지막 글자의 input 은 크롬에서 조합이 끝나기 전에, 파이어폭스에서 끝난 뒤에 온다
-  function settle(): void {
+  // 마지막 글자의 input 은 크롬에서 조합이 끝나기 전에, 파이어폭스에서 끝난 뒤에 온다.
+  // 모바일 자판은 '/' 같은 기호도 조합으로 넣으므로 조합으로 넣은 글자도 끝난 뒤에 알린다
+  function settle(e: CompositionEvent): void {
     composing = false;
+    const typed = e.data !== '';
     queueMicrotask(() => {
       if (composing) return;
       changed();
       sync();
+      if (typed) ontyped?.(caret());
       onmoved?.(caret());
       composed();
     });
