@@ -107,7 +107,7 @@ push 하면 검사 뒤 서버의 `deploy/deploy.sh` 가 바뀐 서비스만 다�
 
 PC 는 왼쪽 사이드 패널에 페이지 트리(`shell/tree/PageTree.svelte`)와 설정을 두고, 모바일은 아래 막대의 첫 버튼으로 트리와 설정이 있는 시트를 연다. 시트의 두 쪽은 위의 탭이나 좌우로 밀어 넘기고(시트 안에서는 가장자리에서 밀어도 뒤로 가지 않는다) 마지막 쪽을 기기에 둔다. 모바일 경로는 로고로 시작하고 두 칸보다 앞은 '…' 로 줄이며, 페이지 메뉴는 헤더 오른쪽의 떠 있는 버튼이다. 찾기, AI, 알림은 두 틀 모두 떠 있는 아래 막대 위에 뜨는 창이고, 모바일의 창(`mobile/Float.svelte`)은 히스토리 한 칸을 써서 뒤로 가기와 바깥 누르기로 닫히고(아래 막대의 아이콘은 그대로 눌린다) 화면 자판이 올라오면 그 위에 붙는다. 트리와 홈 카드와 페이지 메뉴의 페이지 단위 일(옮기기, 이름과 아이콘, 지우기)은 `stores/page-actions.svelte.ts` 가 맡는다. 이 탭이 바꾼 것은 소켓이 알려 주지 않으므로 바꾼 뒤 목록과 열린 페이지를 직접 다시 읽는다. 열린 페이지의 이름과 아이콘은 그 편집을 거쳐 바꾼다. 홈 보기, 넓게 보는 페이지, 트리에서 펼친 페이지는 기기에 둔다(`stores/prefs.svelte.ts`). 홈에서 만든 새 페이지와 트리에서 만든 하위 페이지는 제목과 블럭이 빈 채 떠나면 지운다.
 
-블럭 편집은 `edit/` 에 있고 PC 와 모바일이 같은 편집기를 쓴다. 모바일은 손잡이를 쓰는 블럭에만 보이고, 누르면 블럭 메뉴(텍스트 블럭의 AI 요청도 여기 있다), 0.35초 길게 누르면 끌기다. 표의 행과 트리의 페이지도 터치는 길게 눌러 끌고, 끄는 동안 보이는 영역의 위아래 끝에서 굴린다(`edit/drag.ts`). 메뉴는 화면 자판과 아래 막대에 가리지 않게 보이는 영역 안에 뜬다. 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다. 모바일 자판은 '/' 같은 기호도 조합으로 넣으므로 조합이 끝난 뒤에도 메뉴와 변환을 본다. 본문에서 Tab 과 Shift+Tab 은 들여쓰기와 내어쓰기이고 초점을 옮기지 않는다(조합 중에 누르면 조합이 끝난 뒤에 한다). 들여 쓴 블럭의 안쪽은 옮기고 지울 때 함께 가고, 토글을 펼친 것은 기기에 둔다. 보이는 단계와 리스트의 표시(1. a. i.)는 `lib/outline.ts` 가 정한다. '- ', '1. ', 'ㅁ ', '> ' 는 리스트, 체크박스, 토글로 바뀌고 ':' 는 글 속 아이콘을 넣는다. 글 속 아이콘은 복사하면 `:이름:` 이 되고, 붙여 넣은 글의 `:이름:` 은 아이콘이 된다(`lib/icon-text.ts`). 아이콘은 `icons/tags.ts` 의 한글과 영어 태그로 찾는다. 표의 내용 칸(`edit/Cell.svelte`)은 고칠 때만 글 칸이 된다. 여러 블럭은 끌기, Shift+화살표, Shift+클릭, Ctrl+A 두 번으로 고르고 옮기기, 지우기, 복사를 함께 한다.
+블럭 편집은 `edit/` 에 있고 PC 와 모바일이 같은 편집기를 쓴다. 모바일은 손잡이를 쓰는 블럭에만 보이고, 누르면 블럭 메뉴(텍스트 블럭의 AI 요청도 여기 있다), 0.35초 길게 누르면 끌기다. 표의 행과 트리의 페이지도 터치는 길게 눌러 끌고, 끄는 동안 보이는 영역의 위아래 끝에서 굴린다(`edit/drag.ts`). 메뉴는 화면 자판과 아래 막대에 가리지 않게 보이는 영역 안에 뜬다. 글 칸(`edit/Line.svelte`)은 블럭마다 하나인 contenteditable 이고 안의 DOM 은 `edit/dom.ts` 가 직접 그린다. 한글 조합 중에는 엔터, 자동 변환, 메뉴 키를 처리하지 않는다. 모바일 자판은 '/' 같은 기호도 조합으로 넣으므로 조합이 끝난 뒤에도 메뉴와 변환을 본다. 본문에서 Tab 과 Shift+Tab 은 들여쓰기와 내어쓰기이고 초점을 옮기지 않는다(조합 중에 누르면 조합이 끝난 뒤에 한다). 들여 쓴 블럭의 안쪽은 옮기고 지울 때 함께 가고, 토글을 펼친 것은 기기에 둔다. 보이는 단계와 리스트의 표시(1. a. i.)는 `lib/outline.ts` 가 정한다. '- ', '1. ', 'ㅁ ', '> ' 는 리스트, 체크박스, 토글로 바뀌고 ':' 는 글 속 아이콘을 넣는다. 페이지 아이콘과 글 속 아이콘은 Twemoji 컬러 이모지이고 이름(코드 포인트를 '-' 로 이은 것)이 문서에 저장된다(`icons/emoji.ts`). 예전 아이콘 이름은 비슷한 이모지로 보인다. 고르는 창은 분류마다 보이고 한국어와 영어 이름과 태그로 찾으며, 이 자료는 고를 때만 불러온다(`stores/emoji.svelte.ts`). 글 속 아이콘은 복사하면 이모지 글자가 되고, 붙여 넣은 글의 앱에 있는 이모지 글자와 `:이름:` 은 아이콘이 된다(`lib/icon-text.ts`). 표의 내용 칸(`edit/Cell.svelte`)은 고칠 때만 글 칸이 된다. 여러 블럭은 끌기, Shift+화살표, Shift+클릭, Ctrl+A 두 번으로 고르고 옮기기, 지우기, 복사를 함께 한다.
 
 저장은 `stores/editor.svelte.ts` 가 화면의 블럭과 마지막으로 저장된 블럭을 견줘 다른 것만 연산으로 보낸다. 글자는 0.4초 멈추면 보낸다. 409 이면 페이지를 다시 읽어 블럭마다 합치고(`lib/merge.ts`), 같은 글을 다르게 바꿨을 때만 어느 쪽을 쓸지 고르게 한다. 보내지 못한 글은 페이지를 떠나도 메모리에 남고 연결되면 다시 보낸다.
 
@@ -123,7 +123,7 @@ PC 는 왼쪽 사이드 패널에 페이지 트리(`shell/tree/PageTree.svelte`)
 
 색과 글자 크기는 `styles/tokens.css` 에만 적는다. 구분 색의 번호는 문서에 저장되므로 순서를 바꾸지 않는다. 부품은 개발 서버의 http://localhost:4447/dev.html 에서 한꺼번에 본다(빌드에는 들어가지 않는다).
 
-아이콘은 Phosphor duotone(MIT), 글꼴은 IBM Plex Sans KR(OFL)이고 앱에 들어 있다. 라이선스는 `frontend/public/licenses` 에 있다.
+화면의 아이콘은 Phosphor duotone(MIT), 페이지 아이콘은 Twemoji(그림 CC-BY 4.0, 이름은 emojibase 와 Unicode CLDR), 글꼴은 IBM Plex Sans KR(OFL)이고 앱에 들어 있다. 라이선스는 `frontend/public/licenses` 에 있다.
 
 ## 아이콘
 
@@ -140,4 +140,10 @@ magick /tmp/favicon-48.png /tmp/favicon-32.png /tmp/favicon-16.png frontend/publ
 cp assets/donote-mark.svg frontend/public/logo-mark.svg
 sed 's/fill="#111"/fill="currentColor"/g; s/fill="#fff"/class="face"/g' assets/donote-mark.svg > frontend/src/icons/logo/mark.svg
 sed 's/fill="#111111"/fill="currentColor"/' assets/donote-text.svg > frontend/src/icons/logo/text.svg
+```
+
+이모지는 `@twemoji/svg` 와 `emojibase-data` 패키지를 풀어 둔 폴더에서 만든다. 그림은 `frontend/public/emoji`, 이름은 `frontend/src/icons/emoji-names.ts` 와 `emoji-data.ts` 로 나온다.
+
+```sh
+python3 assets/generate-emoji.py <@twemoji/svg 폴더> <emojibase-data 폴더> frontend
 ```
