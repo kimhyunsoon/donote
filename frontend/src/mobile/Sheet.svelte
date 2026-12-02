@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
+  import { duration } from '../lib/motion';
   import { sheets } from './sheets.svelte';
 
   interface Props {
@@ -13,7 +14,7 @@
 
   let closing = $state(false);
   let dragY = $state(0);
-  let from = -1;
+  let from = $state(-1);
   let modal: Modal | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let next: string | null = null;
@@ -26,7 +27,7 @@
         timer = undefined;
         onclosed();
         if (next !== null) location.hash = next;
-      }, 190);
+      }, duration('--t'));
     });
     return () => {
       sheets.count -= 1;
@@ -86,6 +87,7 @@
     role="dialog"
     aria-modal="true"
     aria-label={title}
+    class:held={from >= 0}
     style:transform={dragY > 0 && !closing ? `translateY(${dragY}px)` : undefined}
   >
     <div class="drag" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
@@ -111,8 +113,8 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    transition: opacity 0.18s;
-    animation: fade 0.18s;
+    transition: opacity var(--t) var(--ease-in);
+    animation: fade var(--t) var(--ease);
   }
   .overlay.closing { opacity: 0; }
   .dim { position: fixed; inset: 0; background: var(--dim); }
@@ -124,9 +126,11 @@
     flex-direction: column;
     background: var(--raise);
     border-radius: 18px 18px 0 0;
-    animation: slide 0.22s cubic-bezier(0.2, 0.9, 0.3, 1);
+    animation: slide var(--t-slow) var(--ease);
+    transition: transform var(--t) var(--ease);
   }
-  .closing .panel { transform: translateY(105%); transition: transform 0.18s ease-in; }
+  .panel.held { transition: none; }
+  .closing .panel { transform: translateY(105%); transition: transform var(--t) var(--ease-in); }
   .drag { touch-action: none; flex-shrink: 0; }
   .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
@@ -136,6 +140,6 @@
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
-  @keyframes slide { from { transform: translateY(45%); opacity: 0.6; } }
+  @keyframes slide { from { transform: translateY(100%); } }
   @keyframes fade { from { opacity: 0; } }
 </style>
