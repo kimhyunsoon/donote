@@ -52,7 +52,7 @@ class PageActions {
     if (e) {
       e.setTitle(title);
       await e.flush();
-      void library.load();
+      await this.#settle();
     } else await this.#head(id, { title });
   }
 
@@ -61,7 +61,7 @@ class PageActions {
     if (e) {
       e.setIcon(icon);
       await e.flush();
-      void library.load();
+      await this.#settle();
     } else await this.#head(id, { icon });
   }
 
@@ -73,7 +73,7 @@ class PageActions {
     } catch (e) {
       this.failed(e);
     }
-    await library.load();
+    await this.#settle();
   }
 
   /** 안쪽 페이지의 수 */

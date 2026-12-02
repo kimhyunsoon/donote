@@ -1,5 +1,5 @@
 import { ApiError, api } from '../lib/api';
-import { newId } from '../lib/blocks';
+import { isBlank, newId } from '../lib/blocks';
 import type { Page, PageName } from '../lib/page';
 import { randomIcon } from '../icons';
 import { Editor } from './editor.svelte';
@@ -51,7 +51,7 @@ class Pages {
 
   async #close(e: Editor): Promise<void> {
     const done = await e.flush();
-    if (this.#scratch.delete(e.id) && done && e.title.trim() === '' && e.blocks.length === 0 && this.id !== e.id) {
+    if (this.#scratch.delete(e.id) && done && e.title.trim() === '' && e.blocks.every(isBlank) && this.id !== e.id) {
       await this.#discard(e.id);
       return;
     }

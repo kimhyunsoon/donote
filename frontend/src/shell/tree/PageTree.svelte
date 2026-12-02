@@ -60,15 +60,29 @@
     return out;
   });
 
-  // 연 페이지까지 펼친다
+  // 연 페이지까지 한 번 펼친다. 그 뒤에 접은 것은 그대로 둔다
+  let unfoldedFor: string | null = null;
   $effect(() => {
     const id = here;
-    if (id === null) return;
     void library.tree;
     untrack(() => {
-      for (const p of library.trail(id).slice(0, -1)) if (!prefs.unfolded.has(p.id)) prefs.setUnfolded(p.id, true);
+      if (id === null || id === unfoldedFor) return;
+      const path = library.trail(id);
+      if (path.length === 0) return;
+      unfoldedFor = id;
+      for (const p of path.slice(0, -1)) if (!prefs.unfolded.has(p.id)) prefs.setUnfolded(p.id, true);
     });
   });
+
+  // 처음 그릴 때는 움직이지 않는다
+  let drawn = false;
+  $effect(() => {
+    if (library.state === 'ready') untrack(() => void tick().then(() => (drawn = true)));
+  });
+
+  function fold(node: Element): ReturnType<typeof unfold> {
+    return drawn ? unfold(node) : { duration: 0 };
+  }
 
   // 목록이 바뀌면 자리를 옮겨 간다. 다른 기기의 변경도 같다
   let play: (() => void) | null = null;
@@ -275,7 +289,7 @@
       style:padding-left="{4 + r.depth * STEP}px"
       onpointerdown={(e) => down(e, n)}
       role="presentation"
-      transition:unfold
+      transition:fold
     >
       {#if n.children.length > 0}
         <button type="button" class="fold" class:unfolded tabindex="-1" aria-label={unfolded ? `${nameOf(n)} 접기` : `${nameOf(n)} 펼치기`} aria-expanded={unfolded} onclick={() => toggle(n)}><Icon name="caret-right" size={14} /></button>
@@ -296,7 +310,7 @@
       {/if}
     </div>
   {:else}
-    <p class="empty">아직 페이지가 없어요</p>
+    {#if library.state === 'ready'}<p class="empty">아직 페이지가 없어요</p>{/if}
   {/each}
   {#if target && target.where !== 'in'}<div class="line" style:top="{target.top}px" style:left="{target.left}px"></div>{/if}
 </div>
