@@ -11,13 +11,20 @@ use super::values::{line, safe_integer, show};
 use super::{Body, Object, Parsed, item_id, read_lines, to_lines, unknown_keys, version};
 
 pub const MAX_TITLE: usize = 200;
+/// 들여쓰기의 가장 깊은 단계. 0 은 적지 않는다
+pub const MAX_INDENT: i64 = 6;
 const WIDTHS: std::ops::RangeInclusive<i64> = 48..=4000;
 
-const TYPES: [&str; 10] = [
-    "text", "heading", "check", "bullet", "number", "remind", "page", "pageref", "file", "table",
+const TYPES: [&str; 11] = [
+    "text", "heading", "check", "bullet", "number", "toggle", "remind", "page", "pageref", "file",
+    "table",
 ];
 
 static ICON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{1,40}$").unwrap());
+
+pub fn is_icon(s: &str) -> bool {
+    ICON.is_match(s)
+}
 
 #[derive(Clone)]
 pub struct Page {
@@ -54,7 +61,7 @@ pub fn title(v: Option<&Value>) -> Option<String> {
 pub fn icon(v: Option<&Value>) -> Result<Option<String>, &'static str> {
     match v {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) if ICON.is_match(s) => Ok(Some(s.clone())),
+        Some(Value::String(s)) if is_icon(s) => Ok(Some(s.clone())),
         Some(_) => Err("icon 은 아이콘 이름이거나 null 이어야 해요"),
     }
 }
@@ -123,7 +130,16 @@ pub fn block(
         out.insert("id".into(), json!(id));
     }
     out.insert("t".into(), json!(t));
-    let mut known = vec!["id", "t"];
+    let mut known = vec!["id", "t", "indent"];
+    match m.get("indent").filter(|v| !v.is_null()).map(safe_integer) {
+        None | Some(Some(0)) => {}
+        Some(Some(n @ 1..=MAX_INDENT)) => {
+            out.insert("indent".into(), json!(n));
+        }
+        Some(_) => errors.push(format!(
+            "{at}: indent 는 0 부터 {MAX_INDENT} 까지의 정수여야 해요"
+        )),
+    }
     let mut push = |target| {
         refs.push(Ref {
             at: at.to_string(),
@@ -240,10 +256,10 @@ pub fn block(
     }
     if matches!(
         t,
-        "text" | "heading" | "check" | "bullet" | "number" | "remind"
+        "text" | "heading" | "check" | "bullet" | "number" | "toggle" | "remind"
     ) {
         known.push("c");
-        let breaks = matches!(t, "text" | "bullet" | "number");
+        let breaks = matches!(t, "text" | "bullet" | "number" | "toggle");
         let c = content::pieces(m.get("c"), breaks, at, refs, errors);
         out.insert("c".into(), Value::Array(c));
     }

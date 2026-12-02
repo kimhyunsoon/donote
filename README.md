@@ -20,7 +20,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 ## 문서
 
-문서는 데이터 폴더의 `docs/` git 저장소(브랜치 main)에 있다. 페이지는 `pages/<id>.jsonl`(첫 줄은 머리, 블럭 하나가 한 줄), 표는 `tables/<id>.jsonl`(첫 줄은 열, 행 하나가 한 줄)이고 예시는 `backend/tests/examples` 에 있다. 하위 페이지의 자리는 부모의 page 블럭이, 표의 자리는 하나뿐인 table 블럭이 정한다. 블럭 id 는 저장소 전체에서 하나뿐이다. 저장하는 글은 모두 `backend/src/docs/check.rs` 의 검사기를 지난다.
+문서는 데이터 폴더의 `docs/` git 저장소(브랜치 main)에 있다. 페이지는 `pages/<id>.jsonl`(첫 줄은 머리, 블럭 하나가 한 줄), 표는 `tables/<id>.jsonl`(첫 줄은 열, 행 하나가 한 줄)이고 예시는 `backend/tests/examples` 에 있다. 하위 페이지의 자리는 부모의 page 블럭이, 표의 자리는 하나뿐인 table 블럭이 정한다. 블럭 id 는 저장소 전체에서 하나뿐이다. 들여쓰기는 블럭의 `indent`(1~6, 0 은 적지 않음)이고, 토글과 들여 쓴 블럭의 안쪽은 바로 다음에 이어진 더 깊은 블럭이다. 앞 블럭보다 두 단계 이상 깊은 것도 저장하고 화면이 한 단계로 줄여 그린다. 저장하는 글은 모두 `backend/src/docs/check.rs` 의 검사기를 지난다.
 
 화면의 편집은 `POST /api/pages/:id/ops` 로 온 연산 묶음(insert, set, remove, move, send, head)이다. 묶음은 모두 저장되거나 모두 저장되지 않는다. 바꾸거나 지울 때는 보던 블럭의 해시(rev)를 함께 보내고, 다르면 409 와 지금 내용을 돌려준다. 다른 페이지가 참조하는 페이지는 지울 수 없다.
 

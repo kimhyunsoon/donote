@@ -836,6 +836,23 @@ fn edits_made_meanwhile_are_merged() {
     let todo = s.text(TODO_PATH);
     assert!(todo.contains("[\"결과\"]") && todo.contains("[\"내 블럭\"]"));
 
+    // 들여쓰기와 글은 따로 합치고, 결과의 토글과 글 속 아이콘도 받는다
+    let add = r#"sed -i 's/"둘"/"둘",{"icon":"lamp"}/' pages/p_todo.jsonl; printf '{"t":"toggle","indent":1,"c":["접는 것"]}\n' >> pages/p_todo.jsonl"#;
+    let job = during(add, &|| {
+        let mut b = s.block("b_2");
+        let rev = b.as_object_mut().unwrap().shift_remove("rev");
+        b["indent"] = json!(1);
+        s.ops(json!([{ "op": "set", "rev": rev, "block": b }]));
+    });
+    assert_eq!((&job["status"], &job["kept"]), (&json!("done"), &json!(0)));
+    let todo = s.text(TODO_PATH);
+    assert!(
+        todo.contains(
+            r#"{"id":"b_2","t":"check","indent":1,"on":false,"c":["둘",{"icon":"lamp"}]}"#
+        ) && todo.contains(r#""t":"toggle","indent":1,"c":["접는 것"]}"#),
+        "{todo}"
+    );
+
     // 작업이 쓰기 시작한 파일이 그사이 지워졌다
     let id = s.upload("영수증.txt", "x");
     let add = format!(

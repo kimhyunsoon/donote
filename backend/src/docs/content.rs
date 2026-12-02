@@ -1,4 +1,4 @@
-//! 글 조각. 글자, 사용자 멘션, 페이지 참조, 파일, 리마인더
+//! 글 조각. 글자, 사용자 멘션, 페이지 참조, 파일, 리마인더, 아이콘
 use serde_json::{Map, Value, json};
 
 use super::Object;
@@ -105,7 +105,7 @@ fn text(s: &str, breaks: bool) -> Result<(), &'static str> {
 
 fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
     const HELP: &str =
-        "글 조각은 글자이거나 user, page, file, remind 가운데 하나만 있는 객체여야 해요";
+        "글 조각은 글자이거나 user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요";
     let (Some((k, v)), 1) = (m.iter().next(), m.len()) else {
         return Err(HELP);
     };
@@ -125,6 +125,10 @@ fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
         "remind" => match v.as_str().filter(|s| is_moment(s)) {
             Some(_) => Ok(None),
             None => Err("remind 는 2026-12-01T14:00 모양의 실제 시각이어야 해요"),
+        },
+        "icon" => match v.as_str().filter(|s| super::page::is_icon(s)) {
+            Some(_) => Ok(None),
+            None => Err("icon 은 아이콘 이름이어야 해요"),
         },
         _ => Err(HELP),
     }

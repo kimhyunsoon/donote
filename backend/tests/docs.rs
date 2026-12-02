@@ -70,6 +70,24 @@ fn examples_pass_and_keep_their_shape() {
     assert_eq!(again, docs);
 }
 
+#[test]
+fn old_pages_read_as_they_were() {
+    // 들여쓰기가 없던 문서는 글자 하나 바뀌지 않고, 0 단계는 적지 않는다
+    let old = "{\"id\":\"b_o1\",\"t\":\"bullet\",\"c\":[\"가\"]}\n{\"id\":\"b_o2\",\"t\":\"number\",\"c\":[]}";
+    let mut files = examples();
+    files.insert("/pages/p_old.jsonl".into(), page(old));
+    let docs = check(&files, None, &known()).unwrap();
+    assert_eq!(docs["/pages/p_old.jsonl"].as_bytes(), page(old));
+    let zero = "{\"id\":\"b_o1\",\"t\":\"text\",\"indent\":0,\"c\":[]}";
+    files.insert("/pages/p_old.jsonl".into(), page(zero));
+    let docs = check(&files, None, &known()).unwrap();
+    assert!(!docs["/pages/p_old.jsonl"].contains("indent"));
+    // 앞 블럭보다 깊어도 받는다. 화면이 줄여 그린다
+    let deep = "{\"id\":\"b_o1\",\"t\":\"text\",\"indent\":3,\"c\":[]}";
+    files.insert("/pages/p_old.jsonl".into(), page(deep));
+    assert!(check(&files, None, &known()).is_ok());
+}
+
 /// 올바른 예시에서 한 군데만 바꾼 것. 기대한 이유 하나로만 거부돼야 한다
 enum Bad {
     /// 있는 문서의 글자를 바꾼다
@@ -196,6 +214,15 @@ fn bad_documents_are_rejected() {
         (block(r#"{"t":"heading"}"#), "level 은"),
         (block(r#"{"t":"heading","level":4}"#), "level 은"),
         (block(r#"{"t":"heading","level":"1"}"#), "level 은"),
+        (block(r#"{"t":"text","indent":7}"#), "indent 는"),
+        (block(r#"{"t":"text","indent":-1}"#), "indent 는"),
+        (block(r#"{"t":"text","indent":"1"}"#), "indent 는"),
+        (block(r#"{"t":"text","indent":1.5}"#), "indent 는"),
+        (
+            block(r#"{"t":"toggle","open":true}"#),
+            "정의에 없는 키 open",
+        ),
+        (block(r#"{"t":"toggle","c":"글"}"#), "조각의 목록"),
         (
             block(r#"{"t":"heading","level":1,"c":["가\n나"]}"#),
             "줄바꿈",
@@ -254,6 +281,10 @@ fn bad_documents_are_rejected() {
         (piece(r#"{"page":"/pages/p_trip.jsonl"}"#), "page 는"),
         (piece(r#"{"file":""}"#), "file 은"),
         (piece(r#"{"remind":"2026-12-01"}"#), "remind 는"),
+        (piece(r#"{"icon":"Lamp"}"#), "icon 은"),
+        (piece(r#"{"icon":""}"#), "icon 은"),
+        (piece(r#"{"icon":1}"#), "icon 은"),
+        (piece(r#"{"icon":"lamp","user":1}"#), "하나만 있는 객체"),
         // 끊어진 참조
         (piece(r#"{"user":9}"#), "없는 사용자"),
         (piece(r#"{"page":"p_none"}"#), "없는 페이지"),

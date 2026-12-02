@@ -504,6 +504,32 @@ mod tests {
         };
         let m = mix(&check(false, "가"), &check(true, "가"), &check(false, "나")).unwrap();
         assert_eq!((m.docs, m.kept), (check(true, "나"), 0));
+        // 들여쓰기와 글은 따로 합친다
+        let lines = |a: &str, b: &str| {
+            let one = format!("{{\"id\":\"b_1\",\"t\":\"bullet\"{a},\"c\":[\"가\"]}}\n");
+            let two = format!(
+                "{{\"id\":\"b_2\",\"t\":\"toggle\"{b},\"c\":[\"나\",{{\"icon\":\"lamp\"}}]}}\n"
+            );
+            Docs::from([("/pages/p_a.jsonl".to_string(), format!("{HEAD}{one}{two}"))])
+        };
+        let base = lines("", "");
+        let mine = lines("", ",\"indent\":1");
+        let theirs = lines("", "")
+            .into_iter()
+            .map(|(p, t)| (p, t.replace("나", "다")))
+            .collect();
+        let want: Docs = mine
+            .clone()
+            .into_iter()
+            .map(|(p, t)| (p, t.replace("나", "다")))
+            .collect();
+        let m = mix(&base, &mine, &theirs).unwrap();
+        assert_eq!((m.docs, m.kept), (want, 0));
+        let m = mix(&base, &mine, &lines(",\"indent\":2", ",\"indent\":3")).unwrap();
+        assert_eq!(
+            (m.docs, m.kept),
+            (lines(",\"indent\":2", ",\"indent\":1"), 1)
+        );
         // 머리
         let named = |title: &str, icon: &str| {
             let head =

@@ -8,3 +8,6 @@
 {"id":"b_w7","t":"table","view":"calendar","table":"t_buy"}
 {"id":"b_w8","t":"bullet","c":["견적서 ",{"file":"f2"}]}
 {"id":"b_w9","t":"number","c":["치수 확인"]}
+{"id":"b_wa","t":"number","indent":1,"c":["벽 높이 ",{"icon":"lamp"}]}
+{"id":"b_wb","t":"toggle","c":["남은 일"]}
+{"id":"b_wc","t":"check","indent":1,"on":false,"c":["선반 달기"]}

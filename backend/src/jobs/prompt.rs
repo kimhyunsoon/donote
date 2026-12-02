@@ -59,6 +59,8 @@ pub fn words(
             let _ = write!(s, "@{}(user {id})", one_line(&user(id).unwrap_or_default()));
         } else if let Some(at) = text("remind") {
             let _ = write!(s, "(리마인더 {at})");
+        } else if let Some(name) = text("icon") {
+            let _ = write!(s, "(아이콘 {name})");
         }
     }
     s
