@@ -308,18 +308,18 @@ export class Editor {
     }
     const left = slice(b.c, 0, at.from);
     const right = slice(b.c, at.to);
+    if (at.from === 0 && right.length > 0) {
+      // 맨 앞에서는 위에 빈 블럭을 넣는다
+      const up = blank(nextShape(b), [], depth);
+      this.#commit(this.#replace(id, up, { ...b, c: right } as Block));
+      return { id, at: 0 };
+    }
     if (b.t === 'toggle') {
       const next = open ? blank({ t: 'text' }, right, depth + 1) : blank({ t: 'toggle' }, right, depth);
       const end = open ? i + 1 : endOf(depths, i);
       const list = this.blocks.map((x) => (x.id === id ? ({ ...b, c: left } as Block) : x));
       this.#commit([...list.slice(0, end), next, ...list.slice(end)]);
       return { id: next.id, at: 0 };
-    }
-    if (at.from === 0 && right.length > 0) {
-      // 맨 앞에서는 위에 빈 블럭을 넣는다
-      const up = blank(nextShape(b), [], depth);
-      this.#commit(this.#replace(id, up, { ...b, c: right } as Block));
-      return { id, at: 0 };
     }
     const next = blank(nextShape(b), right, depth);
     this.#commit(this.#replace(id, { ...b, c: left } as Block, next));
