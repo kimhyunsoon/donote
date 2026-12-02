@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { leave } from '../lib/motion';
   import { pushModal, type Modal } from '../lib/modal';
 
   interface Props {
@@ -28,6 +29,7 @@
 <dialog
   bind:this={dialog}
   aria-label={label}
+  out:leave|global={{ by: 8, dim: true }}
   oncancel={(e) => {
     e.preventDefault();
     close();
@@ -38,8 +40,9 @@
 </dialog>
 
 <style>
-  dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); box-shadow: var(--shadow); animation: in 0.16s ease-out; }
-  dialog::backdrop { background: var(--dim); }
+  dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 0; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); box-shadow: var(--shadow); animation: in var(--t) var(--ease); }
+  dialog::backdrop { background: var(--dim); animation: dim var(--t) var(--ease); }
   .body { padding: 24px; }
   @keyframes in { from { opacity: 0; transform: translateY(8px); } }
+  @keyframes dim { from { opacity: 0; } }
 </style>

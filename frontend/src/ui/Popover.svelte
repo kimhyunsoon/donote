@@ -5,6 +5,7 @@
 
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { leave } from '../lib/motion';
 
   interface Props {
     label: string;
@@ -92,6 +93,7 @@
   tabindex="-1"
   aria-label={label}
   bind:this={root}
+  out:leave|global
   style:left="{left}px"
   style:top="{top}px"
   style:width="{width}px"
@@ -101,6 +103,6 @@
 </div>
 
 <style>
-  .pop { position: fixed; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; outline: none; animation: in 0.12s ease-out; }
+  .pop { position: fixed; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; outline: none; animation: in var(--t) var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(4px); } }
 </style>
