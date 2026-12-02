@@ -1,5 +1,4 @@
 <script lang="ts">
-  import type { PageIcon } from '../icons';
   import { BLOCK_ITEMS, REQUEST_ITEMS } from '../lib/block-menu';
   import type { ColumnType } from '../lib/columns';
   import { dateLabel } from '../lib/dates';
@@ -23,6 +22,7 @@
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import DateTimePicker from '../ui/DateTimePicker.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
+  import Emoji from '../ui/Emoji.svelte';
   import Icon from '../ui/Icon.svelte';
   import IconPicker from '../ui/IconPicker.svelte';
   import KindEditor from '../ui/KindEditor.svelte';
@@ -49,13 +49,13 @@
   const NOW = '2026-12-01T09:20';
   const CRUMBS: Crumb[] = [
     { label: '홈', href: '#/' },
-    { label: '집', href: '#/', icon: 'house' },
-    { label: '작업실 새로 꾸미기', icon: 'lamp' },
+    { label: '집', href: '#/', emoji: '1f3e0' },
+    { label: '작업실 새로 꾸미기', emoji: '1fa94' },
   ];
   const LONG: Crumb[] = [
     { label: '홈', href: '#/' },
-    { label: '집과 작업실에 관한 모든 것', href: '#/', icon: 'house' },
-    { label: '창가 쪽을 비우고 새로 꾸미는 작업실 계획', icon: 'lamp' },
+    { label: '집과 작업실에 관한 모든 것', href: '#/', emoji: '1f3e0' },
+    { label: '창가 쪽을 비우고 새로 꾸미는 작업실 계획', emoji: '1fa94' },
   ];
   const COLOR_NAMES = ['조명', '목재', '정리', '페인트', '철물', '공구', '원단', '식물', '벽돌', '타일', '소품', '전기'];
   const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
@@ -67,7 +67,7 @@
   let on = $state(true);
   let query = $state('');
   let slash = $state('');
-  let icon = $state<PageIcon>('lamp');
+  let icon = $state('1fa94');
   let dock = $state<DockId>('search');
   let picked = $state('2026-12-01');
   let stamp = $state('2026-12-01T14:00');
@@ -158,7 +158,7 @@
       <h2 class="lab">구분 색 12개</h2>
       <div class="colors">
         {#each { length: COLORS }, i (i)}
-          <div class="color"><span class="tile g{i + 1}"><Icon name="lamp" /></span><Tag kind={{ name: COLOR_NAMES[i] ?? '', color: i + 1 }} /><span class="ev g{i + 1}">{COLOR_NAMES[i]}</span></div>
+          <div class="color"><span class="tile g{i + 1}"><Emoji of="1fa94" /></span><Tag kind={{ name: COLOR_NAMES[i] ?? '', color: i + 1 }} /><span class="ev g{i + 1}">{COLOR_NAMES[i]}</span></div>
         {/each}
       </div>
     </section>
@@ -174,7 +174,7 @@
         <div class="blk">1. 번호 목록</div>
         <div class="blk">- 점 목록</div>
         <div class="blk line"><Icon name="bell-ringing" /><span class="num">{dateLabel('2026-12-01T14:00')}</span></div>
-        <div class="blk line"><Icon name="island" /><span class="pageref">제주 답사</span></div>
+        <div class="blk line"><Emoji of="1f3dd" /><span class="pageref">제주 답사</span></div>
         <div class="blk"><span class="chip"><Icon name="file-pdf" />견적서.pdf<span class="sub">1.2MB</span></span></div>
       </div>
     </section>
@@ -323,7 +323,7 @@
       <AnswerCard
         question="목재 값이 지난달보다 올랐어?"
         answer={'물푸레 상판은 320,000 으로 지난달과 같아요.\n벽 선반은 이번에 처음 넣은 값이라 비교할 것이 없어요.'}
-        pages={[{ label: '가계 정리', href: '#/', icon: 'wallet' }]}
+        pages={[{ label: '가계 정리', href: '#/', emoji: '1f45b' }]}
         onfollow={() => {}}
         onclose={() => say('닫았어요')}
       />

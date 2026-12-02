@@ -1,7 +1,7 @@
 import { ApiError, api } from '../lib/api';
 import { isBlank, newId } from '../lib/blocks';
 import type { Page, PageName } from '../lib/page';
-import { randomIcon } from '../icons';
+import { randomEmoji } from '../icons/emoji';
 import { Editor } from './editor.svelte';
 import { library } from './library.svelte';
 
@@ -148,7 +148,7 @@ class Pages {
 
   /** 새 페이지를 맨 위의 끝이나 parent 의 끝에 만든다. 비운 채 떠나면 지운다. 만들지 못하면 ApiError */
   async create(parent?: string): Promise<PageName> {
-    const name: PageName = { id: newId('p'), title: '', icon: randomIcon() };
+    const name: PageName = { id: newId('p'), title: '', icon: randomEmoji() };
     if (parent !== undefined) await this.#kept.get(parent)?.flush();
     await api('/api/pages', { method: 'POST', body: JSON.stringify(parent === undefined ? name : { ...name, parent }) });
     if (parent !== undefined) void this.reload(parent);

@@ -1,17 +1,18 @@
 <script lang="ts" module>
-  import type { PageIcon } from '../icons';
 
   export interface Crumb {
     label: string;
     /** 없으면 지금 보는 곳 */
     href?: string;
-    icon?: PageIcon;
+    /** 페이지 아이콘. null 이면 빈 문서 모양 */
+    emoji?: string | null;
   }
 </script>
 
 <script lang="ts">
   import { tick } from 'svelte';
   import type { MenuItem } from '../lib/menu';
+  import Emoji from './Emoji.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
   import Menu from './Menu.svelte';
@@ -45,8 +46,8 @@
   const folding = $derived(fold && items.length > KEEP && (cells > CELLS || tight));
   const hidden = $derived(folding ? items.slice(0, items.length - KEEP) : []);
   const shown = $derived(items.slice(hidden.length));
-  const menu = $derived(siblings.map((c): MenuItem => ({ id: c.id, label: c.label, ...(c.icon ? { icon: c.icon } : {}), checked: c.on })));
-  const folded = $derived(hidden.map((c, i): MenuItem => ({ id: String(i), label: c.label, ...(c.icon ? { icon: c.icon } : {}) })));
+  const menu = $derived(siblings.map((c): MenuItem => ({ id: c.id, label: c.label, ...(c.emoji !== undefined ? { emoji: c.emoji } : {}), checked: c.on })));
+  const folded = $derived(hidden.map((c, i): MenuItem => ({ id: String(i), label: c.label, ...(c.emoji !== undefined ? { emoji: c.emoji } : {}) })));
 
   function pick(id: string): void {
     open = null;
@@ -99,11 +100,11 @@
       <li class:first={i === 0 && home === undefined} class:last={i === shown.length - 1}>
         {#if i > 0 || home !== undefined}<span class="sep" aria-hidden="true">/</span>{/if}
         {#if c.href}
-          <a href={c.href}>{#if c.icon}<Icon name={c.icon} size={17} />{/if}<span>{c.label}</span></a>
+          <a href={c.href}>{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span></a>
         {:else if siblings.length > 1}
-          <button type="button" class="here" aria-current="page" aria-haspopup="menu" aria-expanded={open === 'siblings'} bind:this={here} onclick={() => (open = open === 'siblings' ? null : 'siblings')}>{#if c.icon}<Icon name={c.icon} size={17} />{/if}<span>{c.label}</span><Icon name="caret-down" size={14} /></button>
+          <button type="button" class="here" aria-current="page" aria-haspopup="menu" aria-expanded={open === 'siblings'} bind:this={here} onclick={() => (open = open === 'siblings' ? null : 'siblings')}>{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span><Icon name="caret-down" size={14} /></button>
         {:else}
-          <span class="here" aria-current="page">{#if c.icon}<Icon name={c.icon} size={17} />{/if}<span>{c.label}</span></span>
+          <span class="here" aria-current="page">{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span></span>
         {/if}
       </li>
     {/each}

@@ -4,7 +4,7 @@
   import { home } from '../../stores/home.svelte';
   import { library } from '../../stores/library.svelte';
   import { href } from '../../stores/route.svelte';
-  import Icon from '../../ui/Icon.svelte';
+  import Emoji from '../../ui/Emoji.svelte';
   import Preview from './Preview.svelte';
 
   // 안쪽 페이지로 가는 길에 스친 이름으로 바뀌지 않게 조금 기다린다
@@ -77,7 +77,7 @@
             href={href({ name: 'page', id: n.id })}
             onpointerenter={() => over(n.id)}
             onpointerleave={() => clearTimeout(timer)}
-            onfocus={() => pick(n.id)}><Icon name={iconOf(n)} size={26} /><span>{name(n)}</span></a
+            onfocus={() => pick(n.id)}><Emoji of={iconOf(n)} size={26} /><span>{name(n)}</span></a
           >
         </li>
       {/each}
@@ -93,7 +93,7 @@
               class:on={c.id === inner}
               href={href({ name: 'page', id: c.id })}
               onpointerenter={() => pick(picked.id, c.id)}
-              onfocus={() => pick(picked.id, c.id)}><Icon name={iconOf(c)} /><span>{name(c)}</span></a
+              onfocus={() => pick(picked.id, c.id)}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a
             >
           </li>
         {/each}
@@ -103,7 +103,7 @@
   {#if shown}
     <div class="side">
       <div class="card">
-        <Icon name={iconOf(shown)} size={56} />
+        <Emoji of={iconOf(shown)} size={56} />
         <h2 class="disp">{name(shown)}</h2>
         {#if preview?.at}<p class="sub num at">{dateLabel(preview.at)}</p>{/if}
         {#if preview}<Preview {preview} />{/if}

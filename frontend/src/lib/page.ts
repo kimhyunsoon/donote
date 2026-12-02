@@ -1,4 +1,4 @@
-import { PAGE_ICONS, type PageIcon } from '../icons';
+import { emojiOf } from '../icons/emoji';
 import type { ColumnType } from './columns';
 import type { FileMeta } from './files';
 import type { Kind } from './kinds';
@@ -94,9 +94,9 @@ export function titleOf(p: Pick<PageName, 'title'>): string {
   return p.title || '제목 없음';
 }
 
-/** 앱에 없는 아이콘이면 기본 모양 */
-export function iconOf(p: Pick<PageName, 'icon'>): PageIcon | 'file' {
-  return p.icon !== null && Object.hasOwn(PAGE_ICONS, p.icon) ? (p.icon as PageIcon) : 'file';
+/** 페이지 아이콘의 이모지 이름. 모르는 이름이면 null 이고 빈 문서 모양으로 보인다 */
+export function iconOf(p: Pick<PageName, 'icon'>): string | null {
+  return emojiOf(p.icon);
 }
 
 export function labelOf(c: Column): string {

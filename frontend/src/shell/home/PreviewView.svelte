@@ -11,11 +11,10 @@
   import { toast } from '../../stores/toast.svelte';
   import { viewport } from '../../stores/viewport.svelte';
   import Icon from '../../ui/Icon.svelte';
+  import Emoji from '../../ui/Emoji.svelte';
   import Menu from '../../ui/Menu.svelte';
   import Popover from '../../ui/Popover.svelte';
   import Preview from './Preview.svelte';
-
-  const TILES = 4;
 
   let width = $state(0);
   let root: HTMLElement | undefined = $state();
@@ -138,13 +137,6 @@
     e.stopPropagation();
   }
 
-  /** 페이지마다 바뀌지 않는 색 */
-  function tile(id: string): number {
-    let h = 0x811c9dc5;
-    for (const c of id) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193);
-    return (((h >>> 0) >> 16) & 0xff) % TILES + 1;
-  }
-
   // 보이는 자리에서 가장 가까운 카드로 옮겨 간다
   function onkeydown(e: KeyboardEvent): void {
     if (e.key === 'Escape' && dragging) {
@@ -208,7 +200,7 @@
           onpointerdown={(e) => down(e, n)}
           role="presentation"
         >
-          <a href={href({ name: 'page', id: n.id })} draggable="false"><span class="tile g{tile(n.id)}"><Icon name={iconOf(n)} /></span><span class="name">{name}</span></a>
+          <a href={href({ name: 'page', id: n.id })} draggable="false"><span class="tile"><Emoji of={iconOf(n)} size={26} /></span><span class="name">{name}</span></a>
           {#if !n.broken}
             <button type="button" class="more" aria-label="{name} 메뉴" onclick={(e) => (open = open?.id === n.id ? null : { what: 'menu', id: n.id, el: e.currentTarget })}><Icon name="dots-three" size={22} /></button>
           {/if}

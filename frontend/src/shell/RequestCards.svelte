@@ -73,7 +73,7 @@
         <AnswerCard
           question={j.prompt}
           answer={j.reply ?? ''}
-          pages={j.refs.map((p) => ({ label: titleOf(p), href: href({ name: 'page', id: p.id }), icon: iconOf(p) }))}
+          pages={j.refs.map((p) => ({ label: titleOf(p), href: href({ name: 'page', id: p.id }), emoji: iconOf(p) }))}
           onfollow={() => follow(j)}
           onclose={() => requests.dismiss(j.id)}
         />

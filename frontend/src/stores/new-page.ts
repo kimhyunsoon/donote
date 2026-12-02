@@ -2,7 +2,7 @@ import { tick } from 'svelte';
 import { ApiError } from '../lib/api';
 import { newId } from '../lib/blocks';
 import type { PageName } from '../lib/page';
-import { randomIcon } from '../icons';
+import { randomEmoji } from '../icons/emoji';
 import { pages } from './pages.svelte';
 import { router } from './route.svelte';
 import { toast } from './toast.svelte';
@@ -14,7 +14,7 @@ export async function newPage(): Promise<void> {
   const view = router.current;
   const editor = view.name === 'page' ? pages.editor : null;
   if (editor && editor.id === (view.name === 'page' ? view.id : '')) {
-    const name: PageName = { id: newId('p'), title: '', icon: randomIcon() };
+    const name: PageName = { id: newId('p'), title: '', icon: randomEmoji() };
     const to = editor.appendChild(name);
     if (editor.goto) editor.goto(to);
     else {

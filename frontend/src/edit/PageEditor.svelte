@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { findIcons, randomIcon, PAGE_ICONS, type PageIcon } from '../icons';
+  import { emojiOf, randomEmoji } from '../icons/emoji';
   import { ApiError } from '../lib/api';
   import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
   import { BLOCK_ITEMS } from '../lib/block-menu';
@@ -14,6 +14,7 @@
   import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import { pickFiles } from '../lib/upload';
   import { confirm } from '../stores/confirm.svelte';
+  import { emoji } from '../stores/emoji.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
   import { lit } from '../stores/lit.svelte';
@@ -31,7 +32,7 @@
   import BlockMenu from '../ui/BlockMenu.svelte';
   import Button from '../ui/Button.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Emoji from '../ui/Emoji.svelte';
   import IconGrid from '../ui/IconGrid.svelte';
   import IconPicker from '../ui/IconPicker.svelte';
   import Menu from '../ui/Menu.svelte';
@@ -106,7 +107,7 @@
   const chosen = $derived(withInside(editor.blocks, picked));
   const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
   const items = $derived(slash && slash.mark !== ':' ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
-  const icons = $derived(slash?.mark === ':' ? findIcons(slash.query) : []);
+  const icons = $derived(slash?.mark === ':' ? emoji.find(slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
 
   onMount(() => {
@@ -515,6 +516,7 @@
     if ((mark === '/' || mark === '@' || mark === ':') && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
       slash = { id: b.id, mark, at: at - 1, query: '' };
       if (mark === '@') void users.load();
+      if (mark === ':') void emoji.load();
       return;
     }
     if (now.t !== 'text') return;
@@ -578,7 +580,7 @@
     if (here.length === 1 && only) void requests.cancel(only.id);
   }
 
-  function pickIcon(name: PageIcon): void {
+  function pickIcon(name: string): void {
     const s = slash;
     const b = s && editor.get(s.id);
     slash = null;
@@ -734,7 +736,7 @@
   }
 
   async function addPage(after: string): Promise<void> {
-    const name: PageName = { id: newId('p'), title: '', icon: randomIcon() };
+    const name: PageName = { id: newId('p'), title: '', icon: randomEmoji() };
     editor.addChild(after, name);
     await editor.flush();
     if (!editor.born(name.id)) {
@@ -926,7 +928,7 @@
     return rows[id]?.element()?.querySelector<HTMLElement>('.grip') ?? undefined;
   }
 
-  const icon = $derived(editor.icon !== null && Object.hasOwn(PAGE_ICONS, editor.icon) ? (editor.icon as PageIcon) : undefined);
+  const icon = $derived(emojiOf(editor.icon) ?? undefined);
 </script>
 
 <svelte:document oncopy={oncopy} oncut={oncopy} {onpaste} {ondragover} {ondragleave} {ondrop} />
@@ -935,7 +937,7 @@
 
 <article>
   <div class="top">
-    <button type="button" class="icon" aria-label="아이콘 바꾸기" bind:this={iconEl} onclick={() => (open = open?.what === 'icon' ? null : { what: 'icon' })}><Icon name={iconOf(editor)} size={56} /></button>
+    <button type="button" class="icon" aria-label="아이콘 바꾸기" bind:this={iconEl} onclick={() => (open = open?.what === 'icon' ? null : { what: 'icon' })}><Emoji of={iconOf(editor)} size={56} /></button>
   </div>
   <h1 class="disp">
     <Line

@@ -11,7 +11,7 @@
   import { requests } from '../stores/requests.svelte';
   import Bar from '../ui/Bar.svelte';
   import Button from '../ui/Button.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Emoji from '../ui/Emoji.svelte';
   import AskBox from './AskBox.svelte';
   import ChangesView from './ChangesView.svelte';
   import JobMenu, { type JobAction } from './JobMenu.svelte';
@@ -157,9 +157,9 @@
       <div class="text"><AskBox focus placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
       <div class="foot">
         {#if ask.follow}
-          <span class="chip small">{#if ask.follow.page}<Icon name={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
+          <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
         {:else}
-          {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Icon name={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
+          {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Emoji of={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
           {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
         {/if}
         <span class="grow"></span>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { iconOf, titleOf, type PageName } from '../lib/page';
   import { href } from '../stores/route.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Emoji from '../ui/Emoji.svelte';
 
   interface Props {
     page: PageName | undefined;
@@ -12,7 +12,7 @@
 </script>
 
 {#if page}
-  <a class:inline href={href({ name: 'page', id: page.id })}><Icon name={iconOf(page)} size={inline ? 16 : 20} /><span class="pageref">{titleOf(page)}</span></a>
+  <a class:inline href={href({ name: 'page', id: page.id })}><Emoji of={iconOf(page)} size={inline ? 16 : 20} /><span class="pageref">{titleOf(page)}</span></a>
 {:else}
   <span class="sub">없는 페이지</span>
 {/if}

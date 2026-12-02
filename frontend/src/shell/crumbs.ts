@@ -5,8 +5,7 @@ import { pages } from '../stores/pages.svelte';
 import { href, type Route } from '../stores/route.svelte';
 
 function crumb(p: PageName): Crumb {
-  const icon = iconOf(p);
-  return icon === 'file' ? { label: titleOf(p) } : { label: titleOf(p), icon };
+  return { label: titleOf(p), emoji: iconOf(p) };
 }
 
 /** 맨 위에서 지금 보는 곳까지 */

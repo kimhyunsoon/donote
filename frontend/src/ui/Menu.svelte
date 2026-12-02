@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { MenuItem } from '../lib/menu';
+  import Emoji from './Emoji.svelte';
   import Icon from './Icon.svelte';
   import Tag from './Tag.svelte';
 
@@ -70,7 +71,7 @@
       onpointermove={() => (wanted = i)}
       onclick={() => onpick(item.id)}
     >
-      {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" onerror={(e) => (e.currentTarget as HTMLElement).style.setProperty('visibility', 'hidden')} />{:else if item.icon}<Icon name={item.icon} />{/if}
+      {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" onerror={(e) => (e.currentTarget as HTMLElement).style.setProperty('visibility', 'hidden')} />{:else if item.emoji !== undefined}<Emoji of={item.emoji} />{:else if item.icon}<Icon name={item.icon} />{/if}
       <span class="name">{#if item.color}<Tag kind={{ name: item.label, color: item.color }} />{:else}{item.label}{/if}</span>
       {#if item.checked}<Icon name="check" size={17} />{/if}
       {#if item.key}<span class="key">{item.key}</span>{:else if item.end}<span class="end num">{item.end}</span>{/if}

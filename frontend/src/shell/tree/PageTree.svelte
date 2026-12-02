@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { PAGE_ICONS, type PageIcon } from '../../icons';
+  import { emojiOf } from '../../icons/emoji';
   import { HOLD, rollBy, WOBBLE } from '../../edit/drag';
   import { flip, unfold } from '../../lib/motion';
   import { iconOf, titleOf, type PageNode } from '../../lib/page';
@@ -10,6 +10,7 @@
   import { prefs } from '../../stores/prefs.svelte';
   import { href, router } from '../../stores/route.svelte';
   import Icon from '../../ui/Icon.svelte';
+  import Emoji from '../../ui/Emoji.svelte';
   import IconPicker from '../../ui/IconPicker.svelte';
   import Menu from '../../ui/Menu.svelte';
   import Popover from '../../ui/Popover.svelte';
@@ -162,8 +163,8 @@
     away(() => void createPage(n.id));
   }
 
-  function iconValue(n: PageNode): PageIcon | undefined {
-    return n.icon !== null && Object.hasOwn(PAGE_ICONS, n.icon) ? (n.icon as PageIcon) : undefined;
+  function iconValue(n: PageNode): string | undefined {
+    return emojiOf(n.icon) ?? undefined;
   }
 
   // 끌어 옮기기
@@ -358,7 +359,7 @@
       {:else}
         <span class="fold" aria-hidden="true"></span>
       {/if}
-      <button type="button" class="face" tabindex="-1" aria-label="{nameOf(n)} 아이콘 바꾸기" disabled={n.broken} onclick={(e) => (open = open?.what === 'icon' && open.id === n.id ? null : { what: 'icon', id: n.id, el: e.currentTarget })}><Icon name={iconOf(n)} size={18} /></button>
+      <button type="button" class="face" tabindex="-1" aria-label="{nameOf(n)} 아이콘 바꾸기" disabled={n.broken} onclick={(e) => (open = open?.what === 'icon' && open.id === n.id ? null : { what: 'icon', id: n.id, el: e.currentTarget })}><Emoji of={iconOf(n)} size={18} /></button>
       {#if renaming === n.id}
         <input class="name" aria-label="페이지 이름" placeholder="제목 없음" maxlength="200" bind:value={draft} onkeydown={namekey} onblur={() => finish(true)} />
       {:else}

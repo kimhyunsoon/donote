@@ -4,7 +4,7 @@
   import { href } from '../stores/route.svelte';
   import { search } from '../stores/search.svelte';
   import { viewport } from '../stores/viewport.svelte';
-  import Icon from '../ui/Icon.svelte';
+  import Emoji from '../ui/Emoji.svelte';
   import TextField from '../ui/TextField.svelte';
 
   /** 결과를 골랐을 때 */
@@ -59,7 +59,7 @@
     {#each hits as h, i (h.id)}
       <li>
         <a class:on={i === active} href={href({ name: 'page', id: h.id })} onpointermove={() => (wanted = i)} onclick={onpick}>
-          <Icon name={iconOf(h)} />
+          <Emoji of={iconOf(h)} />
           <span class="grow">
             <span class="title">{titleOf(h)}</span>
             {#if h.snippet}<span class="snippet">{h.snippet}</span>{/if}

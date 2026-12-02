@@ -5,7 +5,7 @@
   import { pages } from '../../stores/pages.svelte';
   import { href } from '../../stores/route.svelte';
   import { visits } from '../../stores/visits.svelte';
-  import Icon from '../../ui/Icon.svelte';
+  import Emoji from '../../ui/Emoji.svelte';
 
   // 비운 채 떠난 새 페이지가 지워진 뒤에 읽는다
   onMount(() => void pages.settled().then(() => visits.load()));
@@ -19,7 +19,7 @@
     <h2 class="sub">최근 방문</h2>
     <ul>
       {#each list as p (p.id)}
-        <li><a href={href({ name: 'page', id: p.id })}><Icon name={iconOf(p)} size={22} /><span>{titleOf(p)}</span></a></li>
+        <li><a href={href({ name: 'page', id: p.id })}><Emoji of={iconOf(p)} size={22} /><span>{titleOf(p)}</span></a></li>
       {/each}
     </ul>
   </section>

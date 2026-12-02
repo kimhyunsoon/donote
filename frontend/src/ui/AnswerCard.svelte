@@ -1,13 +1,12 @@
 <script lang="ts">
-  import type { PageIcon } from '../icons';
   import Button from './Button.svelte';
-  import Icon from './Icon.svelte';
+  import Emoji from './Emoji.svelte';
 
   interface Props {
     question: string;
     answer: string;
     /** 답변이 가리키는 페이지 */
-    pages?: readonly { label: string; href: string; icon: PageIcon | 'file' }[];
+    pages?: readonly { label: string; href: string; emoji: string | null }[];
     onfollow: () => void;
     onclose: () => void;
   }
@@ -30,7 +29,7 @@
   <div class="answer">{answer}</div>
   {#if pages.length > 0}
     <div class="pages">
-      {#each pages as p (p.href)}<a class="chip" href={p.href}><Icon name={p.icon} size={16} />{p.label}</a>{/each}
+      {#each pages as p (p.href)}<a class="chip" href={p.href}><Emoji of={p.emoji} size={16} />{p.label}</a>{/each}
     </div>
   {/if}
   <div class="foot"><Button onclick={onfollow}>이어서 요청</Button></div>

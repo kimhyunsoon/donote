@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { PAGE_ICONS, svgOf, type PageIcon } from '../icons';
+  import { emojiChar, emojiOf, emojiUrl } from '../icons/emoji';
+  import Icon from '../ui/Icon.svelte';
 
-  // 글 사이의 아이콘. 글자 크기와 색을 따른다
+  // 글 사이의 이모지. 글자 크기를 따른다
   let { name }: { name: string } = $props();
 
-  const known = $derived(Object.hasOwn(PAGE_ICONS, name) ? (name as PageIcon) : null);
+  const known = $derived(emojiOf(name));
 </script>
 
-<!-- 앱에 든 파일만 넣는다 -->
-<span class="ico" role="img" aria-label={known ? PAGE_ICONS[known] : '아이콘'}>{@html svgOf(known ?? 'smiley')}</span>
+{#if known}
+  <img class="ico" src={emojiUrl(known)} alt={emojiChar(known)} draggable="false" />
+{:else}
+  <span class="ico" role="img" aria-label="아이콘"><Icon name="smiley" size={16} /></span>
+{/if}
 
 <style>
   .ico { display: inline-block; width: 1.2em; height: 1.2em; margin: 0 0.05em; vertical-align: -0.24em; }
-  .ico :global(svg) { display: block; width: 100%; height: 100%; }
+  span.ico :global(.ic) { width: 100% !important; height: 100% !important; }
 </style>

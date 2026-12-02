@@ -6,6 +6,8 @@ export interface MenuItem {
   icon?: IconName;
   /** 구분 색. 이름이 꼬리표로 보인다 */
   color?: number;
+  /** 아이콘 대신 보이는 이모지(페이지 아이콘). null 이면 빈 문서 모양 */
+  emoji?: string | null;
   /** 아이콘 대신 보이는 그림의 주소 */
   image?: string;
   /** 오른쪽에 흐리게 보이는 글 */
