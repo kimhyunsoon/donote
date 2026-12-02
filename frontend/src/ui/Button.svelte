@@ -31,7 +31,9 @@
     font-weight: 500;
     white-space: nowrap;
     flex-shrink: 0;
+    transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
   }
+  button:active:enabled { transform: scale(var(--press)); }
   .small { min-height: max(32px, calc(var(--tap) - 8px)); padding: 0 12px; font-size: var(--fs-small); }
   .square { width: var(--tap); padding: 0; }
   .small.square { width: max(32px, calc(var(--tap) - 8px)); }

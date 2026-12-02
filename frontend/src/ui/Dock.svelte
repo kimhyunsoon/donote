@@ -31,7 +31,8 @@
 
 <style>
   nav { display: inline-flex; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 30px; background: var(--raise); box-shadow: var(--shadow); }
-  button { min-height: 40px; padding: 0 16px; border-radius: 24px; font-weight: 500; white-space: nowrap; }
+  button { min-height: 40px; padding: 0 16px; border-radius: 24px; font-weight: 500; white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  button:active:enabled { transform: scale(var(--press)); }
   .on { background: var(--acc); color: var(--on); font-weight: 600; }
   button:disabled { color: var(--sub); opacity: 0.6; }
   @media (hover: hover) {

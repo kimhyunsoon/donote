@@ -37,7 +37,7 @@
 
 <style>
   .seg { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: var(--r); padding: 3px; flex-shrink: 0; }
-  button { padding: 0 14px; border-radius: calc(var(--r) - 2px); min-height: max(32px, calc(var(--tap) - 8px)); color: var(--sub); white-space: nowrap; }
+  button { padding: 0 14px; border-radius: calc(var(--r) - 2px); min-height: max(32px, calc(var(--tap) - 8px)); color: var(--sub); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .on { background: var(--sel); color: var(--ink); font-weight: 600; }
   button:disabled { opacity: 0.4; }
 </style>
