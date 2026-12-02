@@ -47,8 +47,10 @@
     onfocus?: () => void;
     /** 되돌리는 키면 true */
     onundo: (e: KeyboardEvent) => boolean;
+    /** 고치는 글의 끝에서 누른 화살표. x 는 위아래로 갈 때 커서의 가로 자리. 옮겨 갔으면 true */
+    onarrow?: (dx: number, dy: number, x: number | null) => boolean;
   }
-  let { editor, block, table, row, col, value, tag, tabindex, clashed, onkey, onmove, onediting, onfocus, onundo }: Props = $props();
+  let { editor, block, table, row, col, value, tag, tabindex, clashed, onkey, onmove, onediting, onfocus, onundo, onarrow }: Props = $props();
 
   const at = $derived<CellAt>({ table, row, col: col.id });
   const label = $derived(labelOf(col));
@@ -111,6 +113,37 @@
   export function enter(): void {
     focus();
     if (col.t === 'content' || col.t === 'money') edit();
+  }
+
+  /** 화살표로 들어온 칸. 글 칸이면 커서를 들어온 쪽에 두고 고친다 */
+  export function arrive(dx: number, dy: number, x: number | null): void {
+    if (clashed || (col.t !== 'content' && col.t !== 'money')) return focus();
+    focus();
+    edit();
+    if (col.t === 'money') {
+      const end = input?.value.length ?? 0;
+      input?.setSelectionRange(dx < 0 ? end : 0, dx < 0 ? end : 0);
+    } else if (lineEl) {
+      const at = dx > 0 ? 0 : dx < 0 ? -1 : x === null ? -1 : dom.offsetNear(lineEl, x, dy > 0 ? 'top' : 'bottom');
+      line?.focus(at);
+    }
+  }
+
+  /** 글의 끝에서 누른 화살표면 옆 칸으로 보낸다 */
+  function edge(e: KeyboardEvent, from: number, to: number, end: number, el: HTMLElement | null): boolean {
+    if (!onarrow || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || from !== to) return false;
+    let dx = 0;
+    let dy = 0;
+    if (e.key === 'ArrowLeft' && to === 0) dx = -1;
+    else if (e.key === 'ArrowRight' && to === end) dx = 1;
+    else if (e.key === 'ArrowUp' && (!el || dom.atEdge(el, to, 'top'))) dy = -1;
+    else if (e.key === 'ArrowDown' && (!el || dom.atEdge(el, to, 'bottom'))) dy = 1;
+    else return false;
+    const x = el && dy !== 0 ? dom.rectAt(el, to).left : null;
+    if (!onarrow(dx, dy, x)) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    return true;
   }
 
   function toggle(): void {
@@ -196,7 +229,8 @@
     else if (query !== slash.query) slash = { ...slash, query };
   }
 
-  function onlinekey(e: KeyboardEvent): void {
+  function onlinekey(e: KeyboardEvent, at: dom.Span): void {
+    if (!slash && lineEl && edge(e, at.from, at.to, textOf(dom.read(lineEl)).length, lineEl)) return;
     if (slash && menu?.handleKey(e)) {
       // 메뉴가 쓴 키다
     } else if (!onundo(e)) {
@@ -315,6 +349,7 @@
 
   function oninputkey(e: KeyboardEvent): void {
     if (e.isComposing) return;
+    if (input && edge(e, input.selectionStart ?? 0, input.selectionEnd ?? 0, input.value.length, null)) return;
     if (!onundo(e)) {
       if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) done('down');
       else if (e.key === 'Tab' && onmove) done(e.shiftKey ? 'prev' : 'next');

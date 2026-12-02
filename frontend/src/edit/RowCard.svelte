@@ -34,6 +34,13 @@
     if (next) cells[next.id]?.focus();
   }
 
+  /** 고치는 글의 위아래 끝에서는 위아래 칸으로 */
+  function arrow(col: string, by: number, x: number | null): boolean {
+    const next = by === 0 ? undefined : table.cols[table.cols.findIndex((c) => c.id === col) + by];
+    if (next) cells[next.id]?.arrive(0, by, x);
+    return next !== undefined;
+  }
+
   function onkey(col: string, e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
@@ -63,6 +70,7 @@
         tabindex={0}
         clashed={clashed(c.id)}
         onkey={(e) => onkey(c.id, e)}
+        onarrow={(_, dy, x) => arrow(c.id, dy, x)}
         {onundo}
       />
     </div>

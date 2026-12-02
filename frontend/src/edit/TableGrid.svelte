@@ -152,6 +152,18 @@
     return true;
   }
 
+  /** 고치는 글의 끝에서 화살표로 옆 칸에 간다. 맨 위에서 위는 열 머리, 맨 아래에서 아래는 행 추가 */
+  function arrow(row: string, col: string, dx: number, dy: number, x: number | null): boolean {
+    const i = rows.findIndex((r) => r.id === row) + dy;
+    const j = table.cols.findIndex((c) => c.id === col) + dx;
+    const [r, c] = [rows[i], colAt(j)];
+    if (r && c) cells[key(r.id, c.id)]?.arrive(dx, dy, x);
+    else if (dy < 0 && i < 0) headEl(col)?.focus();
+    else if (dy > 0 && i >= rows.length) adder?.focus();
+    else return false;
+    return true;
+  }
+
   /** 고친 뒤 옆 칸이나 아래 칸으로 */
   function move(row: string, col: string, to: 'down' | 'next' | 'prev'): void {
     const i = rows.findIndex((r) => r.id === row);
@@ -449,6 +461,7 @@
                 clashed={clashedCell(r.id, c.id)}
                 onkey={(e) => onkey(r.id, c.id, e)}
                 onmove={(to) => move(r.id, c.id, to)}
+                onarrow={(dx, dy, x) => arrow(r.id, c.id, dx, dy, x)}
                 onediting={(on, stay) => void settle(r.id, c.id, on, stay)}
                 onfocus={() => (stood = { row: r.id, col: c.id })}
                 {onundo}
