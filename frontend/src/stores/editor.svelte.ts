@@ -291,18 +291,17 @@ export class Editor {
     return { id, at: 0 };
   }
 
-  /** open 은 펼친 토글인지. 펼친 토글의 다음은 안쪽 맨 앞, 접힌 토글의 다음은 안쪽의 뒤다 */
+  /**
+   * open 은 펼친 토글인지. 펼친 토글의 다음은 안쪽 맨 앞, 접힌 토글의 다음은 안쪽의 뒤다.
+   * 안쪽이 있는 블럭의 끝에서는 안쪽 맨 앞에 첫 안쪽 블럭과 같은 종류로 넣는다. 들여 쓴 빈 항목도 같은 단계의 다음 항목을 만든다
+   */
   enter(id: string, at: Span, open = false): Target {
     const b = this.#written(id);
     if (!b) return null;
     const depths = depthsOf(this.blocks);
     const i = this.#at(id);
     const depth = depths[i] ?? 0;
-    if (isEmpty(b) && b.t !== 'heading' && b.t !== 'remind' && depth > 0) {
-      this.indent([id], -1);
-      return { id, at: 0 };
-    }
-    if (isEmpty(b) && (b.t === 'check' || b.t === 'bullet' || b.t === 'number' || b.t === 'toggle')) {
+    if (isEmpty(b) && depth === 0 && (b.t === 'check' || b.t === 'bullet' || b.t === 'number' || b.t === 'toggle')) {
       this.convert(id, { t: 'text' });
       return { id, at: 0 };
     }
@@ -321,7 +320,10 @@ export class Editor {
       this.#commit([...list.slice(0, end), next, ...list.slice(end)]);
       return { id: next.id, at: 0 };
     }
-    const next = blank(nextShape(b), right, depth);
+    const inner = this.blocks[i + 1];
+    const inside = inner !== undefined && (depths[i + 1] ?? 0) > depth;
+    const shape = inside ? (isWritten(inner) ? nextShape(inner) : { t: 'text' as const }) : nextShape(b);
+    const next = blank(shape, right, inside ? depth + 1 : depth);
     this.#commit(this.#replace(id, { ...b, c: left } as Block, next));
     return { id: next.id, at: 0 };
   }

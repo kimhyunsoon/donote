@@ -345,10 +345,8 @@
   function tab(ids: readonly string[], by: -1 | 1): void {
     if (ids.length === 0) return;
     slash = null;
-    moving(() => {
-      // 접힌 토글 안으로 들여 쓰면 토글을 편다
-      if (editor.indent(ids, by) && by > 0) for (const id of ids) reveal(id);
-    });
+    // 접힌 토글 안으로 들여 쓰면 토글을 편다. 글을 쓰는 중의 일이라 움직이지 않는다
+    if (editor.indent(ids, by) && by > 0) for (const id of ids) reveal(id);
   }
 
   /** 접고 펼 때 안쪽은 나타나거나 사라지고 아래는 자리를 옮긴다 */
@@ -357,16 +355,6 @@
     moving(() => prefs.setOpened(id, open), { enter: true, exit: true });
     // 접힌 안쪽에 있던 커서는 토글로 온다
     if (!open && current !== null && current !== id && withInside(editor.blocks, [id]).includes(current)) void go({ id, at: -1 });
-  }
-
-  function depthOf(id: string): number {
-    return marks[editor.blocks.findIndex((b) => b.id === id)]?.depth ?? 0;
-  }
-
-  /** 들여 쓴 빈 블럭의 엔터는 내어쓰기라 움직인다 */
-  function onenter(b: Block, at: dom.Span): Target {
-    const run = (): Target => editor.enter(b.id, at, prefs.opened.has(b.id));
-    return isBlank(b) && b.t !== 'heading' && depthOf(b.id) > 0 ? moving(run) : run();
   }
 
   function inside(id: string): void {
@@ -473,9 +461,7 @@
     } else if (e.key === 'ArrowRight' && at.to === end) {
       done(() => enterBlock(neighbor(b.id, 1), 1));
     } else if (e.key === 'Backspace' && at.to === 0) {
-      // 내어쓰기만 움직인다. 앞 블럭과 합치는 것은 글쓰기다
-      const outdent = b.t === 'text' && depthOf(b.id) > 0;
-      done(() => void go(outdent ? moving(() => editor.back(b.id, hidden)) : editor.back(b.id, hidden)));
+      done(() => void go(editor.back(b.id, hidden)));
     } else if (e.key === 'Delete' && at.to === end) {
       done(() => void go(editor.forward(b.id, hidden)));
     }
@@ -984,7 +970,7 @@
         onwrite={(c) => editor.write(b.id, c)}
         oncheck={() => editor.toggle(b.id)}
         onkey={(e, at) => onkey(b, e, at)}
-        onenter={(at) => void go(onenter(b, at))}
+        onenter={(at) => void go(editor.enter(b.id, at, prefs.opened.has(b.id)))}
         ontyped={(at) => ontyped(b, at)}
         onmoved={(at) => onmoved(b, at)}
         onpaste={(text, at) => paste(b.id, text, at)}
