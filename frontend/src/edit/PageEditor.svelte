@@ -27,6 +27,7 @@
   import { toast } from '../stores/toast.svelte';
   import { users } from '../stores/users.svelte';
   import { viewer } from '../stores/viewer.svelte';
+  import { viewport } from '../stores/viewport.svelte';
   import BlockMenu from '../ui/BlockMenu.svelte';
   import Button from '../ui/Button.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
@@ -702,8 +703,14 @@
     else saveFile(b.file, meta.name);
   }
 
-  /** 그 종류의 블럭에만 있는 메뉴 */
+  /** 그 종류의 블럭에만 있는 메뉴. 모바일은 글이 있는 텍스트 블럭의 요청도 여기서 한다 */
   function fileItems(id: string, ids: readonly string[]): MenuItem[] {
+    const top = editor.get(id);
+    const ask = !viewport.desktop && ids.length === 1 && top?.t === 'text' && !isBlank(top) && !requests.busy(id) && !editor.conflicts.has(id);
+    return [...(ask ? [{ id: 'ask', label: 'AI 에게 요청', icon: 'sparkle' } as const] : []), ...kindItems(id, ids)];
+  }
+
+  function kindItems(id: string, ids: readonly string[]): MenuItem[] {
     const top = editor.get(id);
     if (top?.t === 'toggle') return [prefs.opened.has(id) ? { id: 'fold', label: '접기', icon: 'caret-down' } : { id: 'fold', label: '펼치기', icon: 'caret-right' }];
     const b = ids.length === 1 ? editor.get(ids[0] as string) : undefined;
@@ -800,7 +807,8 @@
     else if (what === 'when') {
       const el = rows[id]?.element()?.querySelector<HTMLElement>('button.when');
       if (el) open = { what: 'when', id, at: null, el };
-    } else if (what === 'open') openFile(id);
+    } else if (what === 'ask') void askAi(id);
+    else if (what === 'open') openFile(id);
     else if (what === 'file' || what === 'thumb') editor.showAs(id, what);
     else if (what === 'save') {
       const b = editor.get(id);

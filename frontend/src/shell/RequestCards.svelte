@@ -7,7 +7,6 @@
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
   import { href } from '../stores/route.svelte';
-  import { viewport } from '../stores/viewport.svelte';
   import AnswerCard from '../ui/AnswerCard.svelte';
   import RequestBox from '../ui/RequestBox.svelte';
   import ResultCard from '../ui/ResultCard.svelte';
@@ -20,7 +19,7 @@
 
   // 열린 페이지의 블럭에 보이는 것은 뺀다
   const going = $derived(
-    requests.active.filter((j) => requests.isMine(j.id) && !(viewport.desktop && j.block !== null && pages.editor?.get(j.block) !== undefined)),
+    requests.active.filter((j) => requests.isMine(j.id) && !(j.block !== null && pages.editor?.get(j.block) !== undefined)),
   );
   const list = $derived<Job[]>([...requests.cards, ...going]);
 

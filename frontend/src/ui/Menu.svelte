@@ -89,4 +89,8 @@
   img { width: 30px; height: 30px; margin: -3px -5px; border-radius: var(--rc); object-fit: cover; background: var(--panel); flex-shrink: 0; }
   .end { color: var(--sub); font-size: var(--fs-small); white-space: nowrap; }
   .empty { padding: 8px 10px; color: var(--sub); font-size: var(--fs-menu); }
+  /* 단축키는 키보드가 없는 터치 기기에서 보이지 않는다 */
+  @media (hover: none) and (pointer: coarse) {
+    .key { display: none; }
+  }
 </style>

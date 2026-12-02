@@ -12,6 +12,7 @@
   import type { Caret, Editor } from '../stores/editor.svelte';
   import { lit } from '../stores/lit.svelte';
   import { requests } from '../stores/requests.svelte';
+  import { viewport } from '../stores/viewport.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -95,7 +96,8 @@
   const job = $derived(requests.of(block.id));
   const asking = $derived(requests.busy(block.id));
   const writable = $derived(isWritten(block) && !asking);
-  const askable = $derived(current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
+  // 모바일은 블럭 메뉴에서 요청한다
+  const askable = $derived(viewport.desktop && current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
 
   // 글이 돌아오면 이어서 쓸 수 있게 한다
   let was = false;
@@ -158,6 +160,7 @@
   class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''} in{depth}"
   class:moving
   class:picked
+  class:current
   class:lit={lit.blocks.has(block.id)}
   class:still={!writable}
   class:asking
@@ -270,7 +273,14 @@
   .heading :global(.line) { min-height: 1.3em; }
   .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
   .blk:hover > .grip, .grip:focus-visible, .blk:focus-within > .grip { opacity: 1; }
+  /* 터치에서는 쓰는 블럭에만 보인다 */
   @media (hover: none) {
     .grip { opacity: 0.6; }
+    .blk:not(.current):not(.picked):not(:focus-within) > .grip { opacity: 0; pointer-events: none; }
+  }
+  /* 좁은 화면은 여백이 좁아 손잡이를 여백 안에 둔다 */
+  @media (max-width: 1023.98px) {
+    .grip { left: -20px; }
+    .grip::after { inset: -12px -8px; }
   }
 </style>
