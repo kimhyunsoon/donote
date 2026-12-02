@@ -1,3 +1,5 @@
+import { hiddenOf, parentsOf } from '../lib/outline';
+import type { Block } from '../lib/page';
 import { load, save } from '../lib/storage';
 
 export type HomeView = 'open' | 'preview';
@@ -43,6 +45,12 @@ class Prefs {
     // 오래 펼친 것부터 잊는다
     this.opened = new Set([...next].slice(-OPENED));
     save('opened', [...this.opened]);
+  }
+
+  /** 접힌 토글 안의 블럭이면 감싼 토글을 편다 */
+  reveal(blocks: readonly Block[], id: string): void {
+    if (!hiddenOf(blocks, (t) => this.opened.has(t)).has(id)) return;
+    for (const p of parentsOf(blocks, id)) if (p.t === 'toggle' && !this.opened.has(p.id)) this.setOpened(p.id, true);
   }
 
   setSheet(sheet: TreeSheet): void {

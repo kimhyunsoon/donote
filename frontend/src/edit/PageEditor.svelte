@@ -7,7 +7,7 @@
   import { fileUrl, isImage, opensInline, saveFile, type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
   import { filterItems, type MenuItem } from '../lib/menu';
-  import { hiddenOf, marksOf, parentsOf, withInside } from '../lib/outline';
+  import { hiddenOf, marksOf, withInside } from '../lib/outline';
   import { iconOf, own, titleOf, type Block, type PageName, type Piece } from '../lib/page';
   import { keepPlace } from '../lib/keep-place';
   import { flip, touch } from '../lib/motion';
@@ -16,6 +16,8 @@
   import { confirm } from '../stores/confirm.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
+  import { lit } from '../stores/lit.svelte';
+  import { locks } from '../stores/locks.svelte';
   import { network } from '../stores/network.svelte';
   import { pageActions } from '../stores/page-actions.svelte';
   import { pages } from '../stores/pages.svelte';
@@ -331,9 +333,14 @@
 
   /** 접힌 토글 안에 있으면 펼친다 */
   function reveal(id: string): void {
-    if (!hidden.has(id)) return;
-    for (const p of parentsOf(editor.blocks, id)) if (p.t === 'toggle' && !prefs.opened.has(p.id)) prefs.setOpened(p.id, true);
+    prefs.reveal(editor.blocks, id);
   }
+
+  // 고를 것이 있거나 처리 중이거나 비추는 블럭은 접힌 채 두지 않는다
+  $effect(() => {
+    const ids = [...editor.conflicts.keys(), ...lit.blocks, ...locks.ids];
+    untrack(() => ids.forEach(reveal));
+  });
 
   function tab(ids: readonly string[], by: -1 | 1): void {
     if (ids.length === 0) return;

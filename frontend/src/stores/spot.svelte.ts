@@ -1,6 +1,7 @@
 import { tick } from 'svelte';
 import { lit } from './lit.svelte';
 import { pages } from './pages.svelte';
+import { prefs } from './prefs.svelte';
 import { router } from './route.svelte';
 
 export interface Spot {
@@ -24,8 +25,9 @@ class Spots {
     const w = this.#wanted;
     if (!w || pages.editor?.id !== w.page) return;
     this.#wanted = null;
-    await tick();
     const { block, row, col } = w.spot;
+    prefs.reveal(pages.editor.blocks, block);
+    await tick();
     const host = document.querySelector<HTMLElement>(`main [data-block="${block}"]`);
     const find = (selector: string): HTMLElement | null => host?.querySelector<HTMLElement>(selector) ?? null;
     const at = (row && (find(`[data-cell="${row} ${col}"]`) ?? find(`[data-row="${row}"]`))) || host;

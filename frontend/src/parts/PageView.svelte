@@ -8,7 +8,7 @@
   import { lit } from '../stores/lit.svelte';
   import { pages } from '../stores/pages.svelte';
   import { spots } from '../stores/spot.svelte';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { viewport } from '../stores/viewport.svelte';
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -22,6 +22,14 @@
   const editor = $derived(pages.editor);
   const marks = $derived(marksOf(editor?.blocks ?? []));
   const hidden = $derived(hiddenOf(editor?.blocks ?? [], (id) => prefs.opened.has(id)));
+
+  // 고를 것이 있거나 비추는 블럭은 접힌 채 두지 않는다
+  $effect(() => {
+    const e = editor;
+    if (!e) return;
+    const ids = [...e.conflicts.keys(), ...lit.blocks];
+    untrack(() => ids.forEach((id) => prefs.reveal(e.blocks, id)));
+  });
 
   /** 접고 펼 때 안쪽은 나타나거나 사라지고 아래는 자리를 옮긴다 */
   function fold(id: string): void {
