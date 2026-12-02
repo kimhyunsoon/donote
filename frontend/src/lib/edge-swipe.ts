@@ -11,8 +11,8 @@ export function edgeSwipe(): () => void {
   const onStart = (e: TouchEvent): void => {
     const t = e.touches[0];
     edge = null;
-    // 손잡이는 길게 눌러 끄는 자리다
-    if (!t || (e.target as Element).closest?.('.grip, .rowgrip')) return;
+    // 손잡이는 길게 눌러 끄는 자리이고, 시트 안은 쪽을 넘기는 자리다
+    if (!t || (e.target as Element).closest?.('.grip, .rowgrip, [data-swipe]')) return;
     startX = t.clientX;
     startY = t.clientY;
     edge = startX <= EDGE ? 'left' : startX >= window.innerWidth - EDGE ? 'right' : null;

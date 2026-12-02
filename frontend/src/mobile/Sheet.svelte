@@ -10,9 +10,11 @@
     head?: Snippet;
     /** 닫힘 애니메이션까지 끝난 뒤 한 번 */
     onclosed: () => void;
+    /** 본문이 스스로 굴러간다. 시트는 본문의 높이를 화면 안으로 줄이기만 한다 */
+    fill?: boolean;
     children: Snippet;
   }
-  let { title, head, onclosed, children }: Props = $props();
+  let { title, head, onclosed, fill = false, children }: Props = $props();
 
   let closing = $state(false);
   let dragY = $state(0);
@@ -100,7 +102,7 @@
         <button onclick={close}>닫기</button>
       </div>
     </div>
-    <div class="body" onclickcapture={follow} role="presentation">{@render children()}</div>
+    <div class="body" class:fill onclickcapture={follow} role="presentation">{@render children()}</div>
   </div>
 </div>
 
@@ -143,6 +145,7 @@
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
+  .body.fill { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
   @keyframes slide { from { transform: translateY(100%); } }
   @keyframes fade { from { opacity: 0; } }
 </style>
