@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { randomIcon, PAGE_ICONS, type PageIcon } from '../icons';
+  import { findIcons, randomIcon, PAGE_ICONS, type PageIcon } from '../icons';
   import { ApiError } from '../lib/api';
   import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
   import { BLOCK_ITEMS } from '../lib/block-menu';
@@ -29,6 +29,7 @@
   import Button from '../ui/Button.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import Icon from '../ui/Icon.svelte';
+  import IconGrid from '../ui/IconGrid.svelte';
   import IconPicker from '../ui/IconPicker.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
@@ -50,8 +51,8 @@
 
   interface Slash {
     id: string;
-    /** '/' 는 넣을 것, '@' 는 부를 사용자 */
-    mark: '/' | '@';
+    /** '/' 는 넣을 것, '@' 는 부를 사용자, ':' 는 글 속 아이콘 */
+    mark: '/' | '@' | ':';
     /** 표시의 자리 */
     at: number;
     query: string;
@@ -72,6 +73,7 @@
   let body: HTMLElement | undefined = $state();
   let iconEl: HTMLElement | undefined = $state();
   let menu: Menu | undefined = $state();
+  let iconGrid: IconGrid | undefined = $state();
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
@@ -100,7 +102,8 @@
   /** 고른 블럭과 그 안쪽. 옮기고 지우고 복사하는 것은 이것이다 */
   const chosen = $derived(withInside(editor.blocks, picked));
   const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
-  const items = $derived(slash ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
+  const items = $derived(slash && slash.mark !== ':' ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
+  const icons = $derived(slash?.mark === ':' ? findIcons(slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
 
   onMount(() => {
@@ -416,7 +419,14 @@
   }
 
   function onkey(b: Block, e: KeyboardEvent, at: dom.Span): void {
-    if (slash && menu?.handleKey(e)) return;
+    if (slash?.mark === ':') {
+      if (iconGrid?.handleKey(e)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        slash = null;
+        return;
+      }
+    } else if (slash && menu?.handleKey(e)) return;
     if (isUndo(e) || !isWritten(b)) return;
     const plain = !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey;
     const caret = at.from === at.to;
@@ -508,7 +518,7 @@
     if (!isWritten(now)) return;
     const text = textOf(now.c);
     const mark = text[at - 1];
-    if ((mark === '/' || mark === '@') && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
+    if ((mark === '/' || mark === '@' || mark === ':') && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
       slash = { id: b.id, mark, at: at - 1, query: '' };
       if (mark === '@') void users.load();
       return;
@@ -527,7 +537,7 @@
     const now = editor.get(b.id);
     const typed = isWritten(now) ? textOf(now.c).slice(slash.at, at) : '';
     const query = typed.slice(1);
-    const lost = !typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ');
+    const lost = !typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ') || (slash.mark === ':' && query.includes(' '));
     // 찾는 것이 없는데 계속 쓰면 그냥 글이다
     if (lost || (query.endsWith(' ') && filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, query).length === 0)) slash = null;
     else if (query !== slash.query) slash = { ...slash, query };
@@ -572,6 +582,15 @@
     const here = requests.active.filter((j) => j.block !== null && requests.isMine(j.id) && editor.get(j.block));
     const [only] = here;
     if (here.length === 1 && only) void requests.cancel(only.id);
+  }
+
+  function pickIcon(name: PageIcon): void {
+    const s = slash;
+    const b = s && editor.get(s.id);
+    slash = null;
+    if (!s || !isWritten(b)) return;
+    editor.write(b.id, splice(b.c, s.at, s.at + 1 + s.query.length, [{ icon: name }]));
+    void go({ id: b.id, at: s.at + 1 });
   }
 
   // 멘션과 리마인더
@@ -991,7 +1010,11 @@
   <button type="button" class="rest" tabindex="-1" aria-label="아래에 이어서 쓰기" onclick={() => void go(editor.blankAfter(editor.blocks.at(-1)?.id ?? null))}></button>
 </article>
 
-{#if slash && rows[slash.id]?.element()}
+{#if slash?.mark === ':' && rows[slash.id]?.element()}
+  <Popover label="글 속 아이콘" anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={384} onclose={() => (slash = null)}>
+    <div class="pad"><IconGrid bind:this={iconGrid} {icons} label="글 속 아이콘" onpick={pickIcon} /></div>
+  </Popover>
+{:else if slash && rows[slash.id]?.element()}
   {@const label = slash.mark === '/' ? '블럭 종류' : '부를 사용자'}
   <Popover {label} anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={300} onclose={() => (slash = null)}>
     <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
