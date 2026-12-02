@@ -423,5 +423,8 @@
   @media (hover: none) {
     .tools { opacity: 1; }
     .row { min-height: var(--tap); -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    .fold { width: 30px; height: 40px; }
+    .face { width: 34px; height: 36px; }
+    .tools button { width: 36px; height: 36px; }
   }
 </style>
