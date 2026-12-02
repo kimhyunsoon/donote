@@ -9,6 +9,7 @@
   import { filterItems, type MenuItem } from '../lib/menu';
   import { iconOf, numbersOf, own, titleOf, type Block, type PageName, type Piece } from '../lib/page';
   import { keepPlace } from '../lib/keep-place';
+  import { flip, touch } from '../lib/motion';
   import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import { pickFiles } from '../lib/upload';
   import { confirm } from '../stores/confirm.svelte';
@@ -130,6 +131,8 @@
   /** 다른 곳의 변경이 들어와도 쓰던 자리, 고른 것, 열린 메뉴, 굴린 자리를 지킨다 */
   function around(): () => void {
     const place = body ? keepPlace(body) : undefined;
+    const play = body ? flip(body, 'data-block', { enter: true, exit: true }) : undefined;
+    const shapes = new Map(editor.blocks.map((b) => [b.id, JSON.stringify(b)]));
     const order = editor.blocks.map((b) => b.id);
     const chosen = picked;
     const textIn = (id: string): string | null => {
@@ -163,6 +166,8 @@
       }
       void tick().then(() => {
         place?.();
+        play?.();
+        for (const b of editor.blocks) if (shapes.has(b.id) && shapes.get(b.id) !== JSON.stringify(b)) touch(rows[b.id]?.element());
         if (!row || !(at instanceof HTMLElement) || document.activeElement === at) return;
         if (at.isConnected) {
           // 자리를 옮기면 초점이 빠진다
@@ -245,7 +250,7 @@
     const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     const ctrl = e.ctrlKey || e.metaKey;
     if (by !== 0 && e.altKey && !ctrl) {
-      editor.step(picked, by);
+      moving(() => editor.step(picked, by));
       void tick().then(() => range && rows[range.head]?.element()?.scrollIntoView({ block: 'nearest' }));
     } else if (by !== 0 && e.shiftKey && !ctrl) extend(by);
     else if (by !== 0 && !ctrl) {
@@ -333,7 +338,7 @@
   }
 
   function step(id: string, by: -1 | 1, at: number): void {
-    editor.step([id], by);
+    moving(() => editor.step([id], by));
     void go({ id, at });
   }
 
@@ -344,7 +349,7 @@
     if (!redo && key !== 'z') return false;
     e.preventDefault();
     slash = null;
-    void go(redo ? editor.redo() : editor.undo());
+    void go(moving(() => (redo ? editor.redo() : editor.undo()), { enter: true }));
     return true;
   }
 
@@ -405,7 +410,7 @@
     } else if (e.shiftKey) {
       return;
     } else if (by !== 0 && e.altKey) {
-      editor.step(group(b.id), by);
+      moving(() => editor.step(group(b.id), by));
       void tick().then(() => (where === 'grip' ? rows[b.id]?.focusGrip() : rows[b.id]?.focus(0)));
     } else if (by !== 0) {
       const next = neighbor(b.id, by);
@@ -698,7 +703,7 @@
 
   function pickBlock(id: string, ids: readonly string[], what: string): void {
     if (what === 'up' || what === 'down') {
-      editor.step(ids, what === 'up' ? -1 : 1);
+      moving(() => editor.step(ids, what === 'up' ? -1 : 1));
       return;
     }
     open = null;
@@ -752,7 +757,7 @@
     if (!list.some(ownsDocument)) {
       range = null;
       stop();
-      void go(editor.remove(ids));
+      void go(moving(() => editor.remove(ids), { exit: true }));
       return;
     }
     if (!(await askBlocks(list))) {
@@ -762,7 +767,7 @@
     }
     stop();
     try {
-      if (!(await editor.destroy(ids))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
+      if (!(await moving(() => editor.destroy(ids), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
       else {
         range = null;
         for (const b of list) if (b.t === 'page') pages.drop(b.page);
@@ -794,12 +799,25 @@
     }
     range = null;
     try {
-      if (!(await editor.send(ids, to.id))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
+      if (!(await moving(() => editor.send(ids, to.id), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
       else toast.show(`${titleOf(to)} 로 옮겼어요`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
     } catch (e) {
       failed(e);
       void editor.refresh().catch(() => undefined);
     }
+  }
+
+  /**
+   * 블럭의 자리가 바뀌는 일을 움직여 보인다. 끝난 뒤의 자리로 바로 옮겨 두고 보이는 모습만 따라가므로 키와 초점은 기다리지 않는다.
+   * 엔터와 지우기로 나누고 합치는 것은 글쓰기라 부르지 않는다
+   */
+  function moving<T>(run: () => T, how: { enter?: boolean; exit?: boolean } = {}): T {
+    const play = body ? flip(body, 'data-block', how) : undefined;
+    const out = run();
+    void Promise.resolve(out)
+      .then(() => tick())
+      .then(() => play?.());
+    return out;
   }
 
   // 끌어 옮기기
@@ -816,7 +834,7 @@
       },
       onend: (after) => {
         drop = null;
-        if (after !== undefined) editor.place(ids, after);
+        if (after !== undefined) moving(() => editor.place(ids, after));
       },
     });
   }
@@ -967,7 +985,7 @@
   .clash { margin-top: 14px; }
   .body { position: relative; z-index: 0; outline: none; margin-top: 26px; font-size: var(--fs-body); }
   .picking { user-select: none; -webkit-user-select: none; }
-  .drop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; }
+  .drop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); }
   .rest { display: block; width: 100%; min-height: 34vh; cursor: text; }
   .rest:focus-visible { outline: none; }
   .pad { padding: 6px; }

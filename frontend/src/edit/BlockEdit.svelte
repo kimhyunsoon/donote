@@ -217,8 +217,8 @@
   .h1 > .grip { top: 13px; }
   .h2 > .grip { top: 10px; }
   .up { padding: 5px 0; }
-  .moving { opacity: 0.4; }
-  .row { display: flex; align-items: flex-start; gap: 10px; }
+  .moving { opacity: 0.4; transition: opacity var(--t-fast) var(--ease); }
+  .row { display: flex; align-items: flex-start; gap: 10px; transition: color var(--t) var(--ease); }
   .bullet .row, .number .row { gap: 8px; }
   .when { flex-shrink: 0; min-height: 1.65em; margin: 0 -6px; padding: 0 6px; border-radius: var(--rc); transition: background var(--t-fast) var(--ease); }
   .remind :global(.line) { color: var(--sub); }
@@ -227,7 +227,7 @@
   }
   .mark { display: grid; place-items: center; height: 1.65em; flex-shrink: 0; }
   .heading :global(.line) { min-height: 1.3em; }
-  .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity 0.1s; }
+  .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
   .blk:hover > .grip, .grip:focus-visible, .blk:focus-within > .grip { opacity: 1; }
   @media (hover: none) {
     .grip { opacity: 0.6; }
