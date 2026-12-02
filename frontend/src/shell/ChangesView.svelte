@@ -50,6 +50,11 @@
   });
 
   onMount(async () => {
+    // 답만 한 요청은 바꾼 것이 없다
+    if (!job.changed) {
+      docs = [];
+      return;
+    }
     try {
       const got = await api<{ docs: Doc[]; names: Names }>(`/api/jobs/${job.id}/diff`);
       names = got.names;
