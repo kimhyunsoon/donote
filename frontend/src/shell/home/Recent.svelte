@@ -2,14 +2,16 @@
   import { onMount } from 'svelte';
   import { iconOf, titleOf } from '../../lib/page';
   import { library } from '../../stores/library.svelte';
+  import { pages } from '../../stores/pages.svelte';
   import { href } from '../../stores/route.svelte';
   import { visits } from '../../stores/visits.svelte';
   import Icon from '../../ui/Icon.svelte';
 
-  onMount(() => void visits.load());
+  // 비운 채 떠난 새 페이지가 지워진 뒤에 읽는다
+  onMount(() => void pages.settled().then(() => visits.load()));
 
   // 이름과 아이콘은 지금 트리의 것을 쓴다
-  const list = $derived(visits.list.map((p) => library.trail(p.id).at(-1) ?? p).filter((p) => !('broken' in p && p.broken)));
+  const list = $derived(library.state === 'ready' ? visits.list.flatMap((p) => library.trail(p.id).slice(-1)).filter((n) => !n.broken) : []);
 </script>
 
 {#if list.length > 0}

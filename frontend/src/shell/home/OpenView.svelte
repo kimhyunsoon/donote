@@ -113,7 +113,14 @@
 </div>
 
 <style>
-  .open { display: grid; grid-template-columns: minmax(0, 420fr) minmax(0, 300fr) minmax(0, 384fr); gap: clamp(24px, 3.9vw, 56px); }
+  .open { display: grid; grid-template-columns: minmax(0, 420fr) minmax(0, 300fr) minmax(0, 384fr); grid-template-areas: 'outer inner side'; gap: clamp(24px, 3.9vw, 56px); }
+  .outer { grid-area: outer; }
+  .inner { grid-area: inner; }
+  .side { grid-area: side; }
+  /* 사이드 패널 옆이 좁으면 안쪽 페이지를 아래로 내린다 */
+  @media (max-width: 1279.98px) {
+    .open { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'outer side' 'inner side'; row-gap: 20px; }
+  }
   .label { margin-bottom: 14px; }
   a { display: flex; align-items: center; min-width: 0; }
   a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
