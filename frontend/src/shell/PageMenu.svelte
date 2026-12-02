@@ -9,17 +9,19 @@
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import ShareBox from './ShareBox.svelte';
 
   /** 이 페이지의 메뉴. wide 가 false 면 넓게 보기를 내지 않는다. float 면 떠 있는 둥근 버튼이다 */
   let { id, wide = true, float = false }: { id: string; wide?: boolean; float?: boolean } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
-  let open = $state<'menu' | 'move' | null>(null);
+  let open = $state<'menu' | 'move' | 'share' | null>(null);
 
   const isWide = $derived(prefs.wide.has(id));
   const items = $derived([
     ...(wide ? [{ id: 'wide', label: '넓게 보기', icon: isWide ? ('arrows-in-line-horizontal' as const) : ('arrows-out-line-horizontal' as const), checked: isWide }] : []),
     { id: 'move', label: '다른 페이지로 옮기기', icon: 'arrow-bend-up-right' as const },
+    { id: 'share', label: '공유', icon: 'link' as const },
     { id: 'remove', label: '페이지 지우기', icon: 'trash' as const, danger: true },
   ]);
 
@@ -28,6 +30,7 @@
       prefs.setWide(id, !isWide);
       open = null;
     } else if (what === 'move') open = 'move';
+    else if (what === 'share') open = 'share';
     else {
       open = null;
       void pageActions.remove(id);
@@ -52,6 +55,10 @@
 {#if open === 'menu' && button}
   <Popover label="페이지 메뉴" anchor={button} width={240} onclose={() => (open = null)}>
     <Menu label="페이지 메뉴" focus {items} onpick={pick} onclose={() => (open = null)} />
+  </Popover>
+{:else if open === 'share' && button}
+  <Popover label="공유" anchor={button} width={340} align="end" onclose={() => (open = null)}>
+    <ShareBox {id} />
   </Popover>
 {:else if open === 'move' && button}
   <PagePicker label="옮길 곳" anchor={button} without={[id]} except={parent} onpick={(p) => void move(p)} ontop={parent === undefined ? undefined : () => void move(null)} onclose={() => (open = null)} />

@@ -1,8 +1,18 @@
 import './styles';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { shareToken, startSharing } from './lib/share';
+import ShareApp from './share/ShareApp.svelte';
 
-mount(App, { target: document.getElementById('app')! });
+const target = document.getElementById('app')!;
+const token = shareToken(location.hash);
+if (token === null) mount(App, { target });
+else {
+  startSharing(token);
+  mount(ShareApp, { target, props: { token } });
+  // 공유 화면은 다른 주소를 그리지 않는다
+  window.addEventListener('hashchange', () => location.reload());
+}
 
 // 홈 화면 설치용. 개발 서버에서는 새로고침을 방해하지 않게 등록하지 않는다
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

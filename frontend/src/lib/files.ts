@@ -29,8 +29,15 @@ export function opensInline(f: FileMeta): boolean {
   return isImage(f) || f.mime === 'application/pdf';
 }
 
+let base = '/api/files/';
+
+/** 공유 화면은 그 주소 아래에서 파일을 받는다 */
+export function useFiles(at: string): void {
+  base = at;
+}
+
 export function fileUrl(id: string): string {
-  return `/api/files/${encodeURIComponent(id)}`;
+  return `${base}${encodeURIComponent(id)}`;
 }
 
 /** 여는 종류라도 내려받는 주소 */
