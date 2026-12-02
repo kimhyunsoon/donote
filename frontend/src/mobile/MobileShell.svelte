@@ -9,7 +9,9 @@
   import RequestCards from '../shell/RequestCards.svelte';
   import AskPanel from '../shell/AskPanel.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
+  import PageMenu from '../shell/PageMenu.svelte';
   import { newPage } from '../stores/new-page';
+  import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
@@ -70,7 +72,9 @@
 <div class="shell" inert={sheets.count > 0}>
   <header>
     {#if view.name === 'page'}
-      <Breadcrumb items={crumbsOf(view, true)} siblings={siblingsOf(view)} />
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} most={2} />
+      <span class="grow"></span>
+      {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={false} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={28} /></a>
       <span class="grow"></span>

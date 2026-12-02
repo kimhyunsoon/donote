@@ -10,8 +10,8 @@
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
 
-  /** 이 페이지의 메뉴. wide 가 false 면 넓게 보기를 내지 않는다 */
-  let { id, wide = true }: { id: string; wide?: boolean } = $props();
+  /** 이 페이지의 메뉴. wide 가 false 면 넓게 보기를 내지 않는다. float 면 떠 있는 둥근 버튼이다 */
+  let { id, wide = true, float = false }: { id: string; wide?: boolean; float?: boolean } = $props();
 
   let button: HTMLButtonElement | undefined = $state();
   let open = $state<'menu' | 'move' | null>(null);
@@ -45,7 +45,7 @@
   const parent = $derived(library.trail(id).at(-2)?.id);
 </script>
 
-<button type="button" class="more" aria-label="페이지 메뉴" aria-haspopup="menu" aria-expanded={open !== null} bind:this={button} onclick={() => (open = open ? null : 'menu')}>
+<button type="button" class="more" class:float aria-label="페이지 메뉴" aria-haspopup="menu" aria-expanded={open !== null} bind:this={button} onclick={() => (open = open ? null : 'menu')}>
   <Icon name="dots-three" size={26} />
 </button>
 
@@ -61,6 +61,7 @@
   .more { display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r); color: var(--ink); flex-shrink: 0; transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .more:active { transform: scale(var(--press)); }
   .more[aria-expanded='true'] { background: var(--sel); }
+  .float { width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); box-shadow: var(--shadow); }
   @media (hover: hover) {
     .more:hover { background: var(--sel); }
   }

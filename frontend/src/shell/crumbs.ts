@@ -9,13 +9,12 @@ function crumb(p: PageName): Crumb {
   return icon === 'file' ? { label: titleOf(p) } : { label: titleOf(p), icon };
 }
 
-/** 맨 위에서 지금 보는 곳까지. home 이면 홈부터 */
-export function crumbsOf(view: Route, home = false): Crumb[] {
-  const start: Crumb[] = home ? [{ label: '홈', href: href({ name: 'home' }) }] : [];
-  if (view.name !== 'page') return home ? [{ label: '홈' }] : [];
+/** 맨 위에서 지금 보는 곳까지 */
+export function crumbsOf(view: Route): Crumb[] {
+  if (view.name !== 'page') return [];
   const open = pages.page?.id === view.id ? pages.page : null;
   const list: PageName[] = open ? [...open.path, open] : library.trail(view.id);
-  return [...start, ...list.map((p, i) => (i < list.length - 1 ? { ...crumb(p), href: href({ name: 'page', id: p.id }) } : crumb(p)))];
+  return list.map((p, i) => (i < list.length - 1 ? { ...crumb(p), href: href({ name: 'page', id: p.id }) } : crumb(p)));
 }
 
 /** 지금 페이지와 같은 부모 아래의 페이지 */
