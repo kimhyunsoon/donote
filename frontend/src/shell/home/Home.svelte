@@ -9,6 +9,7 @@
   import ListView from './ListView.svelte';
   import OpenView from './OpenView.svelte';
   import PreviewView from './PreviewView.svelte';
+  import Recent from './Recent.svelte';
 
   // 떠난 페이지가 저장된 뒤의 이름과 순서를 본다
   onMount(() => void pages.settled().then(() => library.load()));
@@ -27,12 +28,15 @@
   </div>
 {:else if library.state === 'ready' && library.tree.nodes.length === 0}
   <p class="note">아직 페이지가 없어요</p>
-{:else if prefs.home === 'preview'}
-  <PreviewView />
-{:else if viewport.desktop}
-  <OpenView />
 {:else}
-  <ListView />
+  <Recent />
+  {#if prefs.home === 'preview'}
+    <PreviewView />
+  {:else if viewport.desktop}
+    <OpenView />
+  {:else}
+    <ListView />
+  {/if}
 {/if}
 
 <style>
