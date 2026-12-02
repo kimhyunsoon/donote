@@ -80,7 +80,8 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && modal?.isTop() && close()} />
+<!-- 시트 안에서 연 메뉴가 있으면 Esc 는 그 메뉴를 닫는다 -->
+<svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !document.querySelector('.pop') && modal?.isTop() && close()} />
 
 <div class="overlay" class:closing use:portal>
   <button class="dim" tabindex="-1" aria-label="닫기" onclick={close}></button>

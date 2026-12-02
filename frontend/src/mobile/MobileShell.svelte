@@ -108,7 +108,7 @@
           </div>
         {/if}
         <PromptBar ready={ask.ready} onsend={send}>
-          <AskBox placeholder={view.name === 'page' ? '이 페이지에서 바꿀 것' : '무엇을 바꿀까요'} onsend={send} />
+          <AskBox focus placeholder={view.name === 'page' ? '이 페이지에서 바꿀 것' : '무엇을 바꿀까요'} onsend={send} />
         </PromptBar>
       </div>
     {/if}
