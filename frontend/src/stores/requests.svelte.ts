@@ -2,6 +2,7 @@ import { ApiError, api } from '../lib/api';
 import { isActive, revertError, sendError, type Job } from '../lib/job';
 import type { Piece } from '../lib/page';
 import { load, save } from '../lib/storage';
+import { claude } from './claude.svelte';
 import type { Editor } from './editor.svelte';
 import { lit } from './lit.svelte';
 import { locks } from './locks.svelte';
@@ -125,6 +126,8 @@ class Requests {
     const mine = this.#mine.delete(job.id);
     if (mine) this.#remember();
     this.#stop(job.id, false);
+    // 로그인이 풀려 실패했거나, 쓸 수 없다고 알린 뒤 다시 통과했을 수 있다
+    if ((was || mine) && (job.status === 'failed' || claude.warning !== '')) void claude.check();
     this.cards = this.cards.map((j) => (j.id === job.id ? job : j)).filter((j) => j.status !== 'reverted');
     if (!was && !mine) {
       this.version += 1;

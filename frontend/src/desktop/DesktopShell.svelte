@@ -13,6 +13,7 @@
   import { pages } from '../stores/pages.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { router } from '../stores/route.svelte';
+  import { toast } from '../stores/toast.svelte';
   import AskPanel from '../shell/AskPanel.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
@@ -22,6 +23,10 @@
   import SidePanel from './SidePanel.svelte';
 
   let panel = $state<'search' | 'notices' | 'ai' | null>(null);
+
+  $effect(() => {
+    if (panel !== null) return toast.cover();
+  });
   let settings = $state(false);
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
 

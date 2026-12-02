@@ -14,6 +14,7 @@
   import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
+  import { toast } from '../stores/toast.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Logo from '../ui/Logo.svelte';
@@ -31,6 +32,10 @@
 
   let tree = $state(false);
   let panel = $state<Panel | null>(null);
+
+  $effect(() => {
+    if (panel !== null || tree || sheets.count > 0) return toast.cover();
+  });
   /** 열린 창을 닫는다. 창이 바뀌면 새 창의 것이 된다 */
   let shut: () => void = () => {};
 

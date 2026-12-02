@@ -4,6 +4,7 @@
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
   import { applyTheme, currentTheme } from '../lib/theme';
+  import { claude } from '../stores/claude.svelte';
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -15,7 +16,6 @@
   /** 이 쪽만 보인다. 없으면 모두. grouped 면 쪽마다 제목을 단다 */
   let { only, grouped = false }: { only?: SettingsPart | 'files'; grouped?: boolean } = $props();
 
-  type Claude = 'ready' | 'login' | 'unreachable';
   /** at 은 마지막으로 성공한 한국 시각 */
   interface Backup {
     on: boolean;
@@ -47,14 +47,15 @@
   }
 
   let theme = $state(currentTheme());
-  let claude = $state<Claude | null>(null);
   let backup = $state.raw<Backup | 'failed' | null>(null);
 
   const claudeStatus = $derived.by(() => {
-    if (claude === null) return { text: CHECKING };
-    if (claude === 'ready') return { text: '연결됐어요' };
-    if (claude === 'login') return { text: '다시 로그인이 필요해요', bad: true };
-    return { text: FAILED, onretry: () => void loadClaude() };
+    const retry = () => void claude.check();
+    if (claude.state === null) return claude.failed ? { text: FAILED, onretry: retry } : { text: CHECKING };
+    if (claude.state === 'ready') return { text: '연결됐어요' };
+    if (claude.state === 'off') return { text: '요청을 처리하지 않아요' };
+    if (claude.state === 'login') return { text: '다시 로그인이 필요해요', bad: true };
+    return { text: '지금은 연결할 수 없어요', bad: true, onretry: retry };
   });
   const backupStatus = $derived.by(() => {
     if (backup === null) return { text: CHECKING };
@@ -62,11 +63,6 @@
     if (backup.at !== null) return { text: dateLabel(backup.at) };
     return { text: backup.on ? '아직 백업하지 못했어요' : '백업하지 않아요' };
   });
-
-  async function loadClaude(): Promise<void> {
-    claude = null;
-    claude = await api<{ state: Claude }>('/api/claude').then((r) => r.state, () => 'unreachable' as const);
-  }
 
   async function loadBackup(): Promise<void> {
     backup = null;
@@ -90,7 +86,7 @@
   }
 
   onMount(() => {
-    void loadClaude();
+    void claude.check();
     void loadBackup();
   });
 </script>
