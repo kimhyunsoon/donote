@@ -77,6 +77,8 @@ pub fn saved(before: &Snapshot, after: &Snapshot, change: Change) -> Result<()> 
                 continue;
             }
             match change {
+                // 자기 자신을 부른 것은 알리지 않는다
+                Change::By(by) if by == Some(m.user) => insert(by, None, None)?,
                 Change::By(by) => insert(by, Some(now + wait), Some(now + LONGEST))?,
                 Change::Back => insert(None, None, None)?,
             };

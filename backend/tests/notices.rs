@@ -320,7 +320,7 @@ async fn mentioned(a: &Device, b: &Device) {
     assert_eq!(v["users"][0], json!({ "id": 2, "username": "other" }));
     a.still(0).await;
 
-    // 다른 사람과 자기 자신. 글을 마저 쓰면 그 글로 보인다
+    // 다른 사람. 글을 마저 쓰면 그 글로 보인다
     let (mut x, mut y) = (a.open().await, b.open().await);
     a.insert("p_a", "b_2", json!([{ "user": 2 }])).await;
     a.write("p_a", "b_2", json!([{ "user": 2 }, " 장 보기"]))
@@ -335,9 +335,13 @@ async fn mentioned(a: &Device, b: &Device) {
     );
     assert_eq!(told(&mut y, WAIT).await, Some(json!({ "notice": 1 })));
     assert_eq!(told(&mut x, QUIET).await, None, "다른 사용자의 알림");
+    // 자기 자신을 불러도 알리지 않는다
     a.write("p_a", "b_2", json!([{ "user": 2 }, " 장 ", { "user": 1 }]))
         .await;
-    assert_eq!(a.until(1).await[0]["by"], "tester");
+    a.still(0).await;
+    // 다른 사람이 부르면 알린다
+    b.insert("p_a", "b_4", json!([{ "user": 1 }])).await;
+    assert_eq!(a.until(1).await[0]["by"], "other");
     // 같은 블럭을 다시 고치거나, 뺐다가 되돌려도 다시 알리지 않는다
     a.write("p_a", "b_2", json!(["장 보기"])).await;
     b.write("p_a", "b_2", json!(["장 ", { "user": 2 }, { "user": 1 }]))

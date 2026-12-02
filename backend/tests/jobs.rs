@@ -148,6 +148,7 @@ impl Server {
             .env("AGENT_URL", format!("http://127.0.0.1:{}", self.ports[1]))
             .env("AGENT_TOKEN", TOKEN)
             .env("JOB_SECONDS", self.seconds)
+            .env("MENTION_MS", "300")
             .env("INITIAL_USERNAME", "tester")
             .env("INITIAL_PASSWORD", "secret-pw")
             .env("RUST_LOG", "error")
@@ -1588,15 +1589,9 @@ sed -i 's/^{"id":"b_ask".*/&\n{"t":"table","view":"calendar","table":"t_cal"}/' 
             .iter()
             .all(|d| d["page"] == "p_todo")
     );
-    // AI 가 넣은 멘션도 알린다
-    let list = until("알림", || {
-        let v = s.get("/api/notices");
-        (v["unread"] == 1).then(|| v["notices"][0].clone())
-    });
-    assert_eq!(
-        (&list["by"], &list["spot"]["block"], &list["spot"]["col"]),
-        (&json!("tester"), &block["id"], &json!("c_a"))
-    );
+    // 요청한 사람을 부른 멘션은 그 사람에게 알리지 않는다
+    std::thread::sleep(Duration::from_millis(1500));
+    assert_eq!(s.get("/api/notices")["unread"], 0);
     // 되돌리면 표와 블럭이 함께 없어지고 요청 글이 돌아온다
     assert_eq!(s.revert(&ended).0, 200);
     assert!(!s.has("/tables/t_cal.jsonl"));
