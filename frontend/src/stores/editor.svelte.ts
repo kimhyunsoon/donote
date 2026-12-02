@@ -6,6 +6,7 @@ import { autoName, type ColumnType } from '../lib/columns';
 import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
 import type { Kind } from '../lib/kinds';
 import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
+import { withIcons } from '../lib/icon-text';
 import { depthsOf, endOf, MAX_INDENT, withIndent } from '../lib/outline';
 import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, splice, swapRemind, tidy } from '../lib/pieces';
@@ -401,16 +402,17 @@ export class Editor {
     const lines = clean(text).replace(/\n+$/, '').split('\n');
     const left = slice(b.c, 0, at.from);
     const right = slice(b.c, at.to);
+    const first = withIcons(lines[0] ?? '');
     if (lines.length === 1) {
-      this.#commit(this.#replace(id, { ...b, c: tidy([...left, lines[0] ?? '', ...right]) } as Block));
-      return { id, at: at.from + (lines[0] ?? '').length };
+      this.#commit(this.#replace(id, { ...b, c: tidy([...left, ...first, ...right]) } as Block));
+      return { id, at: at.from + lengthOf(first) };
     }
     const depth = depthsOf(this.blocks)[this.#at(id)] ?? 0;
-    const made = lines.slice(1).map((line) => blank(nextShape(b), tidy([line]), depth));
+    const made = lines.slice(1).map((line) => blank(nextShape(b), withIcons(line), depth));
     const last = made.at(-1) as Written;
     const end = lengthOf(last.c);
     last.c = tidy([...last.c, ...right]);
-    this.#commit(this.#replace(id, { ...b, c: tidy([...left, lines[0] ?? '']) } as Block, ...made));
+    this.#commit(this.#replace(id, { ...b, c: tidy([...left, ...first]) } as Block, ...made));
     return { id: last.id, at: end };
   }
 

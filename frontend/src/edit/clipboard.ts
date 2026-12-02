@@ -1,5 +1,6 @@
 import { newId, ownsDocument } from '../lib/blocks';
 import { settled } from '../lib/pieces';
+import { iconCode } from '../lib/icon-text';
 import { marksOf } from '../lib/outline';
 import { own, titleOf, type Block, type Page, type Piece } from '../lib/page';
 
@@ -8,14 +9,15 @@ type Names = Pick<Page, 'pages' | 'files' | 'users'>;
 // 이 화면에서 복사한 블럭. 클립보드의 글이 그대로면 종류까지 붙여 넣는다
 let copied: { text: string; blocks: Block[]; names: Names } | null = null;
 
-function plain(pieces: readonly Piece[], names: Names): string {
+/** 글자로 옮긴 글. 글 속 아이콘은 :이름: 이 된다 */
+export function plain(pieces: readonly Piece[], names: Names): string {
   return pieces
     .map((p) => {
       if (typeof p === 'string') return p;
       if ('user' in p) return `@${own(names.users, String(p.user)) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
-      if ('icon' in p) return '';
+      if ('icon' in p) return iconCode(p.icon);
       return 'remind' in p ? p.remind.replace('T', ' ') : '';
     })
     .join('');
