@@ -193,6 +193,7 @@
     aria-haspopup="menu"
     bind:this={grip}
     onpointerdown={ongrip}
+    oncontextmenu={(e) => e.preventDefault()}
     onkeydown={(e) => onblockkey(e, 'grip')}
   ></button>
   {#if conflict}
@@ -271,11 +272,13 @@
   }
   .mark { display: grid; place-items: center; height: 1.65em; flex-shrink: 0; }
   .heading :global(.line) { min-height: 1.3em; }
-  .grip { touch-action: none; cursor: grab; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+  .grip { touch-action: none; -webkit-touch-callout: none; cursor: grab; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
   .blk:hover > .grip, .grip:focus-visible, .blk:focus-within > .grip { opacity: 1; }
-  /* 터치에서는 쓰는 블럭에만 보인다 */
   @media (hover: none) {
     .grip { opacity: 0.6; }
+  }
+  /* 모바일 터치에서는 쓰는 블럭에만 보인다 */
+  @media (hover: none) and (max-width: 1023.98px) {
     .blk:not(.current):not(.picked):not(:focus-within) > .grip { opacity: 0; pointer-events: none; }
   }
   /* 좁은 화면은 여백이 좁아 손잡이를 여백 안에 둔다 */

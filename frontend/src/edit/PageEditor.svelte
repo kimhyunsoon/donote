@@ -665,8 +665,9 @@
     if (!body || !e.dataTransfer || !takes(e)) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = 'copy';
-    const by = rollBy(e.clientY);
-    if (by !== 0) body.closest('[data-scroll]')?.scrollBy(0, by);
+    const scroller = body.closest<HTMLElement>('[data-scroll]');
+    const by = rollBy(e.clientY, scroller);
+    if (by !== 0) scroller?.scrollBy(0, by);
     drop = { ids: [], y: placeAt(body, e.clientY).line };
     // 끌기를 그만두면 아무 알림도 없을 수 있다
     clearTimeout(over);

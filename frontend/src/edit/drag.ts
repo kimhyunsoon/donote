@@ -26,23 +26,46 @@ export function placeAt(body: HTMLElement, y: number, what: 'block' | 'row' = 'b
   return { after, line };
 }
 
-/** 위아래 가장자리에서 화면을 굴릴 만큼 */
-export function rollBy(y: number): number {
-  return (y < EDGE ? y - EDGE : y > innerHeight - EDGE ? y - (innerHeight - EDGE) : 0) / 5;
+/** 위아래 가장자리에서 화면을 굴릴 만큼. 굴리는 칸 밖과 화면 자판, 떠 있는 아래 막대에 가린 곳은 가장자리에 넣지 않는다 */
+export function rollBy(y: number, scroller?: HTMLElement | null): number {
+  const vv = window.visualViewport;
+  let top = vv?.offsetTop ?? 0;
+  let bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+  if (scroller) {
+    const r = scroller.getBoundingClientRect();
+    top = Math.max(top, r.top);
+    bottom = Math.min(bottom, r.bottom);
+  }
+  const dock = document.querySelector('[data-bottom] .dock')?.getBoundingClientRect().top;
+  if (dock !== undefined) bottom = Math.min(bottom, dock);
+  return (y < top + EDGE ? y - (top + EDGE) : y > bottom - EDGE ? y - (bottom - EDGE) : 0) / 5;
 }
 
 const START = 5;
 const EDGE = 70;
+/** 터치는 이만큼 누르고 있어야 끌기가 시작된다. 그사이 움직이거나 떼면 끌지 않는다 */
+export const HOLD = 350;
+/** 누르는 동안 이만큼은 손이 흔들려도 된다 */
+export const WOBBLE = 8;
 
 /** 손잡이를 누른 때부터 놓을 때까지 */
 export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly string[], on: Handlers, what: 'block' | 'row' = 'block'): void {
   const grip = e.currentTarget as HTMLElement;
   const scroller = body.closest<HTMLElement>('[data-scroll]');
   const from = { x: e.clientX, y: e.clientY };
+  const touch = e.pointerType === 'touch';
   let y = e.clientY;
   let active = false;
   let after: string | null | undefined;
   let frame = 0;
+  const timer = touch ? setTimeout(begin, HOLD) : undefined;
+
+  function begin(): void {
+    if (touch) navigator.vibrate?.(10);
+    active = true;
+    frame = requestAnimationFrame(roll);
+    find();
+  }
 
   function find(): void {
     const at = placeAt(body, y, what);
@@ -53,7 +76,7 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly stri
   // 위아래 가장자리에서는 화면을 굴린다
   function roll(): void {
     frame = requestAnimationFrame(roll);
-    const by = rollBy(y);
+    const by = rollBy(y, scroller);
     if (by === 0 || !scroller) return;
     scroller.scrollBy(0, by);
     find();
@@ -62,14 +85,16 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly stri
   function move(m: PointerEvent): void {
     y = m.clientY;
     if (!active) {
-      if (Math.hypot(m.clientX - from.x, m.clientY - from.y) < START) return;
-      active = true;
-      frame = requestAnimationFrame(roll);
+      const far = Math.hypot(m.clientX - from.x, m.clientY - from.y);
+      if (touch && far > WOBBLE) cancel();
+      if (touch || far < START) return;
+      begin();
     }
     find();
   }
 
   function stop(): void {
+    clearTimeout(timer);
     cancelAnimationFrame(frame);
     grip.removeEventListener('pointermove', move);
     grip.removeEventListener('pointerup', up);

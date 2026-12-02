@@ -483,6 +483,7 @@
       style:top="{gripTop}px"
       bind:this={grip}
       onpointerdown={ongrip}
+      oncontextmenu={(e) => e.preventDefault()}
       onclick={() => {
         if (!dragged) open = open?.what === 'row' ? null : { what: 'row', row };
         dragged = false;
@@ -552,6 +553,7 @@
     height: 20px;
     margin-top: 11px;
     touch-action: none;
+    -webkit-touch-callout: none;
     cursor: grab;
     background: radial-gradient(circle, var(--sub) 1.4px, transparent 1.8px) 0 0 / 7px 7px;
   }
@@ -562,8 +564,8 @@
   @media (hover: hover) {
     th:hover { color: var(--ink); background: var(--sel); border-radius: 4px 4px 0 0; }
   }
-  /* 터치에서는 칸에 선 행에만 보인다 */
-  @media (hover: none) {
+  /* 모바일 터치에서는 칸에 선 행에만 보인다 */
+  @media (hover: none) and (max-width: 1023.98px) {
     .rowgrip.idle { opacity: 0; pointer-events: none; }
   }
   /* 좁은 화면은 여백이 좁아 손잡이를 여백 안에 둔다 */

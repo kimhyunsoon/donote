@@ -78,7 +78,7 @@
     {/if}
   </header>
 
-  <main>
+  <main data-scroll>
     {#if view.name === 'page'}
       <PageView />
     {:else}

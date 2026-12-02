@@ -222,7 +222,7 @@
     // 위아래 가장자리에서는 화면을 굴린다
     const roll = (): void => {
       frame = requestAnimationFrame(roll);
-      const by = rollBy(at.y);
+      const by = rollBy(at.y, scroller);
       if (by === 0 || !scroller) return;
       scroller.scrollBy(0, by);
       find();
