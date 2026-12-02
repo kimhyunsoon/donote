@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { leave, rise } from '../lib/motion';
   import { pages } from '../stores/pages.svelte';
   import { href } from '../stores/route.svelte';
   import { uploads } from '../stores/uploads.svelte';
@@ -16,7 +17,7 @@
 </script>
 
 {#if target}
-  <a class="pop" href={href({ name: 'page', id: target.owner.id })}>
+  <a class="pop" href={href({ name: 'page', id: target.owner.id })} in:rise out:leave={{ by: 10 }}>
     {#if going > 0}
       <span class="line"><span class="grow">다른 페이지에 파일 {going}개 올리는 중</span><span class="num sub">{Math.round(part * 100)}%</span></span>
       <Bar value={part} label="다른 페이지에 올리는 중" />

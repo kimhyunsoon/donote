@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { leave, rise } from '../lib/motion';
   import type { Editor } from '../stores/editor.svelte';
   import Button from '../ui/Button.svelte';
 
@@ -17,7 +18,7 @@
 
 <div class="area" role="status">
   {#if text !== ''}
-    <div class="pop">
+    <div class="pop" in:rise out:leave>
       <span class="grow">{text}</span>
       {#if editor.state !== 'gone'}<Button small onclick={() => void editor.flush()}>다시 저장</Button>{/if}
     </div>
