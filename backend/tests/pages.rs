@@ -190,6 +190,9 @@ async fn pages_blocks_and_files() {
         ("POST", "/api/pages/p_a/ops"),
         ("POST", "/api/pages/p_a/leave"),
         ("GET", "/api/search?q=a"),
+        ("POST", "/api/pages/p_a/place"),
+        ("GET", "/api/visits"),
+        ("POST", "/api/visits"),
         ("POST", "/api/files"),
         ("GET", "/api/files"),
         ("GET", "/api/files/unused"),
@@ -212,6 +215,7 @@ async fn pages_blocks_and_files() {
     home(&c).await;
     conflicts(&c).await;
     moves(&c).await;
+    places(&c).await;
     commits(&c).await;
     files(&c, &dir).await;
     broken(&c).await;
@@ -244,9 +248,10 @@ async fn pages(c: &Client) {
     let again = json!({ "title": "둘", "id": "p_house" });
     assert_eq!(c.post("/api/pages", again).await.0, 409);
 
+    // 새 맨 위 페이지는 끝에 붙는다
     let tree = c.get("/api/pages").await;
-    assert_eq!(tree["nodes"][0]["title"], "답사");
-    assert_eq!(tree["nodes"][1]["icon"], "house");
+    assert_eq!(tree["nodes"][0]["icon"], "house");
+    assert_eq!(tree["nodes"][1]["title"], "답사");
     // 아직 커밋하지 않았다
     assert_eq!(store::repo().head().unwrap(), None);
 
@@ -605,6 +610,108 @@ async fn moves(c: &Client) {
     assert_eq!(left, ["/pages/p_box.jsonl", "/pages/p_house.jsonl"]);
     let res = c.send("GET", "/api/pages/p_in", "", vec![]).await;
     assert_eq!(res.status(), 404);
+}
+
+fn ids(v: &Value) -> Vec<String> {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["id"].as_str().unwrap().to_string())
+        .collect()
+}
+
+async fn places(c: &Client) {
+    let roots = || async { ids(&c.get("/api/pages").await["nodes"]) };
+    c.post("/api/pages", json!({ "title": "가", "id": "p_a" }))
+        .await;
+    assert_eq!(roots().await, ["p_house", "p_box", "p_a"]);
+    // 하위 페이지는 부모의 맨 끝에 만든다
+    let child = json!({ "title": "안", "id": "p_c", "parent": "p_a" });
+    assert_eq!(c.post("/api/pages", child).await.0, 201);
+    let a = c.page("p_a").await;
+    assert_eq!(
+        a["blocks"].as_array().unwrap().last().unwrap()["page"],
+        "p_c"
+    );
+    assert_eq!(c.page("p_c").await["parent"], "p_a");
+    let lost = json!({ "title": "x", "parent": "p_none" });
+    assert_eq!(c.post("/api/pages", lost).await.0, 404);
+    let tree = c.get("/api/pages").await;
+    assert_eq!(tree["nodes"][2]["head"], a["head"]);
+
+    // 맨 위끼리는 순서만 바뀐다
+    let place = |id: &str, body: Value| {
+        let path = format!("/api/pages/{id}/place");
+        async move { c.post(&path, body).await.0 }
+    };
+    let n = count();
+    assert_eq!(
+        place("p_a", json!({ "parent": null, "after": null })).await,
+        200
+    );
+    assert_eq!(
+        place("p_box", json!({ "parent": null, "after": "p_house" })).await,
+        200
+    );
+    assert_eq!(roots().await, ["p_a", "p_house", "p_box"]);
+    assert_eq!(count(), n);
+
+    // 맨 위를 다른 페이지 안으로. 끝에 page 블럭이 생기고 바로 커밋한다
+    assert_eq!(place("p_box", json!({ "parent": "p_a" })).await, 200);
+    assert!(count() > n);
+    assert_eq!(c.page("p_box").await["parent"], "p_a");
+    let children = |tree: &Value| ids(&tree["nodes"][0]["children"]);
+    assert_eq!(children(&c.get("/api/pages").await), ["p_c", "p_box"]);
+    assert_eq!(roots().await, ["p_a", "p_house"]);
+    // 같은 부모 안에서 맨 앞으로, 그리고 형제 다음으로
+    assert_eq!(
+        place("p_box", json!({ "parent": "p_a", "after": null })).await,
+        200
+    );
+    assert_eq!(children(&c.get("/api/pages").await), ["p_box", "p_c"]);
+    assert_eq!(
+        place("p_box", json!({ "parent": "p_a", "after": "p_c" })).await,
+        200
+    );
+    assert_eq!(children(&c.get("/api/pages").await), ["p_c", "p_box"]);
+    // 자기 안으로는 옮길 수 없다
+    assert_eq!(place("p_a", json!({ "parent": "p_box" })).await, 400);
+    assert_eq!(place("p_a", json!({ "parent": "p_a" })).await, 400);
+    assert_eq!(
+        place("p_box", json!({ "parent": "p_a", "after": "p_none" })).await,
+        409
+    );
+    // 맨 위로 꺼낸다
+    assert_eq!(
+        place("p_box", json!({ "parent": null, "after": "p_a" })).await,
+        200
+    );
+    assert_eq!(roots().await, ["p_a", "p_box", "p_house"]);
+    assert_eq!(c.page("p_box").await["parent"], Value::Null);
+    assert_eq!(children(&c.get("/api/pages").await), ["p_c"]);
+    assert_eq!(place("p_none", json!({ "parent": null })).await, 404);
+    assert_eq!(place("p_a", json!({ "after": null })).await, 400);
+    assert_eq!(place("p_a", json!({ "parent": 1 })).await, 400);
+
+    // 최근에 연 페이지
+    assert_eq!(c.get("/api/visits").await["pages"], json!([]));
+    for p in ["p_a", "p_box", "p_a", "p_c"] {
+        assert_eq!(c.post("/api/visits", json!({ "page": p })).await.0, 200);
+    }
+    assert_eq!(
+        c.post("/api/visits", json!({ "page": "p_none" })).await.0,
+        404
+    );
+    assert_eq!(c.post("/api/visits", json!({})).await.0, 400);
+    let recent = c.get("/api/visits").await;
+    assert_eq!(ids(&recent["pages"]), ["p_c", "p_a", "p_box"]);
+    assert_eq!(recent["pages"][0]["title"], "안");
+    // 지운 페이지는 보이지 않는다
+    assert_eq!(c.delete("/api/pages/p_c").await.0, 200);
+    assert_eq!(ids(&c.get("/api/visits").await["pages"]), ["p_a", "p_box"]);
+    assert_eq!(c.delete("/api/pages/p_a").await.0, 200);
+    assert_eq!(roots().await, ["p_box", "p_house"]);
+    flush();
 }
 
 async fn commits(c: &Client) {

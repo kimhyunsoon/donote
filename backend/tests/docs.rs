@@ -686,7 +686,7 @@ fn repo_commits_and_reads() {
     let dir = t.0.join("docs");
     let repo = Repo::open(&dir).unwrap();
     assert_eq!(repo.head().unwrap(), None);
-    assert_eq!(repo.snapshot().unwrap().tree()["nodes"], json!([]));
+    assert_eq!(repo.snapshot().unwrap().tree(&[])["nodes"], json!([]));
 
     let mut docs = valid();
     docs.insert("/pages/p_new.jsonl".into(), HEAD.into());
@@ -733,7 +733,7 @@ fn repo_commits_and_reads() {
     git(&dir, &["commit", "-qm", "x"]);
     let s = repo.snapshot().unwrap();
     assert!(s.docs["/pages/p_bad.jsonl"].parsed.is_err());
-    let nodes = s.tree()["nodes"].clone();
+    let nodes = s.tree(&[])["nodes"].clone();
     assert_eq!(
         (&nodes[0]["id"], &nodes[0]["broken"]),
         (&json!("p_bad"), &json!(true))
@@ -770,7 +770,7 @@ fn snapshot() -> Snapshot {
 #[test]
 fn snapshot_answers_the_screens() {
     let s = snapshot();
-    let tree = s.tree();
+    let tree = s.tree(&[]);
     let titles = |v: &Value| -> Vec<String> {
         v.as_array()
             .unwrap()
@@ -783,6 +783,10 @@ fn snapshot_answers_the_screens() {
         titles(&tree["nodes"][1]["children"]),
         ["작업실 새로 꾸미기"]
     );
+    // 맨 위는 정한 순서를 따르고 거기 없는 것은 뒤에 온다
+    let ordered = s.tree(&["p_house".to_string(), "p_gone".to_string()]);
+    assert_eq!(titles(&ordered["nodes"]), ["집", "제주 답사"]);
+    assert_eq!(s.roots(), ["p_trip", "p_house"]);
 
     let v = s.view("p_work").unwrap();
     assert_eq!(

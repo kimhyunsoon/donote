@@ -132,3 +132,17 @@ CREATE TABLE IF NOT EXISTS backup (
 );
 
 -- sessions 테이블은 core/session.rs 의 init_store 가 만든다 (sid/sess/expires)
+
+-- 맨 위 페이지의 순서 (한 줄). JSON [페이지 id]. 여기 없는 맨 위 페이지는 끝에 붙는다
+CREATE TABLE IF NOT EXISTS page_order (
+  id   INTEGER PRIMARY KEY CHECK (id = 1),
+  list TEXT NOT NULL
+);
+
+-- 사용자가 연 페이지. 사용자마다 최근 것만 남긴다
+CREATE TABLE IF NOT EXISTS visits (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  page    TEXT NOT NULL,
+  at      INTEGER NOT NULL,               -- ms
+  PRIMARY KEY (user_id, page)
+);

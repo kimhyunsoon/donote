@@ -57,7 +57,7 @@ pub fn between(before: &Snapshot, after: &Snapshot) -> Vec<Notice> {
             None => {}
         }
     }
-    let tree = titles && before.nodes() != after.nodes();
+    let tree = titles && before.nodes(&[]) != after.nodes(&[]);
     pages
         .into_iter()
         .map(|(page, mut blocks)| {

@@ -301,21 +301,18 @@ impl Snapshot {
         Some(hex::encode(&h.finalize()[..8]))
     }
 
-    /// 페이지 트리. 맨 위는 이름순, 하위 페이지는 놓인 순서다
-    pub fn tree(&self) -> Value {
-        json!({ "rev": self.rev(), "nodes": self.nodes() })
+    /// 페이지 트리. 맨 위는 `order` 의 순서이고 거기 없는 것은 이름순으로 뒤에 온다. 하위 페이지는 놓인 순서다
+    pub fn tree(&self, order: &[String]) -> Value {
+        json!({ "rev": self.rev(), "nodes": self.nodes(order) })
     }
 
-    pub fn nodes(&self) -> Vec<Value> {
-        let ids: Vec<&str> = self
+    /// 부모의 page 블럭이 가리키지 않는 페이지. 이름순
+    pub fn roots(&self) -> Vec<&str> {
+        let mut roots: Vec<&str> = self
             .docs
             .values()
             .filter(|d| d.kind == Kind::Page)
             .map(|d| d.id.as_str())
-            .collect();
-        let mut roots: Vec<&str> = ids
-            .iter()
-            .copied()
             .filter(|id| {
                 let parent = self.page(id).and_then(|p| p.parent.as_deref());
                 parent.is_none_or(|up| {
@@ -330,13 +327,25 @@ impl Snapshot {
                 .map_or(String::new(), |p| p.title.to_lowercase())
         };
         roots.sort_by_key(|id| (title(id), id.to_string()));
+        roots
+    }
+
+    pub fn nodes(&self, order: &[String]) -> Vec<Value> {
+        let mut roots = self.roots();
+        let at = |id: &str| order.iter().position(|o| o == id).unwrap_or(usize::MAX);
+        roots.sort_by_key(|id| at(id));
         let mut seen = HashSet::new();
         let mut nodes: Vec<Value> = roots
             .into_iter()
             .filter_map(|id| self.node(id, &mut seen))
             .collect();
         // 서로를 부모로 적은 페이지도 빠뜨리지 않는다
-        nodes.extend(ids.into_iter().filter_map(|id| self.node(id, &mut seen)));
+        let ids = self
+            .docs
+            .values()
+            .filter(|d| d.kind == Kind::Page)
+            .map(|d| d.id.as_str());
+        nodes.extend(ids.filter_map(|id| self.node(id, &mut seen)));
         nodes
     }
 
@@ -347,6 +356,7 @@ impl Snapshot {
         }
         let mut v = self.named(id);
         v["broken"] = json!(doc.page().is_none());
+        v["head"] = json!(doc.page().map(head_rev));
         v["children"] = match doc.page() {
             Some(p) => Self::children(p)
                 .filter_map(|c| self.node(c, seen))

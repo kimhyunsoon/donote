@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
+use super::check::random_id;
 use super::content::Target;
 use super::library::{Snapshot, head_rev, rev_of, with_rev};
 use super::page::{self, Page, owned};
@@ -249,6 +250,99 @@ impl<'a> Draft<'a> {
     /// 맨 위의 새 페이지
     pub fn create(&mut self, id: &str, m: &Object) -> Result<()> {
         self.add_page(id, None, m)
+    }
+
+    /// 이 페이지의 맨 끝에 하위 페이지를 만든다
+    pub fn create_in(&mut self, id: &str, parent: &str, m: &Object) -> Result<()> {
+        if self.page(parent).is_none() {
+            return Err(Refused::Missing);
+        }
+        self.add_page(id, Some(parent), m)?;
+        let block = json!({ "id": random_id('b'), "t": "page", "page": id });
+        let Value::Object(block) = block else {
+            unreachable!()
+        };
+        self.page_mut(parent)?.blocks.push(block);
+        Ok(())
+    }
+
+    /// 페이지의 자리를 바꾼다. `parent` 가 None 이면 맨 위로 꺼낸다.
+    /// `after` 는 같은 부모 아래의 하위 페이지이고, None 이면 하위 페이지 중 맨 앞, 적지 않으면 맨 끝이다.
+    /// 맨 위끼리의 순서는 문서가 아니라 DB 에 있다
+    pub fn move_page(
+        &mut self,
+        id: &str,
+        parent: Option<&str>,
+        after: Option<Option<&str>>,
+    ) -> Result<()> {
+        let now = self.page(id).ok_or(Refused::Missing)?;
+        let from = now
+            .parent
+            .clone()
+            .filter(|up| self.child_block(up, id).is_some());
+        let Some(to) = parent else {
+            if let Some(up) = from {
+                self.page_mut(&up)?
+                    .blocks
+                    .retain(|b| owned(b) != Some(("page", id)));
+                self.page_mut(id)?.parent = None;
+            }
+            return Ok(());
+        };
+        if self.page(to).is_none() {
+            return Err(Refused::Missing);
+        }
+        if self.subtree(id).iter().any(|p| p == to) {
+            return Err(bad("페이지를 자기 안으로 옮길 수 없어요"));
+        }
+        if after == Some(Some(id)) {
+            return Err(bad("after"));
+        }
+        let block = match &from {
+            Some(up) => {
+                let b = self.child_block(up, id).cloned().ok_or(Refused::Missing)?;
+                self.page_mut(up)?
+                    .blocks
+                    .retain(|b| owned(b) != Some(("page", id)));
+                b
+            }
+            None => {
+                let Value::Object(b) = json!({ "id": random_id('b'), "t": "page", "page": id })
+                else {
+                    unreachable!()
+                };
+                b
+            }
+        };
+        let blocks = &self.page(to).ok_or(Refused::Missing)?.blocks;
+        let at = match after {
+            None => blocks.len(),
+            Some(None) => blocks
+                .iter()
+                .position(|b| matches!(owned(b), Some(("page", _))))
+                .unwrap_or(blocks.len()),
+            Some(Some(sibling)) => match blocks
+                .iter()
+                .position(|b| owned(b) == Some(("page", sibling)))
+            {
+                Some(i) => i + 1,
+                None => return Err(Refused::Changed(json!({ "page": sibling }))),
+            },
+        };
+        self.page_mut(to)?.blocks.insert(at, block);
+        self.page_mut(id)?.parent = Some(to.to_string());
+        if from.as_deref() != Some(to) {
+            self.crossed = true;
+        }
+        Ok(())
+    }
+
+    /// 부모 페이지에서 이 하위 페이지를 가리키는 블럭
+    fn child_block(&self, parent: &str, id: &str) -> Option<&Object> {
+        self.page(parent)?
+            .blocks
+            .iter()
+            .find(|b| owned(b) == Some(("page", id)))
     }
 
     fn set(&mut self, page: &str, rev: &str, block: Object) -> Result<()> {
