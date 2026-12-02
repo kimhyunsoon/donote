@@ -70,7 +70,8 @@
     const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.classList.contains('catch'));
     const icon = under?.closest<HTMLElement>('[data-dock]');
     if (icon) icon.click();
-    else close();
+    // 아래 막대의 아이콘 사이는 바깥이 아니다
+    else if (!under?.closest('[data-bottom] nav')) close();
   }
 
   // 창이 히스토리 한 칸을 쓰므로, 안의 링크는 창이 닫힌 뒤에 옮겨 간다
