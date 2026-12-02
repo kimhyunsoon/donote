@@ -107,6 +107,8 @@ async fn login_then_documents_then_logout() {
         (&me["username"], &me["name"]),
         (&json!("tester"), &json!("tester"))
     );
+    let res = send(&app, "GET", "/api/claude", Some(&cookie), None).await;
+    assert_eq!(json_of(res).await["state"], "off");
 
     let res = send(&app, "GET", "/api/pages", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);

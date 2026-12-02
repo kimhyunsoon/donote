@@ -148,3 +148,8 @@ CREATE TABLE IF NOT EXISTS visits (
   PRIMARY KEY (user_id, page)
 );
 
+-- 요청이 Claude 로그인 문제로 실패한 때 (한 줄). 요청이 다시 Claude 를 통과하면 지운다
+CREATE TABLE IF NOT EXISTS claude_login (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  at TEXT NOT NULL
+);

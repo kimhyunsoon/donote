@@ -222,10 +222,15 @@ impl Runner {
                     }
                     let r = &v["result"];
                     if r["ok"] == true {
+                        agent::login_passed();
                         return Ok(r["output"].clone());
                     }
                     if r.is_object() {
-                        return Err(Failure::of_run(r["error"].as_str().unwrap_or("")));
+                        let failure = Failure::of_run(r["error"].as_str().unwrap_or(""));
+                        if matches!(failure, Failure::Login) {
+                            agent::login_failed();
+                        }
+                        return Err(failure);
                     }
                 }
                 Ok(None) => return Err(Failure::Interrupted),

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Map, Value, json};
 
+use crate::config::CONFIG;
 use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
 use crate::core::dates;
 use crate::core::db::{self, Row};
@@ -380,9 +381,13 @@ async fn diff(req: Req) -> HResult {
 }
 
 async fn claude(_req: Req) -> HResult {
+    if CONFIG.agent_token.is_none() {
+        return Ok(Reply::ok(json!({ "state": "off" })));
+    }
+    let lost = agent::login_lost()?;
     let state = match agent::logged_in().await {
-        Ok(true) => "ready",
-        Ok(false) => "login",
+        Ok(true) if !lost => "ready",
+        Ok(_) => "login",
         Err(e) => {
             tracing::warn!("agent: {e}");
             "unreachable"

@@ -11,6 +11,7 @@ use tokio::net::TcpStream;
 use tokio::time::timeout;
 
 use crate::config::CONFIG;
+use crate::core::db;
 
 const CALL_TIME: Duration = Duration::from_secs(20);
 const MAX_REPLY: usize = 32 * 1024 * 1024;
@@ -95,4 +96,23 @@ pub async fn logged_in() -> Result<bool, Error> {
     v["loggedIn"]
         .as_bool()
         .ok_or_else(|| format!("agent answered {status}").into())
+}
+
+/// 요청이 Claude 로그인 문제로 실패했다. 로그인 정보가 남아 있어도 만료된 것은 실행해야 알 수 있다
+pub fn login_failed() {
+    let sql = "INSERT INTO claude_login (id, at) VALUES (1, datetime('now')) ON CONFLICT (id) DO UPDATE SET at = excluded.at";
+    if let Err(e) = db::run(&db::conn(), sql, &[]) {
+        tracing::error!("claude login: {}", e.0);
+    }
+}
+
+/// 요청이 Claude 를 통과했다
+pub fn login_passed() {
+    if let Err(e) = db::run(&db::conn(), "DELETE FROM claude_login", &[]) {
+        tracing::error!("claude login: {}", e.0);
+    }
+}
+
+pub fn login_lost() -> db::Result<bool> {
+    Ok(db::get(&db::conn(), "SELECT 1 AS n FROM claude_login", &[])?.is_some())
 }

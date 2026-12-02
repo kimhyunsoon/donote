@@ -1077,8 +1077,11 @@ fn broken_output_fails() {
             "{step}"
         );
     }
+    // 로그인 정보가 남아 있어도 로그인 문제로 실패했으면 다시 통과할 때까지 로그인이 필요하다
+    assert_eq!(s.get("/api/claude")["state"], "login");
     // 읽을 수 없는 줄이 섞여도 결과가 있으면 된다
     assert_eq!(s.run("x", &["echo 'not json'; say 네"])["reply"], "네");
+    assert_eq!(s.get("/api/claude")["state"], "ready");
 }
 
 #[test]
