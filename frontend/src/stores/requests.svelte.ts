@@ -23,9 +23,13 @@ class Requests {
   #sending = $state.raw<ReadonlySet<string>>(new Set());
   /** 멈추라고 한 것 */
   #stopping = $state.raw<ReadonlySet<number>>(new Set());
+  /** 기록을 지운 것 */
+  #removed = $state.raw<ReadonlySet<number>>(new Set());
   /** 이 기기에서 보내고 아직 결과를 보지 못한 것 */
   #mine = new Set<number>(load<number[]>('asked', []));
   #seq = new Map<number, number>();
+  /** 지우라고 보낸 것. 답보다 먼저 온 소켓 알림으로 다시 읽지 않는다 */
+  #removing = new Set<number>();
   #loads = 0;
 
   /** 이 블럭의 요청 */
@@ -40,6 +44,10 @@ class Requests {
 
   stopping(id: number): boolean {
     return this.#stopping.has(id);
+  }
+
+  removed(id: number): boolean {
+    return this.#removed.has(id);
   }
 
   isMine(id: number): boolean {
@@ -84,6 +92,7 @@ class Requests {
 
   /** 상태나 하던 일이 바뀌었다 */
   async told(id: number): Promise<void> {
+    if (this.#removed.has(id) || this.#removing.has(id)) return;
     const seq = (this.#seq.get(id) ?? 0) + 1;
     this.#seq.set(id, seq);
     try {
@@ -91,8 +100,19 @@ class Requests {
       if (this.#seq.get(id) === seq) await this.#put(job);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      if (e.status === 404 && this.#mine.delete(id)) this.#remember();
+      if (e.status === 404) this.#forget(id);
     }
+  }
+
+  /** 기록이 없어졌다. 다른 기기에서 지운 것도 여기로 온다 */
+  #forget(id: number): void {
+    if (this.#mine.delete(id)) this.#remember();
+    this.#stop(id, false);
+    this.dismiss(id);
+    if (this.active.some((j) => j.id === id)) this.#set(this.active.filter((j) => j.id !== id));
+    if (this.#removed.has(id)) return;
+    this.#removed = new Set([...this.#removed, id]);
+    this.version += 1;
   }
 
   async #put(job: Job): Promise<void> {
@@ -223,6 +243,24 @@ class Requests {
     } finally {
       this.version += 1;
     }
+  }
+
+  /** 끝난 요청의 기록을 지운다. 문서는 그대로다. 지웠으면 true */
+  async remove(job: Job): Promise<boolean> {
+    this.#removing.add(job.id);
+    try {
+      await api(`/api/jobs/${job.id}`, { method: 'DELETE' });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status !== 404) {
+        toast.show(e.code === 'active' ? '처리 중인 요청은 취소한 뒤에 지울 수 있어요' : '지우지 못했어요. 잠시 뒤 다시 해 주세요');
+        return false;
+      }
+    } finally {
+      this.#removing.delete(job.id);
+    }
+    this.#forget(job.id);
+    return true;
   }
 
   dismiss(id: number): void {

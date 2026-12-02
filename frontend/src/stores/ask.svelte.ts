@@ -14,11 +14,20 @@ class Ask implements Owner {
   names = $state.raw<Names>({ pages: {}, files: {}, users: {} });
   /** 모든 페이지에 요청하는지 */
   everywhere = $state(false);
-  /** 이어서 요청할 것 */
-  follow = $state.raw<Job | null>(null);
+  #follow = $state.raw<Job | null>(null);
   sending = $state(false);
   /** 커서를 두라고 할 때마다 는다 */
   wanted = $state(0);
+
+  /** 이어서 요청할 것. 기록을 지운 요청에는 잇지 않는다 */
+  get follow(): Job | null {
+    const j = this.#follow;
+    return j && !requests.removed(j.id) ? j : null;
+  }
+
+  set follow(j: Job | null) {
+    this.#follow = j;
+  }
 
   get uploading(): boolean {
     return uploads.open(this).length > 0;
