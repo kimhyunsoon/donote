@@ -139,6 +139,18 @@
   export function element(): HTMLElement | undefined {
     return root;
   }
+
+  /** 본문의 Tab 은 들여쓰기라 블럭 안의 링크와 버튼은 Tab 순서에 넣지 않는다. 뜬 창과 고르는 상자, 표는 그대로 둔다 */
+  function quiet(node: HTMLElement): { destroy: () => void } {
+    const run = (): void => {
+      if (node.classList.contains('table')) return;
+      for (const el of node.querySelectorAll<HTMLElement>('a[href], button')) if (el.tabIndex >= 0 && !el.closest('section, .pop')) el.tabIndex = -1;
+    };
+    run();
+    const watch = new MutationObserver(run);
+    watch.observe(node, { childList: true, subtree: true });
+    return { destroy: () => watch.disconnect() };
+  }
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -152,13 +164,15 @@
   class:thumbed={block.t === 'file' && block.as === 'thumb'}
   data-block={block.id}
   bind:this={root}
+  use:quiet
   role="group"
   tabindex={writable ? undefined : -1}
   aria-label={label}
   onkeydown={(e) => {
     if (cancelKey(e)) return;
-    // 글 칸과 표의 칸은 Tab 을 먼저 쓴다
-    if (e.key === 'Tab' && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+    // 글 칸과 표의 칸은 Tab 을 먼저 쓴다. 블럭 안에 뜬 창과 입력 칸, 고르는 상자에서는 초점을 옮긴다
+    const inner = (e.target as Element).closest('.pop, dialog, input, textarea, select, section');
+    if (e.key === 'Tab' && !inner && !conflict && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
       e.preventDefault();
       ontab(e.shiftKey ? -1 : 1);
       return;
