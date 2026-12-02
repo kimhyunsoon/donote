@@ -142,10 +142,10 @@ export function rectAt(root: HTMLElement, at: number): DOMRect {
   const r = rangeAt(root, at);
   const line = parseFloat(getComputedStyle(root).lineHeight) || 24;
   const box = root.getBoundingClientRect();
-  const own = [...r.getClientRects()].at(-1);
-  if (own && own.height > 0) return own;
-  // 앞 글자의 뒤에 붙는다. 앞이 줄바꿈이면 다음 줄의 처음이다
+  // 앞 글자의 뒤에 붙는다. 앞이 줄바꿈이면 다음 줄의 처음이다(파이어폭스는 이 자리를 앞 줄의 끝으로 잰다)
   const before = at > 0 ? textOf(slice(pieces, at - 1, at)) : '';
+  const own = [...r.getClientRects()].at(-1);
+  if (own && own.height > 0 && before !== '\n') return own;
   if (before !== '' && before !== '\n') {
     const [a, x] = place(root, at - 1);
     const [b, y] = place(root, at);
