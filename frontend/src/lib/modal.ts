@@ -6,7 +6,15 @@ interface Entry {
 
 const stack: Entry[] = [];
 
-window.addEventListener('popstate', () => stack.pop()?.close());
+window.addEventListener('popstate', () => {
+  const depth = typeof history.state?.modal === 'number' ? (history.state.modal as number) : 0;
+  if (stack.length > depth) {
+    stack.pop()?.close();
+    return;
+  }
+  // 앞으로 가기로 닫힌 창의 칸에 왔다. 창을 다시 열지 않으므로 아무것도 바뀌지 않는 그 칸을 건너뛴다
+  if (depth > stack.length) history.back();
+});
 
 export interface Modal {
   /** 맨 위에 있는지 */

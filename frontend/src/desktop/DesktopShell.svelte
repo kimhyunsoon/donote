@@ -43,6 +43,13 @@
     if (panel === 'notices') untrack(() => notices.show());
   });
 
+  // 아래 막대 창은 보던 화면에 딸린다. 뒤로 가기나 앞으로 가기로 다른 화면에 가면 닫는다
+  const place = $derived(view.name === 'page' ? view.id : view.name);
+  $effect(() => {
+    void place;
+    untrack(() => (panel = null));
+  });
+
   function closePanel(): void {
     const id = panel;
     panel = null;
