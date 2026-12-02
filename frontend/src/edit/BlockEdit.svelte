@@ -17,6 +17,7 @@
   import Icon from '../ui/Icon.svelte';
   import RequestBox from '../ui/RequestBox.svelte';
   import type { Span } from './dom';
+  import Fold from '../parts/Fold.svelte';
   import FileEdit from './FileEdit.svelte';
   import Line from './Line.svelte';
   import TableEdit from './TableEdit.svelte';
@@ -25,7 +26,14 @@
     editor: Editor;
     page: Page;
     block: Block;
-    number: number;
+    /** 보이는 들여쓰기 단계 */
+    depth: number;
+    /** 번호 리스트의 표시 */
+    marker: string;
+    /** 펼친 토글인지 */
+    open: boolean;
+    /** 펼친 토글의 안쪽이 비었는지 */
+    hollow: boolean;
     conflict: Conflict | undefined;
     /** 지금 글을 쓰고 있는 블럭 */
     current: boolean;
@@ -59,13 +67,19 @@
     /** 되돌리는 키면 true */
     onundo: (e: KeyboardEvent) => boolean;
     onresolve: (which: 'mine' | 'saved') => void;
+    /** 들여쓰기(1)와 내어쓰기(-1) */
+    ontab: (by: -1 | 1) => void;
+    /** 토글을 접거나 편다 */
+    onfold: () => void;
+    /** 빈 토글의 안쪽에 쓴다 */
+    oninside: () => void;
   }
   let {
-    editor, page, block, number, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve,
+    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
-    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표', upload: '올리는 중인 파일',
+    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', toggle: '토글', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표', upload: '올리는 중인 파일',
   };
   const TITLES = ['큰 제목', '중간 제목', '작은 제목'];
 
@@ -129,7 +143,7 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
 <div
-  class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''}"
+  class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''} in{depth}"
   class:moving
   class:picked
   class:lit={lit.blocks.has(block.id)}
@@ -143,6 +157,12 @@
   aria-label={label}
   onkeydown={(e) => {
     if (cancelKey(e)) return;
+    // 글 칸과 표의 칸은 Tab 을 먼저 쓴다
+    if (e.key === 'Tab' && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
+      e.preventDefault();
+      ontab(e.shiftKey ? -1 : 1);
+      return;
+    }
     // 안의 버튼에 서서도 되돌릴 수 있다
     if (e.target === root || (!e.defaultPrevented && (e.ctrlKey || e.metaKey) && (e.target as Element).closest('button, a'))) onblockkey(e, 'block');
   }}
@@ -167,14 +187,19 @@
       <button type="button" class="ask" tabindex="-1" aria-label="AI 에게 요청" title="AI 에게 요청 (Ctrl Enter)" onmousedown={(e) => e.preventDefault()} onclick={onask}></button>
     {/if}
     <div class="row" class:off={block.t === 'check' && block.on}>
-      {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} onchange={oncheck} /></span>
-      {:else if block.t === 'bullet' || block.t === 'number'}<span class="num">{block.t === 'bullet' ? '-' : `${number}.`}</span>{/if}
+      {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} tabindex={-1} onchange={oncheck} /></span>
+      {:else if block.t === 'bullet'}<span class="mark dot s{depth % 3}"></span>
+      {:else if block.t === 'number'}<span class="num mk">{marker}</span>
+      {:else if block.t === 'toggle'}<span class="mark"><Fold {open} onclick={onfold} /></span>{/if}
       {#if block.t === 'remind'}
         <span class="mark"><Icon name="bell-ringing" /></span>
-        <button type="button" class="when num" aria-haspopup="menu" aria-label="{dateLabel(block.at)} 리마인더 바꾸기" onclick={(e) => onremind(null, e.currentTarget)}>{dateLabel(block.at)}</button>
+        <button type="button" class="when num" tabindex="-1" aria-haspopup="menu" aria-label="{dateLabel(block.at)} 리마인더 바꾸기" onclick={(e) => onremind(null, e.currentTarget)}>{dateLabel(block.at)}</button>
       {/if}
-      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfiles} {onfocus} {onblur} {oncompose} onremind={(at, _, el) => onremind(at, el)} /></div>
+      <div class="grow"><Line bind:this={line} {page} pieces={block.c} breaks={allowsBreaks(block.t)} {label} placeholder={hint} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onpaste} {onfiles} {onfocus} {onblur} {oncompose} {ontab} onremind={(at, _, el) => onremind(at, el)} /></div>
     </div>
+    {#if block.t === 'toggle' && open && hollow}
+      <button type="button" class="inside" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={oninside}>비어 있어요. 눌러서 안에 쓰기</button>
+    {/if}
   {:else if block.t === 'file'}
     <FileEdit {page} {block} {onshow} {onresize} />
   {:else if block.t === 'upload'}
@@ -182,7 +207,7 @@
   {:else if block.t === 'table'}
     <TableEdit bind:this={table} {editor} {block} {onleave} {onundo} />
   {:else}
-    <BlockView {page} {block} {number} />
+    <BlockView {page} {block} depth={0} {marker} />
   {/if}
 </div>
 
@@ -219,7 +244,11 @@
   .up { padding: 5px 0; }
   .moving { opacity: 0.4; transition: opacity var(--t-fast) var(--ease); }
   .row { display: flex; align-items: flex-start; gap: 10px; transition: color var(--t) var(--ease); }
-  .bullet .row, .number .row { gap: 8px; }
+  .bullet .row, .number .row, .toggle .row { gap: 8px; }
+  .inside { display: block; margin: 2px 0 2px calc(var(--indent) - 6px); padding: 2px 6px; border-radius: var(--rc); color: var(--sub); font-size: var(--fs-small); transition: background var(--t-fast) var(--ease); }
+  @media (hover: hover) {
+    .inside:hover { background: var(--sel); }
+  }
   .when { flex-shrink: 0; min-height: 1.65em; margin: 0 -6px; padding: 0 6px; border-radius: var(--rc); transition: background var(--t-fast) var(--ease); }
   .remind :global(.line) { color: var(--sub); }
   @media (hover: hover) {

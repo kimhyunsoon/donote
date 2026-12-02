@@ -1,3 +1,4 @@
+import { indentOf, withIndent } from './outline';
 import { allowsBreaks, bare, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey, upsOf } from './blocks';
 import type { Block } from './page';
 import { graft, oneLine } from './pieces';
@@ -183,16 +184,23 @@ export function merge(
       out.set(id, my);
     } else {
       changed = true;
-      const myText = textKey(my) !== textKey(was as Block);
-      const theirText = textKey(now) !== textKey(was as Block);
-      if (myText && theirText && textKey(my) !== textKey(now)) {
-        out.set(id, my);
+      // 들여쓰기는 따로 합친다
+      const indent = indentOf(my) !== indentOf(was as Block) ? indentOf(my) : indentOf(now);
+      const [w, m0, n] = [withIndent(was as Block, 0), withIndent(my, 0), withIndent(now, 0)];
+      const myText = textKey(m0) !== textKey(w);
+      const theirText = textKey(n) !== textKey(w);
+      let one: Block;
+      if (keyOf(m0) === keyOf(w)) one = keepUps(my, now);
+      else if (keyOf(n) === keyOf(w) || keyOf(m0) === keyOf(n)) one = { ...my, rev: now.rev };
+      else if (myText && theirText && textKey(m0) !== textKey(n)) {
+        one = my;
         conflicts.set(id, { saved: now });
-      } else if ('c' in my && 'c' in now) {
-        const shape = shapeKey(my) !== shapeKey(was as Block) ? my : now;
-        const c = myText ? my.c : graft(my.c, now.c);
-        out.set(id, { ...shape, id, rev: now.rev, c: allowsBreaks(shape.t) ? c : oneLine(c) } as Block);
-      } else out.set(id, mixFiles(was as Block, my, now) ?? my);
+      } else if ('c' in m0 && 'c' in n) {
+        const shape = shapeKey(m0) !== shapeKey(w) ? m0 : n;
+        const c = myText ? m0.c : graft(m0.c, n.c);
+        one = { ...shape, id, rev: now.rev, c: allowsBreaks(shape.t) ? c : oneLine(c) } as Block;
+      } else one = mixFiles(w, m0, n) ?? my;
+      out.set(id, withIndent(one, indent));
     }
   }
   for (const [id, now] of s) {

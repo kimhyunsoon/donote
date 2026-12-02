@@ -1,7 +1,10 @@
 <script lang="ts">
   import { plainOf } from '../lib/blocks';
   import { keepPlace } from '../lib/keep-place';
-  import { iconOf, numbersOf, titleOf } from '../lib/page';
+  import { flip } from '../lib/motion';
+  import { hiddenOf, marksOf } from '../lib/outline';
+  import { iconOf, titleOf } from '../lib/page';
+  import { prefs } from '../stores/prefs.svelte';
   import { lit } from '../stores/lit.svelte';
   import { pages } from '../stores/pages.svelte';
   import { spots } from '../stores/spot.svelte';
@@ -17,7 +20,15 @@
 
   const page = $derived(pages.page);
   const editor = $derived(pages.editor);
-  const numbers = $derived(numbersOf(editor?.blocks ?? []));
+  const marks = $derived(marksOf(editor?.blocks ?? []));
+  const hidden = $derived(hiddenOf(editor?.blocks ?? [], (id) => prefs.opened.has(id)));
+
+  /** 접고 펼 때 안쪽은 나타나거나 사라지고 아래는 자리를 옮긴다 */
+  function fold(id: string): void {
+    const play = list ? flip(list, 'data-block', { enter: true, exit: true }) : undefined;
+    prefs.setOpened(id, !prefs.opened.has(id));
+    void tick().then(() => play?.());
+  }
 
   let list: HTMLElement | undefined = $state();
 
@@ -62,15 +73,17 @@
       <h1 class="disp">{titleOf(page)}</h1>
       <div class="body" bind:this={list}>
         {#each editor.blocks as b, i (b.id)}
+          {#if !hidden.has(b.id)}
           {@const conflict = editor.conflicts.get(b.id)}
           <div data-block={b.id} class:lit={lit.blocks.has(b.id)}>
             {#if conflict}
               <ConflictChoice mine={plainOf(b) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={(w) => editor.resolve(b.id, w)} />
             {:else}
               {#if b.t === 'table'}<TableClashes {editor} table={b.table} />{/if}
-              <BlockView {page} block={b} number={numbers[i] ?? 0} oncheck={() => editor.toggle(b.id)} oncell={(at, on) => editor.setCell(at, on)} />
+              <BlockView {page} block={b} depth={marks[i]?.depth ?? 0} marker={marks[i]?.marker ?? ''} open={prefs.opened.has(b.id)} onfold={() => fold(b.id)} oncheck={() => editor.toggle(b.id)} oncell={(at, on) => editor.setCell(at, on)} />
             {/if}
           </div>
+          {/if}
         {/each}
       </div>
     </article>

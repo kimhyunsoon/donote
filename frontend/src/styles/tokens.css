@@ -58,6 +58,8 @@
 
   --gutter: clamp(40px, 4.5vw, 112px);
   --page: 820px;
+  /* 들여쓰기 한 단계 */
+  --indent: 26px;
   /* PC 의 왼쪽 사이드 패널 */
   --side: 260px;
   /* 움직임의 길이와 속도. 누름과 빛깔은 t-fast, 나타남과 닫힘은 t, 자리 옮김과 큰 창은 t-slow */
@@ -118,7 +120,7 @@
   :root { --side: 232px; }
 }
 @media (max-width: 1023.98px) {
-  :root { --gutter: 22px; --fs-title: 29px; --fs-h1: 24px; --fs-h2: 20px; }
+  :root { --gutter: 22px; --fs-title: 29px; --fs-h1: 24px; --fs-h2: 20px; --indent: 18px; }
 }
 @media (pointer: coarse) {
   :root { --tap: 44px; }

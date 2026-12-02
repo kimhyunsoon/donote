@@ -6,6 +6,7 @@ import { autoName, type ColumnType } from '../lib/columns';
 import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
 import type { Kind } from '../lib/kinds';
 import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
+import { depthsOf, endOf, MAX_INDENT, withIndent } from '../lib/outline';
 import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, splice, swapRemind, tidy } from '../lib/pieces';
 import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
@@ -290,28 +291,68 @@ export class Editor {
     return { id, at: 0 };
   }
 
-  enter(id: string, at: Span): Target {
+  /** open 은 펼친 토글인지. 펼친 토글의 다음은 안쪽 맨 앞, 접힌 토글의 다음은 안쪽의 뒤다 */
+  enter(id: string, at: Span, open = false): Target {
     const b = this.#written(id);
     if (!b) return null;
-    if (isEmpty(b) && (b.t === 'check' || b.t === 'bullet' || b.t === 'number')) {
+    const depths = depthsOf(this.blocks);
+    const i = this.#at(id);
+    const depth = depths[i] ?? 0;
+    if (isEmpty(b) && b.t !== 'heading' && b.t !== 'remind' && depth > 0) {
+      this.indent([id], -1);
+      return { id, at: 0 };
+    }
+    if (isEmpty(b) && (b.t === 'check' || b.t === 'bullet' || b.t === 'number' || b.t === 'toggle')) {
       this.convert(id, { t: 'text' });
       return { id, at: 0 };
     }
     const left = slice(b.c, 0, at.from);
     const right = slice(b.c, at.to);
+    if (b.t === 'toggle') {
+      const next = open ? blank({ t: 'text' }, right, depth + 1) : blank({ t: 'toggle' }, right, depth);
+      const end = open ? i + 1 : endOf(depths, i);
+      const list = this.blocks.map((x) => (x.id === id ? ({ ...b, c: left } as Block) : x));
+      this.#commit([...list.slice(0, end), next, ...list.slice(end)]);
+      return { id: next.id, at: 0 };
+    }
     if (at.from === 0 && right.length > 0) {
       // 맨 앞에서는 위에 빈 블럭을 넣는다
-      const up = blank(nextShape(b));
+      const up = blank(nextShape(b), [], depth);
       this.#commit(this.#replace(id, up, { ...b, c: right } as Block));
       return { id, at: 0 };
     }
-    const next = blank(nextShape(b), right);
+    const next = blank(nextShape(b), right, depth);
     this.#commit(this.#replace(id, { ...b, c: left } as Block, next));
     return { id: next.id, at: 0 };
   }
 
-  /** 앞에서 지우기. 커서를 글 칸이 아닌 블럭에 두어야 하면 그 블럭을 준다 */
-  back(id: string): Target {
+  /**
+   * 들여쓰기와 내어쓰기. 블럭마다 안쪽도 함께 옮기고, 바로 앞 블럭보다 깊어질 수 없다.
+   * 바뀐 것이 있으면 true
+   */
+  indent(ids: readonly string[], by: -1 | 1): boolean {
+    let list = [...this.blocks];
+    const done = new Set<string>();
+    let changed = false;
+    for (const id of list.map((b) => b.id).filter((x) => ids.includes(x))) {
+      if (done.has(id) || this.conflicts.has(id) || locks.ids.has(id)) continue;
+      const depths = depthsOf(list);
+      const i = list.findIndex((b) => b.id === id);
+      const end = endOf(depths, i);
+      for (let j = i; j < end; j++) done.add((list[j] as Block).id);
+      const d = depths[i] ?? 0;
+      const deepest = Math.max(...depths.slice(i, end));
+      if (by > 0 && (i === 0 || (depths[i - 1] ?? 0) < d || deepest >= MAX_INDENT)) continue;
+      if (by < 0 && d === 0) continue;
+      list = list.map((b, j) => (j >= i && j < end ? withIndent(b, (depths[j] ?? 0) + by) : b));
+      changed = true;
+    }
+    if (changed) this.#commit(list);
+    return changed;
+  }
+
+  /** 앞에서 지우기. 커서를 글 칸이 아닌 블럭에 두어야 하면 그 블럭을 준다. hidden 은 접혀 보이지 않는 블럭 */
+  back(id: string, hidden: ReadonlySet<string> = new Set()): Target {
     const b = this.#written(id);
     if (!b) return null;
     if (b.t !== 'text') {
@@ -319,7 +360,11 @@ export class Editor {
       return { id, at: 0 };
     }
     const i = this.#at(id);
-    const prev = this.blocks[i - 1];
+    if ((depthsOf(this.blocks)[i] ?? 0) > 0) {
+      this.indent([id], -1);
+      return { id, at: 0 };
+    }
+    const prev = this.blocks.slice(0, i).findLast((x) => !hidden.has(x.id));
     if (!prev) {
       if (isEmpty(b) && this.blocks.length > 1) this.#commit(this.#replace(id));
       return 'title';
@@ -332,9 +377,9 @@ export class Editor {
   }
 
   /** 끝에서 지우기. 다음 블럭을 이어 붙인다 */
-  forward(id: string): Target {
+  forward(id: string, hidden: ReadonlySet<string> = new Set()): Target {
     const b = this.#written(id);
-    const next = this.blocks[this.#at(id) + 1];
+    const next = this.blocks.slice(this.#at(id) + 1).find((x) => !hidden.has(x.id));
     if (!b || !next || this.conflicts.has(next.id)) return null;
     if (!isWritten(next) || !this.#written(next.id)) return { id: next.id, at: 0 };
     return this.#join(b, next);
@@ -358,7 +403,8 @@ export class Editor {
       this.#commit(this.#replace(id, { ...b, c: tidy([...left, lines[0] ?? '', ...right]) } as Block));
       return { id, at: at.from + (lines[0] ?? '').length };
     }
-    const made = lines.slice(1).map((line) => blank(nextShape(b), tidy([line])));
+    const depth = depthsOf(this.blocks)[this.#at(id)] ?? 0;
+    const made = lines.slice(1).map((line) => blank(nextShape(b), tidy([line]), depth));
     const last = made.at(-1) as Written;
     const end = lengthOf(last.c);
     last.c = tidy([...last.c, ...right]);
@@ -380,24 +426,40 @@ export class Editor {
     return this.insert(after, blank());
   }
 
-  /** 이어진 블럭을 한 칸 옮긴다 */
+  /** 이어진 블럭을 이웃 블럭(과 그 안쪽)의 반대편으로 옮긴다. ids 는 안쪽까지 든 것이다 */
   step(ids: readonly string[], by: -1 | 1): void {
-    const edge = this.#at((by < 0 ? ids[0] : ids.at(-1)) ?? '');
-    if (edge < 0 || !this.blocks[edge + by]) return;
-    const moved = this.blocks.filter((b) => ids.includes(b.id));
-    const rest = this.blocks.filter((b) => !ids.includes(b.id));
-    const i = edge + by - (by < 0 ? 0 : moved.length - 1);
-    this.#commit([...rest.slice(0, i), ...moved, ...rest.slice(i)]);
+    const depths = depthsOf(this.blocks);
+    const first = this.#at(ids[0] ?? '');
+    const last = this.#at(ids.at(-1) ?? '');
+    if (first < 0 || last < 0) return;
+    const d = depths[first] ?? 0;
+    if (by > 0) {
+      const next = last + 1;
+      if (!this.blocks[next]) return;
+      this.place(ids, (this.blocks[endOf(depths, next) - 1] as Block).id);
+      return;
+    }
+    let prev = first - 1;
+    if (prev < 0) return;
+    while (prev > 0 && (depths[prev] ?? 0) > d) prev -= 1;
+    this.place(ids, this.blocks[prev - 1]?.id ?? null);
   }
 
-  /** 이 블럭 다음으로 옮긴다. null 이면 맨 앞 */
+  /** 이 블럭 다음으로 옮긴다. null 이면 맨 앞. 옮긴 것은 놓인 자리의 다음 블럭과 같은 단계가 된다 */
   place(ids: readonly string[], after: string | null): void {
     if (after !== null && (ids.includes(after) || !this.get(after))) return;
+    const depths = new Map(depthsOf(this.blocks).map((d, i) => [(this.blocks[i] as Block).id, d]));
     const moved = this.blocks.filter((b) => ids.includes(b.id));
     const rest = this.blocks.filter((b) => !ids.includes(b.id));
     const i = after === null ? 0 : rest.findIndex((x) => x.id === after) + 1;
-    const next = [...rest.slice(0, i), ...moved, ...rest.slice(i)];
-    if (next.some((x, n) => x !== this.blocks[n])) this.#commit(next);
+    const near = rest[i];
+    const prev = rest[i - 1];
+    const top = depths.get(moved[0]?.id ?? '') ?? 0;
+    const room = prev ? (depths.get(prev.id) ?? 0) + 1 : 0;
+    const to = near ? Math.min(depths.get(near.id) ?? 0, room) : Math.min(top, room);
+    const shifted = moved.map((b) => withIndent(b, Math.max(0, (depths.get(b.id) ?? 0) + to - top)));
+    const next = [...rest.slice(0, i), ...shifted, ...rest.slice(i)];
+    if (next.some((x, n) => keyOf(x) !== keyOf(this.blocks[n] as Block) || x.id !== this.blocks[n]?.id)) this.#commit(next);
   }
 
   /** 하위 페이지와 표는 지우지 않는다 */
@@ -428,8 +490,12 @@ export class Editor {
       files: join(names.files, this.page.files),
       users: join(names.users, this.page.users),
     };
-    this.#commit(this.#replace(id, ...(isBlank(b) ? [] : [b]), ...blocks));
-    const last = blocks.at(-1);
+    // 붙여 넣은 것은 이 블럭의 단계에서 시작한다
+    const depth = depthsOf(this.blocks)[this.#at(id)] ?? 0;
+    const inner = depthsOf(blocks);
+    const put = blocks.map((x, i) => withIndent(x, (inner[i] ?? 0) + depth));
+    this.#commit(this.#replace(id, ...(isBlank(b) ? [] : [b]), ...put));
+    const last = put.at(-1);
     return last ? { id: last.id, at: -1 } : null;
   }
 

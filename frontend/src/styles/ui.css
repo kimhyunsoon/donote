@@ -66,6 +66,20 @@
 }
 /* 보이는 점보다 누르는 곳이 넓다 */
 .blk > button.grip::after { content: ''; position: absolute; inset: -6px -8px; }
+/* 들여쓰기 단계 */
+.in1 { margin-left: var(--indent); }
+.in2 { margin-left: calc(var(--indent) * 2); }
+.in3 { margin-left: calc(var(--indent) * 3); }
+.in4 { margin-left: calc(var(--indent) * 4); }
+.in5 { margin-left: calc(var(--indent) * 5); }
+.in6 { margin-left: calc(var(--indent) * 6); }
+/* 점 리스트의 점. 단계마다 채운 원, 빈 원, 네모 */
+.dot { width: 1.1em; }
+.dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.dot.s1::before { background: none; border: 1.3px solid currentColor; }
+.dot.s2::before { width: 5.5px; height: 5.5px; border-radius: 1px; }
+/* 번호 리스트의 번호. 단계마다 폭이 달라도 글의 시작을 맞춘다 */
+.blk .num.mk { min-width: 1.1em; text-align: right; }
 
 /* 표 블럭 */
 .tb .pop { font-size: var(--fs); font-weight: 400; color: var(--ink); text-align: left; white-space: normal; cursor: default; }

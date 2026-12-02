@@ -36,12 +36,16 @@
     onremind?: (at: number, when: string, el: HTMLElement) => void;
     /** 조합을 시작하거나 끝낸 뒤 */
     oncompose?: (on: boolean) => void;
+    /** Tab 과 Shift+Tab. 있으면 초점을 옮기지 않고, 조합 중이면 조합이 끝난 뒤에 부른다 */
+    ontab?: (by: -1 | 1) => void;
   }
   let {
-    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, onremind, oncompose,
+    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, onremind, oncompose, ontab,
   }: Props = $props();
 
   let composing = false;
+  /** 조합 중에 누른 Tab */
+  let tabbed: -1 | 1 | 0 = 0;
   let shown: readonly Piece[] | null = null;
   let names = '';
   let mounted: Record<string, unknown>[] = [];
@@ -85,6 +89,7 @@
         if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
         if ('user' in p) return own(page.users, String(p.user)) ?? '';
+        if ('icon' in p) return p.icon;
         return 'up' in p ? p.up : p.remind;
       })
       .join('\n'),
@@ -143,9 +148,13 @@
   // 조합이 끝났다고 알린다
   let told = false;
   function composed(): void {
-    if (!told) return;
-    told = false;
-    oncompose?.(false);
+    if (told) {
+      told = false;
+      oncompose?.(false);
+    }
+    const by = tabbed;
+    tabbed = 0;
+    if (by !== 0) ontab?.(by);
   }
 
   function compose(): void {
@@ -235,8 +244,16 @@
   }
 
   function onkeydown(e: KeyboardEvent): void {
+    const busy = composing || e.isComposing || e.keyCode === 229;
+    if (e.key === 'Tab' && ontab && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      const by = e.shiftKey ? -1 : 1;
+      if (busy) tabbed = by;
+      else ontab(by);
+      return;
+    }
     // 사파리는 조합을 끝내는 키에 229 만 남긴다
-    if (composing || e.isComposing || e.keyCode === 229) return;
+    if (busy) return;
     const at = el && dom.selection(el);
     if (!at) return;
     onkey?.(e, at);

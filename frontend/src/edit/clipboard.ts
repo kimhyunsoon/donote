@@ -1,6 +1,7 @@
 import { newId, ownsDocument } from '../lib/blocks';
 import { settled } from '../lib/pieces';
-import { numbersOf, own, titleOf, type Block, type Page, type Piece } from '../lib/page';
+import { marksOf } from '../lib/outline';
+import { own, titleOf, type Block, type Page, type Piece } from '../lib/page';
 
 type Names = Pick<Page, 'pages' | 'files' | 'users'>;
 
@@ -14,6 +15,7 @@ function plain(pieces: readonly Piece[], names: Names): string {
       if ('user' in p) return `@${own(names.users, String(p.user)) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
+      if ('icon' in p) return '';
       return 'remind' in p ? p.remind.replace('T', ' ') : '';
     })
     .join('');
@@ -21,19 +23,18 @@ function plain(pieces: readonly Piece[], names: Names): string {
 
 /** 클립보드에 넣을 글 */
 export function copy(blocks: readonly Block[], names: Names): string {
-  const numbers = numbersOf(blocks);
-  const text = blocks
-    .map((b, i) => {
-      if (b.t === 'page' || b.t === 'pageref') return titleOf(own(names.pages, b.page) ?? { title: '' });
-      if (b.t === 'file') return own(names.files, b.file)?.name ?? '';
-      if (!('c' in b)) return '';
-      const body = plain(b.c, names);
-      if (b.t === 'bullet') return `- ${body}`;
-      if (b.t === 'number') return `${numbers[i]}. ${body}`;
-      if (b.t === 'check') return `[${b.on ? 'x' : ' '}] ${body}`;
-      return body;
-    })
-    .join('\n');
+  const marks = marksOf(blocks);
+  const line = (b: Block, marker: string): string => {
+    if (b.t === 'page' || b.t === 'pageref') return titleOf(own(names.pages, b.page) ?? { title: '' });
+    if (b.t === 'file') return own(names.files, b.file)?.name ?? '';
+    if (!('c' in b)) return '';
+    const body = plain(b.c, names);
+    if (b.t === 'bullet') return `- ${body}`;
+    if (b.t === 'number') return `${marker} ${body}`;
+    if (b.t === 'check') return `[${b.on ? 'x' : ' '}] ${body}`;
+    return body;
+  };
+  const text = blocks.map((b, i) => '  '.repeat(marks[i]?.depth ?? 0) + line(b, marks[i]?.marker ?? '')).join('\n');
   copied = { text, blocks: [...blocks], names: { pages: names.pages, files: names.files, users: names.users } };
   return text;
 }

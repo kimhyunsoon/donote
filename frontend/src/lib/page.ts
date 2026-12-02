@@ -4,15 +4,18 @@ import type { FileMeta } from './files';
 import type { Kind } from './kinds';
 
 /** 글 조각. up 은 올리는 중인 파일이고 저장하지 않는다 */
-export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string } | { up: string };
+export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string } | { icon: string } | { up: string };
 
 interface Base {
   id: string;
   /** 내용 해시 */
   rev: string;
+  /** 들여쓰기 단계. 0 이면 키가 없다 */
+  indent?: number;
 }
 
-export type TextBlock = Base & { t: 'text' | 'bullet' | 'number'; c: Piece[] };
+/** toggle 의 안쪽은 뒤에 이어진 더 깊은 블럭이다 */
+export type TextBlock = Base & { t: 'text' | 'bullet' | 'number' | 'toggle'; c: Piece[] };
 export type HeadingBlock = Base & { t: 'heading'; level: 1 | 2 | 3; c: Piece[] };
 export type CheckBlock = Base & { t: 'check'; on: boolean; c: Piece[] };
 export type RemindBlock = Base & { t: 'remind'; at: string; c: Piece[] };
@@ -127,12 +130,6 @@ export function sumOf(rows: readonly Row[], c: Column): number {
     const v = own(r, c.id);
     return typeof v === 'number' ? sum + v : sum;
   }, 0);
-}
-
-/** 이어진 번호 목록 안에서 몇 번째인지. 번호 목록이 아니면 0 */
-export function numbersOf(blocks: readonly Block[]): number[] {
-  let n = 0;
-  return blocks.map((b) => (n = b.t === 'number' ? n + 1 : 0));
 }
 
 /** 같은 부모 아래의 페이지. 이 페이지도 들어 있다 */

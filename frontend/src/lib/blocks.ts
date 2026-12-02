@@ -1,13 +1,14 @@
 import { isImage, thumbWidth, type FileMeta } from './files';
 import type { Block, FileBlock, Piece, TextBlock } from './page';
+import { indentOf, withIndent } from './outline';
 import { lengthOf, oneLine, settled, textOf } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
-export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'remind' }>;
+export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'toggle' | 'remind' }>;
 
 /** 블럭의 종류와 종류에 딸린 값 */
 export type Shape =
-  | { t: 'text' | 'bullet' | 'number' }
+  | { t: 'text' | 'bullet' | 'number' | 'toggle' }
   | { t: 'heading'; level: 1 | 2 | 3 }
   | { t: 'check'; on: boolean }
   | { t: 'remind'; at: string };
@@ -30,7 +31,7 @@ export function ownsDocument(b: Block): boolean {
 
 /** 줄바꿈을 저장할 수 있는 종류 */
 export function allowsBreaks(t: Block['t']): boolean {
-  return t === 'text' || t === 'bullet' || t === 'number';
+  return t === 'text' || t === 'bullet' || t === 'number' || t === 'toggle';
 }
 
 export function isEmpty(b: Written): boolean {
@@ -42,13 +43,14 @@ export function isBlank(b: Block | null | undefined): boolean {
   return isWritten(b) && b.t !== 'remind' && isEmpty(b);
 }
 
-export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = []): Written {
-  return { id: newId('b'), rev: '', ...shape, c } as Written;
+export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = [], indent = 0): Written {
+  return withIndent({ id: newId('b'), rev: '', ...shape, c } as Written, indent);
 }
 
+/** 종류를 바꾼다. 단계는 그대로다 */
 export function reshape(b: Written, shape: Shape): Written {
   const c = allowsBreaks(shape.t) ? b.c : oneLine(b.c);
-  return { id: b.id, rev: b.rev, ...shape, c } as Written;
+  return withIndent({ id: b.id, rev: b.rev, ...shape, c } as Written, indentOf(b));
 }
 
 /** 이어서 쓰는 블럭의 모양. 제목 다음은 텍스트다 */
@@ -63,7 +65,7 @@ export function bare(b: Block): Record<string, unknown> {
   return 'c' in rest ? { ...rest, c: settled(rest.c) } : rest;
 }
 
-const FIELDS = ['t', 'level', 'on', 'at', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
+const FIELDS = ['t', 'indent', 'level', 'on', 'at', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
 
 /** 글을 뺀 값 */
 export function shapeKey(b: Block): string {

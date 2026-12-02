@@ -5,7 +5,8 @@
   import Pieces from '../../parts/Pieces.svelte';
   import { dateLabel } from '../../lib/dates';
   import { fileUrl, isImage } from '../../lib/files';
-  import { labelOf, money, numbersOf, own, piecesOf, type Page } from '../../lib/page';
+  import { marksOf } from '../../lib/outline';
+  import { labelOf, money, own, piecesOf, type Page } from '../../lib/page';
   import { home, type Preview } from '../../stores/home.svelte';
   import Icon from '../../ui/Icon.svelte';
 
@@ -13,18 +14,19 @@
 
   // 글 조각이 가리키는 이름
   const names = $derived({ pages: home.data.pages, files: home.data.files, users: home.data.users } as unknown as Page);
-  const numbers = $derived(numbersOf(preview.blocks));
+  const marks = $derived(marksOf(preview.blocks));
 </script>
 
 <!-- 카드가 링크라서 안의 것은 누르지 않는다 -->
 <div class="preview" inert>
   {#each preview.blocks as b, i (b.id)}
+    <div class="lv{Math.min(marks[i]?.depth ?? 0, 3)}">
     {#if b.t === 'heading'}
       <p class="clamp head"><Pieces page={names} pieces={b.c} /></p>
     {:else if b.t === 'check'}
       <div class="line"><CheckMark checked={b.on} label={b.on ? '함' : '안 함'} /><span class="clamp grow"><Pieces page={names} pieces={b.c} /></span></div>
     {:else if b.t === 'bullet' || b.t === 'number'}
-      <p class="clamp"><span class="num">{b.t === 'bullet' ? '-' : `${numbers[i]}.`}</span> <Pieces page={names} pieces={b.c} /></p>
+      <p class="clamp"><span class="num">{b.t === 'bullet' ? '•' : marks[i]?.marker}</span> <Pieces page={names} pieces={b.c} /></p>
     {:else if b.t === 'remind'}
       <div class="line"><Icon name="bell-ringing" size={18} /><span class="clamp grow"><span class="num">{dateLabel(b.at)}</span> <Pieces page={names} pieces={b.c} /></span></div>
     {:else if b.t === 'page' || b.t === 'pageref'}
@@ -48,14 +50,20 @@
           {/if}
         </div>
       {/if}
+    {:else if b.t === 'toggle'}
+      <p class="clamp"><span class="num">▸</span> <Pieces page={names} pieces={b.c} /></p>
     {:else if b.t !== 'upload'}
       <p class="clamp"><Pieces page={names} pieces={b.c} /></p>
     {/if}
+    </div>
   {/each}
 </div>
 
 <style>
   .preview { min-width: 0; }
+  .lv1 { padding-left: 14px; }
+  .lv2 { padding-left: 28px; }
+  .lv3 { padding-left: 42px; }
   .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
   .head { font-weight: 600; margin-top: 6px; }
   .line { display: flex; align-items: center; gap: 10px; min-height: 32px; }

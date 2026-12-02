@@ -8,6 +8,9 @@ function ids(key: string): Set<string> {
   return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 }
 
+/** 기억하는 펼친 토글의 수 */
+const OPENED = 2000;
+
 // 기기마다 다르게 고를 수 있는 것
 class Prefs {
   home = $state<HomeView>(load<unknown>('home', 'open') === 'preview' ? 'preview' : 'open');
@@ -15,6 +18,8 @@ class Prefs {
   wide = $state.raw<Set<string>>(ids('wide'));
   /** 트리에서 펼친 페이지 */
   unfolded = $state.raw<Set<string>>(ids('unfolded'));
+  /** 펼친 토글 블럭. 처음 보는 토글은 접혀 있다 */
+  opened = $state.raw<Set<string>>(ids('opened'));
   /** 모바일 트리 시트에서 마지막으로 본 쪽 */
   sheet = $state<TreeSheet>(load<unknown>('sheet', 'tree') === 'settings' ? 'settings' : 'tree');
 
@@ -31,6 +36,13 @@ class Prefs {
   setUnfolded(id: string, on: boolean): void {
     this.unfolded = toggled(this.unfolded, id, on);
     save('unfolded', [...this.unfolded]);
+  }
+
+  setOpened(id: string, on: boolean): void {
+    const next = toggled(this.opened, id, on);
+    // 오래 펼친 것부터 잊는다
+    this.opened = new Set([...next].slice(-OPENED));
+    save('opened', [...this.opened]);
   }
 
   setSheet(sheet: TreeSheet): void {

@@ -2,12 +2,13 @@
   import { onMount, tick, untrack } from 'svelte';
   import { randomIcon, PAGE_ICONS, type PageIcon } from '../icons';
   import { ApiError } from '../lib/api';
-  import { isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
+  import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
   import { BLOCK_ITEMS } from '../lib/block-menu';
   import { fileUrl, isImage, opensInline, saveFile, type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
   import { filterItems, type MenuItem } from '../lib/menu';
-  import { iconOf, numbersOf, own, titleOf, type Block, type PageName, type Piece } from '../lib/page';
+  import { hiddenOf, marksOf, parentsOf, withInside } from '../lib/outline';
+  import { iconOf, own, titleOf, type Block, type PageName, type Piece } from '../lib/page';
   import { keepPlace } from '../lib/keep-place';
   import { flip, touch } from '../lib/motion';
   import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
@@ -18,6 +19,7 @@
   import { network } from '../stores/network.svelte';
   import { pageActions } from '../stores/page-actions.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { prefs } from '../stores/prefs.svelte';
   import { requests } from '../stores/requests.svelte';
   import { router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -62,6 +64,7 @@
     heading3: { t: 'heading', level: 3 },
     check: { t: 'check', on: false },
     bullet: { t: 'bullet' },
+    toggle: { t: 'toggle' },
   };
 
   let rows: Record<string, BlockEdit | undefined> = $state({});
@@ -84,13 +87,18 @@
   /** 파일을 끄는 동안 브라우저는 이보다 자주 알린다 */
   const OVER = 800;
 
-  const numbers = $derived(numbersOf(editor.blocks));
+  const marks = $derived(marksOf(editor.blocks));
+  /** 접힌 토글 안의 블럭 */
+  const hidden = $derived(hiddenOf(editor.blocks, (id) => prefs.opened.has(id)));
+  /** 고른 범위. 보이는 블럭만 */
   const picked = $derived.by(() => {
     if (!range) return [];
-    const ids = editor.blocks.map((b) => b.id);
+    const ids = editor.blocks.filter((b) => !hidden.has(b.id)).map((b) => b.id);
     const [a, b] = [ids.indexOf(range.anchor), ids.indexOf(range.head)];
     return a < 0 || b < 0 ? [] : ids.slice(Math.min(a, b), Math.max(a, b) + 1);
   });
+  /** 고른 블럭과 그 안쪽. 옮기고 지우고 복사하는 것은 이것이다 */
+  const chosen = $derived(withInside(editor.blocks, picked));
   const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
   const items = $derived(slash ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
@@ -113,6 +121,7 @@
 
   async function go(to: Target): Promise<void> {
     if (to === null) return;
+    if (to !== 'title') reveal(to.id);
     await tick();
     if (to === 'title') title?.focus(-1);
     else rows[to.id]?.focus(to.at, to.cell);
@@ -251,8 +260,9 @@
     }
     const by = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
     const ctrl = e.ctrlKey || e.metaKey;
-    if (by !== 0 && e.altKey && !ctrl) {
-      moving(() => editor.step(picked, by));
+    if (e.key === 'Tab' && !e.altKey && !ctrl) tab(chosen, e.shiftKey ? -1 : 1);
+    else if (by !== 0 && e.altKey && !ctrl) {
+      moving(() => editor.step(chosen, by));
       void tick().then(() => range && rows[range.head]?.element()?.scrollIntoView({ block: 'nearest' }));
     } else if (by !== 0 && e.shiftKey && !ctrl) extend(by);
     else if (by !== 0 && !ctrl) {
@@ -261,7 +271,7 @@
       enterBlock(neighbor(edge, by) ?? editor.get(edge), by);
     } else if (ctrl && e.key.toLowerCase() === 'a') pickAll();
     else if (ctrl) return;
-    else if (e.key === 'Backspace' || e.key === 'Delete') void remove(picked);
+    else if (e.key === 'Backspace' || e.key === 'Delete') void remove(chosen);
     else if (e.key === 'Escape' || e.key === 'Enter') {
       const to = { id: range.head, at: -1 };
       range = null;
@@ -274,14 +284,14 @@
   function oncopy(e: ClipboardEvent): void {
     const at = document.activeElement;
     if (picked.length === 0 || !e.clipboardData || (at !== body && !at?.classList.contains('grip'))) return;
-    const blocks = editor.blocks.filter((b) => picked.includes(b.id));
+    const blocks = editor.blocks.filter((b) => chosen.includes(b.id));
     e.preventDefault();
     if (e.type === 'cut' && blocks.some(ownsDocument)) {
       toast.show('페이지와 표는 잘라낼 수 없어요. 다른 페이지로 옮기기를 써 주세요');
       return;
     }
     e.clipboardData.setData('text/plain', clipboard.copy(blocks, editor.page));
-    if (e.type === 'cut') void remove(picked);
+    if (e.type === 'cut') void remove(chosen);
   }
 
   function onpointerdown(e: PointerEvent): void {
@@ -309,16 +319,66 @@
     });
   }
 
-  // 손잡이가 고른 블럭의 것이면 고른 것 모두에 쓴다
+  // 손잡이가 고른 블럭의 것이면 고른 것 모두에 쓴다. 안쪽 블럭도 함께 간다
   function group(id: string): readonly string[] {
-    return picked.includes(id) ? picked : [id];
+    return chosen.includes(id) ? chosen : withInside(editor.blocks, [id]);
+  }
+
+  // 들여쓰기와 토글
+
+  /** 접힌 토글 안에 있으면 펼친다 */
+  function reveal(id: string): void {
+    if (!hidden.has(id)) return;
+    for (const p of parentsOf(editor.blocks, id)) if (p.t === 'toggle' && !prefs.opened.has(p.id)) prefs.setOpened(p.id, true);
+  }
+
+  function tab(ids: readonly string[], by: -1 | 1): void {
+    if (ids.length === 0) return;
+    slash = null;
+    moving(() => {
+      // 접힌 토글 안으로 들여 쓰면 토글을 편다
+      if (editor.indent(ids, by) && by > 0) for (const id of ids) reveal(id);
+    });
+  }
+
+  /** 접고 펼 때 안쪽은 나타나거나 사라지고 아래는 자리를 옮긴다 */
+  function fold(id: string): void {
+    const open = !prefs.opened.has(id);
+    moving(() => prefs.setOpened(id, open), { enter: true, exit: true });
+    // 접힌 안쪽에 있던 커서는 토글로 온다
+    if (!open && current !== null && current !== id && withInside(editor.blocks, [id]).includes(current)) void go({ id, at: -1 });
+  }
+
+  function depthOf(id: string): number {
+    return marks[editor.blocks.findIndex((b) => b.id === id)]?.depth ?? 0;
+  }
+
+  /** 들여 쓴 빈 블럭의 엔터는 내어쓰기라 움직인다 */
+  function onenter(b: Block, at: dom.Span): Target {
+    const run = (): Target => editor.enter(b.id, at, prefs.opened.has(b.id));
+    return isBlank(b) && b.t !== 'heading' && depthOf(b.id) > 0 ? moving(run) : run();
+  }
+
+  function inside(id: string): void {
+    const i = editor.blocks.findIndex((b) => b.id === id);
+    void go(moving(() => editor.insert(id, blank({ t: 'text' }, [], (marks[i]?.depth ?? 0) + 1))));
   }
 
   // 옮겨 다니기
 
+  /** 이 블럭 다음에 놓을 때의 자리. 접힌 안쪽이 있으면 그 뒤다 */
+  function landing(after: string | null): string | null {
+    if (after === null) return null;
+    let i = editor.blocks.findIndex((b) => b.id === after);
+    while (i >= 0 && hidden.has(editor.blocks[i + 1]?.id ?? '')) i += 1;
+    return editor.blocks[i]?.id ?? after;
+  }
+
+  /** 보이는 이웃 블럭 */
   function neighbor(id: string, by: -1 | 1): Block | undefined {
-    const i = editor.blocks.findIndex((b) => b.id === id);
-    return i < 0 ? undefined : editor.blocks[i + by];
+    const list = editor.blocks.filter((b) => !hidden.has(b.id) || b.id === id);
+    const i = list.findIndex((b) => b.id === id);
+    return i < 0 ? undefined : list[i + by];
   }
 
   /** x 가 있으면 그 가로 자리에 가장 가까운 글자로 */
@@ -340,7 +400,7 @@
   }
 
   function step(id: string, by: -1 | 1, at: number): void {
-    moving(() => editor.step([id], by));
+    moving(() => editor.step(withInside(editor.blocks, [id]), by));
     void go({ id, at });
   }
 
@@ -396,9 +456,11 @@
     } else if (e.key === 'ArrowRight' && at.to === end) {
       done(() => enterBlock(neighbor(b.id, 1), 1));
     } else if (e.key === 'Backspace' && at.to === 0) {
-      done(() => void go(editor.back(b.id)));
+      // 내어쓰기만 움직인다. 앞 블럭과 합치는 것은 글쓰기다
+      const outdent = b.t === 'text' && depthOf(b.id) > 0;
+      done(() => void go(outdent ? moving(() => editor.back(b.id, hidden)) : editor.back(b.id, hidden)));
     } else if (e.key === 'Delete' && at.to === end) {
-      done(() => void go(editor.forward(b.id)));
+      done(() => void go(editor.forward(b.id, hidden)));
     }
   }
 
@@ -455,6 +517,8 @@
     const head = text.slice(0, at);
     if (/^-\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'bullet' }));
     else if (/^1\.\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'number' }));
+    else if (/^ㅁ\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'check', on: false }));
+    else if (/^>\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'toggle' }));
   }
 
   function onmoved(b: Block, at: number): void {
@@ -614,7 +678,7 @@
     const alone = editor.blocks.length === 1 && only !== undefined && isBlank(only);
     const { after } = placeAt(body, e.clientY);
     const files = accept(incoming(e.dataTransfer));
-    if (files.length > 0) void go(alone ? editor.attach(only.id, files) : editor.attach(after, files, false));
+    if (files.length > 0) void go(alone ? editor.attach(only.id, files) : editor.attach(landing(after), files, false));
   }
 
   function openFile(id: string): void {
@@ -627,7 +691,9 @@
   }
 
   /** 그 종류의 블럭에만 있는 메뉴 */
-  function fileItems(ids: readonly string[]): MenuItem[] {
+  function fileItems(id: string, ids: readonly string[]): MenuItem[] {
+    const top = editor.get(id);
+    if (top?.t === 'toggle') return [prefs.opened.has(id) ? { id: 'fold', label: '접기', icon: 'caret-down' } : { id: 'fold', label: '펼치기', icon: 'caret-right' }];
     const b = ids.length === 1 ? editor.get(ids[0] as string) : undefined;
     if (b?.t === 'remind') return [{ id: 'when', label: '때 바꾸기', icon: 'bell-ringing' }];
     const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
@@ -688,9 +754,15 @@
   }
 
   function titleKey(e: KeyboardEvent, at: dom.Span): void {
+    const first = editor.blocks[0];
+    if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      if (first) enterBlock(first, 1);
+      else void go(editor.blankAfter(null));
+      return;
+    }
     if (isUndo(e) || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || at.from !== at.to) return;
     const el = iconEl?.closest('article')?.querySelector<HTMLElement>('h1 .line');
-    const first = editor.blocks[0];
     if (!el || !first) return;
     if (e.key === 'ArrowDown' && dom.atEdge(el, at.to, 'bottom')) {
       e.preventDefault();
@@ -709,7 +781,10 @@
       return;
     }
     open = null;
-    if (what === 'remove') void remove(ids);
+    if (what === 'fold') {
+      fold(id);
+      void tick().then(() => rows[id]?.focusGrip());
+    } else if (what === 'remove') void remove(ids);
     else if (what === 'when') {
       const el = rows[id]?.element()?.querySelector<HTMLElement>('button.when');
       if (el) open = { what: 'when', id, at: null, el };
@@ -812,7 +887,7 @@
       },
       onend: (after) => {
         drop = null;
-        if (after !== undefined) moving(() => editor.place(ids, after));
+        if (after !== undefined) moving(() => editor.place(ids, landing(after)));
       },
     });
   }
@@ -865,20 +940,25 @@
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
   <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onkeydown={pickKey}>
     {#each editor.blocks as b, i (b.id)}
+      {#if !hidden.has(b.id)}
+      {@const depth = marks[i]?.depth ?? 0}
       <BlockEdit
         bind:this={rows[b.id]}
         {editor}
         page={editor.page}
         block={b}
-        number={numbers[i] ?? 0}
+        {depth}
+        marker={marks[i]?.marker ?? ''}
+        open={prefs.opened.has(b.id)}
+        hollow={(marks[i + 1]?.depth ?? -1) <= depth}
         conflict={editor.conflicts.get(b.id)}
         current={current === b.id}
-        picked={picked.includes(b.id)}
+        picked={chosen.includes(b.id)}
         moving={drop?.ids.includes(b.id) ?? false}
         onwrite={(c) => editor.write(b.id, c)}
         oncheck={() => editor.toggle(b.id)}
         onkey={(e, at) => onkey(b, e, at)}
-        onenter={(at) => void go(editor.enter(b.id, at))}
+        onenter={(at) => void go(onenter(b, at))}
         ontyped={(at) => ontyped(b, at)}
         onmoved={(at) => onmoved(b, at)}
         onpaste={(text, at) => paste(b.id, text, at)}
@@ -900,7 +980,11 @@
         onleave={(by) => leaveTable(b, by)}
         onundo={isUndo}
         onresolve={(w) => void go(editor.resolve(b.id, w))}
+        ontab={(by) => tab(group(b.id), by)}
+        onfold={() => fold(b.id)}
+        oninside={() => inside(b.id)}
       />
+      {/if}
     {/each}
     {#if drop}<div class="drop" style:top="{drop.y}px"></div>{/if}
   </div>
@@ -921,7 +1005,7 @@
   {@const ids = open.ids}
   {#key id}
     <Popover label="블럭 메뉴" anchor={gripOf(id) as HTMLElement} width={280} onclose={() => (open = null)}>
-      <BlockMenu focus own={fileItems(ids)} onpick={(what) => pickBlock(id, ids, what)} onclose={() => (open = null)} />
+      <BlockMenu focus own={fileItems(id, ids)} onpick={(what) => pickBlock(id, ids, what)} onclose={() => (open = null)} />
     </Popover>
   {/key}
 {:else if open?.what === 'send' && rows[open.id]?.element()}
