@@ -75,9 +75,9 @@
       <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold />
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={false} float />{/if}
     {:else}
-      <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={28} /></a>
+      <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
       <span class="grow"></span>
-      <HomeViewPick />
+      <span class="pick"><HomeViewPick /></span>
     {/if}
   </header>
 
@@ -115,22 +115,32 @@
 <style>
   .shell { position: fixed; inset: 0; display: flex; flex-direction: column; }
   header, main, .bottom { width: 100%; max-width: 720px; margin: 0 auto; }
+  /* 헤더는 바탕 없이 본문 위에 떠 있고, 경로와 버튼만 띠와 원으로 보인다 */
   header {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 30;
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: calc(64px + env(safe-area-inset-top));
-    padding: calc(10px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) 4px max(var(--gutter), env(safe-area-inset-left));
-    flex-shrink: 0;
+    gap: 10px;
+    padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+    pointer-events: none;
   }
-  .brand { display: flex; align-items: center; min-height: 44px; }
+  header > :global(*) { pointer-events: auto; }
+  .brand, .pick > :global(.seg) { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+  .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
+  .pick > :global(.seg) { border-radius: 22px; padding: 4px; }
+  .pick > :global(.seg button) { border-radius: 18px; }
   main {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
-    /* 떠 있는 아래 막대에 끝이 가리지 않게 한다 */
-    padding: 6px max(var(--gutter), env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    /* 떠 있는 헤더와 아래 막대에 처음과 끝이 가리지 않게 한다 */
+    padding: calc(66px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    scroll-padding-top: calc(62px + env(safe-area-inset-top));
     scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom));
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */

@@ -34,6 +34,7 @@
   const CELLS = 4;
 
   let nav: HTMLElement | undefined = $state();
+  let room: HTMLElement | undefined = $state();
   let here: HTMLButtonElement | undefined = $state();
   let more: HTMLButtonElement | undefined = $state();
   let open = $state<'siblings' | 'more' | null>(null);
@@ -63,14 +64,14 @@
 
   $effect(() => {
     void items;
-    if (!fold || !nav) return;
+    if (!fold || !room) return;
     let width = -1;
     const watch = new ResizeObserver(([e]) => {
       if (!e || e.contentRect.width === width) return;
       width = e.contentRect.width;
       void measure();
     });
-    watch.observe(nav);
+    watch.observe(room);
     return () => watch.disconnect();
   });
 
@@ -81,7 +82,9 @@
   }
 </script>
 
-<nav aria-label="경로" class:logo={home !== undefined} bind:this={nav}>
+<!-- 줄일 때는 남은 폭(room)으로 재고, 경로는 그 안에서 글만큼의 떠 있는 띠다 -->
+<div class="room" class:fold bind:this={room}>
+<nav aria-label="경로" class:logo={home !== undefined} class:pill={fold} bind:this={nav}>
   <ol>
     {#if home !== undefined}
       <li class="home"><a href={home} aria-label="donote 홈"><Logo size={24} word={false} /></a></li>
@@ -106,6 +109,7 @@
     {/each}
   </ol>
 </nav>
+</div>
 
 {#if open === 'siblings' && here}
   <Popover label="같은 곳의 페이지" anchor={here} width={260} onclose={() => (open = null)}>
@@ -118,9 +122,24 @@
 {/if}
 
 <style>
-  nav { min-width: 0; }
-  /* 줄일지는 남은 폭으로 정하므로 글에 따라 폭이 바뀌지 않게 한다 */
-  nav.logo { flex: 1; }
+  .room, nav { min-width: 0; }
+  .room { display: contents; }
+  /* 줄일지는 남은 폭으로 정하므로 그 폭은 글에 따라 바뀌지 않는다 */
+  .room.fold { display: flex; flex: 1; }
+  .pill {
+    display: flex;
+    align-items: center;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 0 14px 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: color-mix(in srgb, var(--raise) 84%, transparent);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    box-shadow: var(--shadow);
+  }
+  .pill ol { min-width: 0; }
   ol { display: flex; margin: 0; padding: 0; list-style: none; font-size: var(--fs-menu); white-space: nowrap; }
   li { display: flex; align-items: center; flex: 0 1 auto; min-width: 2.2em; }
   .first { flex-shrink: 0; min-width: 0; }
