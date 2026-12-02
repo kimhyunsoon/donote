@@ -2,7 +2,6 @@
   import { dateLabel } from '../lib/dates';
   import { isImage } from '../lib/files';
   import { own, type Block, type Page } from '../lib/page';
-  import type { CellAt } from '../lib/table';
   import CheckBox from '../ui/CheckBox.svelte';
   import Icon from '../ui/Icon.svelte';
   import CheckMark from './CheckMark.svelte';
@@ -12,7 +11,6 @@
   import Pieces from './Pieces.svelte';
   import Thumb from './Thumb.svelte';
   import UploadRow from './UploadRow.svelte';
-  import TableMobile from './TableMobile.svelte';
 
   interface Props {
     page: Page;
@@ -27,10 +25,8 @@
     onfold?: () => void;
     /** 체크박스를 누를 수 있을 때 */
     oncheck?: () => void;
-    /** 표의 상태를 누를 수 있을 때 */
-    oncell?: (at: CellAt, on: boolean) => void;
   }
-  let { page, block, depth, marker, open = false, onfold, oncheck, oncell }: Props = $props();
+  let { page, block, depth, marker, open = false, onfold, oncheck }: Props = $props();
 
   // 읽지 못한 이미지는 파일로 보인다
   let failed = $state<string | null>(null);
@@ -73,16 +69,7 @@
   </div>
 {:else if block.t === 'upload'}
   <div class="blk in{depth}"><UploadRow up={block.up} /></div>
-{:else if block.t === 'table'}
-  {@const table = own(page.tables, block.table)}
-  <div class="blk table in{depth}">
-    {#if !table}
-      <p class="sub">형식이 맞지 않아 열 수 없는 표예요</p>
-    {:else}
-      <TableMobile {page} {block} {table} oncheck={oncell} />
-    {/if}
-  </div>
-{:else}
+{:else if block.t !== 'table'}
   <p class="blk text in{depth}"><Pieces {page} pieces={block.c} /></p>
 {/if}
 
@@ -96,6 +83,5 @@
   .tri { border: 5px solid transparent; border-left: 7px solid currentColor; border-right: 0; }
   .when { margin-right: 10px; }
   .text { min-height: calc(1.65em + 10px); }
-  .table { padding: 10px 0 14px; }
   .thumb { width: fit-content; max-width: 100%; }
 </style>

@@ -4,6 +4,7 @@
   import { labelOf, own, type Row, type TableBlock } from '../lib/page';
   import { chosen, filterCols, filteredCells, frozenRows, isFiltered, shownRows } from '../lib/table-view';
   import type { Editor } from '../stores/editor.svelte';
+  import { viewport } from '../stores/viewport.svelte';
   import { tableLooks } from '../stores/table-looks.svelte';
   import FilterMenu from '../parts/FilterMenu.svelte';
   import TableClashes from '../parts/TableClashes.svelte';
@@ -12,6 +13,7 @@
   import Popover from '../ui/Popover.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import CalendarEdit from './CalendarEdit.svelte';
+  import CalendarList from './CalendarList.svelte';
   import TableGrid from './TableGrid.svelte';
 
   interface Props {
@@ -104,7 +106,9 @@
       {/if}
     </div>
     <TableClashes {editor} table={id} />
-    {#if block.view === 'calendar' && dated}
+    {#if block.view === 'calendar' && dated && !viewport.desktop}
+      <div in:fade><CalendarList {editor} block={block.id} {id} {table} {look} {rows} onadd={(cells) => add(table.rows.at(-1)?.id ?? null, cells)} {onundo} /></div>
+    {:else if block.view === 'calendar' && dated}
       <div in:fade><CalendarEdit bind:this={calendar} {editor} block={block.id} {id} {table} {look} {rows} onadd={(cells) => add(table.rows.at(-1)?.id ?? null, cells)} {onleave} {onundo} /></div>
     {:else}
       <div in:fade><TableGrid bind:this={grid} {editor} block={block.id} {id} {table} {look} {rows} onadd={add} {onediting} {onleave} {onundo} /></div>
