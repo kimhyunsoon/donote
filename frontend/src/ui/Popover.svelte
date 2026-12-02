@@ -37,15 +37,17 @@
     if (!root || !anchor.isConnected) return;
     const a = anchor.getBoundingClientRect();
     const w = root.offsetWidth;
-    // 아래 막대에 가리지 않게 한다
+    // 화면 자판과 아래 막대에 가리지 않게 보이는 영역 안에 둔다
+    const vv = window.visualViewport;
+    const view = { top: vv?.offsetTop ?? 0, bottom: vv ? vv.offsetTop + vv.height : window.innerHeight };
     const bars = [...document.querySelectorAll('[data-bottom]')].map((b) => b.getBoundingClientRect().top);
-    const below = Math.min(window.innerHeight, ...bars) - a.bottom - GAP - EDGE;
-    const above = a.top - GAP - EDGE;
+    const below = Math.min(view.bottom, ...bars) - a.bottom - GAP - EDGE;
+    const above = a.top - view.top - GAP - EDGE;
     const wanted = root.scrollHeight + 2;
     const up = wanted > below && above > below;
     height = Math.max(120, up ? above : below);
     left = Math.max(EDGE, Math.min(align === 'end' ? a.right - w : a.left, window.innerWidth - w - EDGE));
-    top = up ? Math.max(EDGE, a.top - GAP - Math.min(wanted, height)) : a.bottom + GAP;
+    top = up ? Math.max(view.top + EDGE, a.top - GAP - Math.min(wanted, height)) : a.bottom + GAP;
   }
 
   onMount(() => {
@@ -58,10 +60,15 @@
     // 앞에 다른 줄이 들어와도 붙은 자리를 따라간다
     const host = anchor.closest('article');
     if (host) watch.observe(host);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', place);
+    vv?.addEventListener('scroll', place);
     if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
       stack.splice(stack.indexOf(el), 1);
       watch.disconnect();
+      vv?.removeEventListener('resize', place);
+      vv?.removeEventListener('scroll', place);
       if (focus && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   });
