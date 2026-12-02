@@ -520,7 +520,7 @@
 
 <style>
   .cell { outline: none; }
-  .cell:focus, .editing { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 4px; }
+  .cell:focus, .editing { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
   .clashed { background: var(--sel); }
   .over { outline: 2px solid var(--acc); outline-offset: -2px; }
   td.check > :global(button) { display: block; margin: 2px 0 1px; }

@@ -251,7 +251,7 @@
   /* 카드 전체가 눌린다 */
   a { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding-right: 34px; outline: none; }
   a::after { content: ''; position: absolute; inset: 0; border-radius: var(--r2); }
-  a:focus-visible::after { outline: 2px solid var(--ink); outline-offset: 2px; }
+  a:focus-visible::after { outline: 2px solid var(--focus); outline-offset: 2px; }
   .name { min-width: 0; font-size: var(--fs-h3); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
   .at { margin-top: 14px; font-size: var(--fs-small); }
   @media (hover: hover) {

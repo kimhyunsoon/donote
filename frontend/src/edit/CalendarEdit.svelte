@@ -368,7 +368,7 @@
   .head b { padding: 0 8px 0 6px; font-weight: 600; font-size: var(--fs-body); }
   .head :global(button) { gap: 6px; }
   .day { position: relative; padding-bottom: 8px; outline: none; }
-  .day:focus { outline: 2px solid var(--ink); outline-offset: -2px; }
+  .day:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
   .target { background: var(--sel); }
   .no { display: inline-grid; align-items: center; height: 22px; }
   .o > .ev { opacity: 0.6; }

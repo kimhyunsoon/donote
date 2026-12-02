@@ -529,7 +529,7 @@
 <style>
   .grid { position: relative; }
   th { cursor: pointer; user-select: none; -webkit-user-select: none; outline: none; }
-  th:focus { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 4px; }
+  th:focus { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
   .name { display: inline-flex; align-items: center; gap: 5px; vertical-align: bottom; }
   .grid :global(td.content) { min-width: 132px; }
   .grid :global(td.money) { min-width: 84px; }

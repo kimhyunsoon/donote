@@ -18,7 +18,7 @@
 <style>
   .ask { display: flex; align-items: flex-end; gap: 10px; min-height: 54px; padding: 6px 6px 6px 20px; border: 1px solid var(--line); border-radius: var(--rask); background: var(--raise); box-shadow: var(--shadow); transition: border-color var(--t-fast) var(--ease); }
   .field { flex: 1; min-width: 0; max-height: 160px; padding: 7px 0; overflow-y: auto; font-size: 16px; line-height: 26px; }
-  .ask:focus-within { border-color: var(--ink); }
+  .ask:focus-within { border-color: var(--focus); }
   button { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 50%; background: var(--acc); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   button:disabled { opacity: 0.35; }
   button:active:enabled { transform: scale(0.92); }

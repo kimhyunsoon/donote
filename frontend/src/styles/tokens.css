@@ -19,6 +19,8 @@
   /* 사진의 가장자리와 초점 */
   --edge: #e2e4e5;
   --edgeon: #c9ccce;
+  /* 키보드로 옮긴 초점과 입력 칸의 테두리 */
+  --focus: #a9aeb2;
   /* 사진을 크게 보는 화면은 두 화면에서 같다 */
   --view: #0c0d0e;
   --viewink: #f2f0f2;
@@ -101,6 +103,7 @@
   --lit: #4d452a;
   --edge: transparent;
   --edgeon: #767676;
+  --focus: #8a8a8a;
 
   --g1: #abdfd0;
   --g2: #b1d3f1;

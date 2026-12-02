@@ -20,7 +20,7 @@ button:disabled { cursor: default; }
 /* 입력칸이 16px 보다 작으면 iOS 가 화면을 확대한다 */
 input, textarea { font: inherit; font-size: 16px; color: inherit; }
 input::placeholder, textarea::placeholder { color: var(--sub); opacity: 1; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 dialog { color: inherit; }
 
 @media (prefers-reduced-motion: reduce) {

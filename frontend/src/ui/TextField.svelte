@@ -22,7 +22,7 @@
 
 <style>
   .field { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: var(--r2); }
-  .field:focus-within { border-color: var(--ink); box-shadow: inset 0 0 0 0.5px var(--ink); }
+  .field:focus-within { border-color: var(--focus); }
   input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; outline: none; }
   input::-webkit-search-cancel-button { display: none; }
 </style>
