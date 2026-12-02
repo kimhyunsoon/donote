@@ -23,6 +23,7 @@ const UI_ICONS = [
   'sort-ascending', 'sort-descending', 'download-simple', 'eye', 'columns-plus-right', 'sign-out', 'plugs', 'rows', 'swatches',
   'x', 'plus', 'caret-left', 'caret-right', 'caret-down', 'check', 'dots-three',
   'sidebar-simple', 'note-pencil', 'sparkle', 'arrows-out-line-horizontal', 'arrows-in-line-horizontal', 'arrow-bend-up-right', 'pencil-simple', 'smiley', 'user-circle',
+  'chats', 'arrow-clockwise', 'arrow-counter-clockwise',
 ] as const;
 
 export type PageIcon = keyof typeof PAGE_ICONS;

@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { dateLabel } from '../lib/dates';
   import { isActive, keptNote, noteOf, type Job } from '../lib/job';
-  import { rise, unfold } from '../lib/motion';
+  import { duration, easing, flip, rise, unfold } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
+  import { confirm } from '../stores/confirm.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
   import Bar from '../ui/Bar.svelte';
@@ -13,6 +14,7 @@
   import Icon from '../ui/Icon.svelte';
   import AskBox from './AskBox.svelte';
   import ChangesView from './ChangesView.svelte';
+  import JobMenu, { type JobAction } from './JobMenu.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
 
@@ -22,6 +24,7 @@
   let shown = $state.raw<Job | null>(null);
   let busy = $state<number | null>(null);
   let root: HTMLElement | undefined = $state();
+  let past: HTMLElement | undefined = $state();
   let seq = 0;
 
   const page = $derived(ask.page);
@@ -31,7 +34,7 @@
     const live = new Map(requests.active.map((j) => [j.id, j]));
     const known = new Set((list ?? []).map((j) => j.id));
     const fresh = requests.active.filter((j) => !known.has(j.id) && (place === null || j.page?.id === place)).reverse();
-    return [...fresh, ...(list ?? []).map((j) => live.get(j.id) ?? j)];
+    return [...fresh, ...(list ?? []).map((j) => live.get(j.id) ?? j)].filter((j) => !requests.removed(j.id));
   });
 
   async function load(id: string | null, before?: number): Promise<void> {
@@ -70,6 +73,33 @@
   function follow(j: Job): void {
     shown = null;
     ask.continue(j);
+  }
+
+  function act(j: Job, what: JobAction): void {
+    if (what === 'follow') follow(j);
+    else if (what === 'retry') void requests.retry(j);
+    else if (what === 'revert') void revert(j);
+    else void remove(j);
+  }
+
+  async function remove(j: Job): Promise<void> {
+    const detail =
+      j.status === 'done' && j.changed ? '요청과 답변 기록만 지워요. 문서에 넣은 내용은 그대로 남고 더는 되돌릴 수 없어요.' : '요청과 답변 기록이 지워져요.';
+    if (!(await confirm.ask({ title: '이 요청을 지울까요', detail, action: '지우기', danger: true }))) return;
+    const at = rows.findIndex((r) => r.id === j.id);
+    const next = (rows[at + 1] ?? rows[at - 1])?.id;
+    const play = past && !shown ? flip(past, 'data-job', { exit: true }) : undefined;
+    // 창은 아래에 붙어 있어 줄이 빠지면 위 끝이 내려온다. 그 높이를 줄과 같은 움직임으로 줄여 아래의 줄이 제자리에 있게 한다
+    const box = play ? root?.closest<HTMLElement>('.pop') : null;
+    const from = box?.offsetHeight ?? 0;
+    if (!(await requests.remove(j))) return;
+    list = list?.filter((r) => r.id !== j.id) ?? null;
+    if (shown?.id === j.id) shown = null;
+    await tick();
+    if (box && box.offsetHeight !== from) box.animate([{ height: `${from}px` }, { height: `${box.offsetHeight}px` }], { duration: duration('--t-slow'), easing: easing('--ease') });
+    play?.();
+    // 지운 줄에 있던 초점은 옆 줄로 옮긴다
+    (root?.querySelector<HTMLElement>(`[data-job="${next}"] .more`) ?? root?.querySelector<HTMLElement>('.line'))?.focus({ preventScroll: true });
   }
 
   function note(j: Job): string {
@@ -111,8 +141,8 @@
       <div class="head">
         <Button small variant="ghost" icon="caret-left" aria-label="지난 요청으로" onclick={back} />
         <p class="grow title">{j.prompt}</p>
-        <Button variant="ghost" onclick={() => follow(j)}>이어서 요청</Button>
         {#if j.status === 'done' && j.changed}<Button disabled={busy === j.id} onclick={() => void revert(j)}>되돌리기</Button>{/if}
+        <JobMenu job={j} revert={false} onpick={(what) => act(j, what)} />
       </div>
       <div class="changes"><ChangesView job={j} /></div>
     </div>
@@ -144,9 +174,9 @@
     {:else if list && rows.length === 0}
       <p class="sub none">아직 요청이 없어요</p>
     {:else}
-      <div class="past">
+      <div class="past" bind:this={past}>
         {#each rows as j (j.id)}
-          <div class="row" in:rise={{ by: 6 }}>
+          <div class="row" data-job={j.id} in:rise={{ by: 6 }}>
             <div class="grow">
               <div class="title">{j.prompt}</div>
               <div class="sub note"><span class="say" class:danger={j.status === 'failed' || j.status === 'conflict'}>{note(j)}</span>{#if j.at}<span class="num when">{dateLabel(j.at)}</span>{/if}</div>
@@ -155,13 +185,10 @@
             {#if isActive(j)}
               <Button disabled={requests.stopping(j.id)} onclick={() => void requests.cancel(j.id)}>취소</Button>
             {:else}
-              <Button variant="ghost" onclick={() => follow(j)}>이어서 요청</Button>
               {#if j.status === 'done' || j.status === 'reverted'}
                 <Button data-changes={j.id} onclick={() => (shown = j)}>{j.changed ? '변경 보기' : '답변 보기'}</Button>
-              {:else}
-                <Button onclick={() => void requests.retry(j)}>다시 하기</Button>
               {/if}
-              {#if j.status === 'done' && j.changed}<Button disabled={busy === j.id} onclick={() => void revert(j)}>되돌리기</Button>{/if}
+              <JobMenu job={j} onpick={(what) => act(j, what)} />
             {/if}
           </div>
         {/each}

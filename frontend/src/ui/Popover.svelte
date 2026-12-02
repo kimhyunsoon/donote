@@ -12,12 +12,14 @@
     /** 이 칸의 아래에 붙는다. 자리가 모자라면 위에 붙는다 */
     anchor: HTMLElement;
     width?: number;
+    /** end 면 오른쪽 끝을 붙은 칸의 오른쪽 끝에 맞춘다 */
+    align?: 'start' | 'end';
     /** 글을 쓰는 중에 뜨면 초점을 가져가지 않는다 */
     focus?: boolean;
     onclose: () => void;
     children: Snippet;
   }
-  let { label, anchor, width = 300, focus = true, onclose, children }: Props = $props();
+  let { label, anchor, width = 300, align = 'start', focus = true, onclose, children }: Props = $props();
 
   const GAP = 6;
   const EDGE = 12;
@@ -42,7 +44,7 @@
     const wanted = root.scrollHeight + 2;
     const up = wanted > below && above > below;
     height = Math.max(120, up ? above : below);
-    left = Math.max(EDGE, Math.min(a.left, window.innerWidth - w - EDGE));
+    left = Math.max(EDGE, Math.min(align === 'end' ? a.right - w : a.left, window.innerWidth - w - EDGE));
     top = up ? Math.max(EDGE, a.top - GAP - Math.min(wanted, height)) : a.bottom + GAP;
   }
 

@@ -40,6 +40,11 @@ export function isActive(j: Job): boolean {
   return j.status === 'queued' || j.status === 'running';
 }
 
+/** 같은 글로 다시 세울 수 있는지 */
+export function retryable(j: Job): boolean {
+  return j.status === 'failed' || j.status === 'conflict' || j.status === 'cancelled';
+}
+
 /** 화면에 보이는 지금 하는 일 */
 export function noteOf(j: Job): string {
   if (j.status === 'queued') return '앞선 요청을 기다리는 중';
