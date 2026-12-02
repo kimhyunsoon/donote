@@ -4,12 +4,14 @@
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
   import { applyTheme, currentTheme } from '../lib/theme';
-  import { prefs } from '../stores/prefs.svelte';
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
-  import SettingsView from '../ui/SettingsView.svelte';
+  import SettingsView, { type SettingsPart } from '../ui/SettingsView.svelte';
   import UnusedFiles from './UnusedFiles.svelte';
+
+  /** 이 쪽만 보인다. 없으면 모두 */
+  let { only }: { only?: SettingsPart | 'files' } = $props();
 
   type Claude = 'ready' | 'login' | 'unreachable';
   /** at 은 마지막으로 성공한 한국 시각 */
@@ -83,25 +85,18 @@
   });
 </script>
 
-<h1 class="disp">설정</h1>
-<SettingsView
-  push={push.state === 'on' ? true : push.state === 'off' ? turning : null}
-  pushNote={NOTES[push.state] ?? ''}
-  {theme}
-  home={prefs.home}
-  name={session.username}
-  claude={claudeStatus}
-  backup={backupStatus}
-  onpush={(on) => void turn(on)}
-  ontheme={(t) => applyTheme((theme = t))}
-  onhome={(h) => prefs.setHome(h)}
-  onlogout={() => void leave()}
-/>
-<UnusedFiles />
-
-<style>
-  h1 { font-size: var(--fs-title); margin: 10px 0 26px; }
-  @media (max-width: 1023.98px) {
-    h1 { margin: 4px 0 16px; }
-  }
-</style>
+{#if only !== 'files'}
+  <SettingsView
+    push={push.state === 'on' ? true : push.state === 'off' ? turning : null}
+    pushNote={NOTES[push.state] ?? ''}
+    {theme}
+    name={session.username}
+    {only}
+    claude={claudeStatus}
+    backup={backupStatus}
+    onpush={(on) => void turn(on)}
+    ontheme={(t) => applyTheme((theme = t))}
+    onlogout={() => void leave()}
+  />
+{/if}
+{#if only === undefined || only === 'files'}<UnusedFiles first={only === 'files'} />{/if}

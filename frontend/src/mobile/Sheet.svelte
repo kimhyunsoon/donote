@@ -6,11 +6,13 @@
 
   interface Props {
     title: string;
+    /** 제목 자리에 대신 보이는 것 */
+    head?: Snippet;
     /** 닫힘 애니메이션까지 끝난 뒤 한 번 */
     onclosed: () => void;
     children: Snippet;
   }
-  let { title, onclosed, children }: Props = $props();
+  let { title, head, onclosed, children }: Props = $props();
 
   let closing = $state(false);
   let dragY = $state(0);
@@ -93,7 +95,7 @@
     <div class="drag" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <div class="grabber"></div>
       <div class="head">
-        <h2>{title}</h2>
+        {#if head}{@render head()}{:else}<h2>{title}</h2>{/if}
         <button onclick={close}>닫기</button>
       </div>
     </div>

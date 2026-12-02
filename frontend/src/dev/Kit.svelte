@@ -10,7 +10,6 @@
   import { textOf } from '../lib/pieces';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { confirm } from '../stores/confirm.svelte';
-  import type { HomeView } from '../stores/prefs.svelte';
   import { toast } from '../stores/toast.svelte';
   import AnswerCard from '../ui/AnswerCard.svelte';
   import BlockMenu from '../ui/BlockMenu.svelte';
@@ -69,13 +68,12 @@
   let query = $state('');
   let slash = $state('');
   let icon = $state<PageIcon>('lamp');
-  let dock = $state<DockId>('home');
+  let dock = $state<DockId>('search');
   let picked = $state('2026-12-01');
   let stamp = $state('2026-12-01T14:00');
   let remind = $state('');
   let column = $state('일시2');
   let colType = $state<ColumnType>('datetime');
-  let home = $state<HomeView>('open');
   let push = $state(true);
   let ask = $state.raw<Piece[]>([]);
   let last = $state('');
@@ -347,13 +345,11 @@
       <SettingsView
         {push}
         {theme}
-        {home}
         name="수진"
         claude={{ text: '연결됐어요' }}
         backup={{ text: dateLabel('2026-12-01T04:10') }}
         onpush={(v) => (push = v)}
         ontheme={(t) => applyTheme((theme = t))}
-        onhome={(h) => (home = h)}
         onlogout={() => {}}
       />
     </section>
@@ -368,7 +364,8 @@
 
     <section class="w3">
       <h2 class="lab">아래 막대</h2>
-      <div class="dockrow"><Dock active={dock} unread={2} onpick={(id) => (dock = id)} /></div>
+      <div class="dockrow"><Dock items={['new', 'search', 'ai', 'notices']} active={dock} unread={2} onpick={(id) => (dock = id)} /></div>
+      <div class="dockrow"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={null} unread={0} onpick={(id) => (dock = id)} /></div>
     </section>
 
     <section>

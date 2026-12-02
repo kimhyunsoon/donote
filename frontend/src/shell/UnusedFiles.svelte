@@ -7,6 +7,9 @@
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
 
+  /** 앞에 다른 설정이 없으면 위 여백 없이 */
+  let { first = false }: { first?: boolean } = $props();
+
   let list = $state.raw<StoredFile[] | null>(null);
   let error = $state('');
 
@@ -39,7 +42,7 @@
   onMount(() => void load());
 </script>
 
-<section>
+<section class:first>
   <h2 class="disp">안 쓰는 파일</h2>
   {#if error}
     <p class="sub">{error}</p>
@@ -61,6 +64,7 @@
 
 <style>
   section { padding-top: 36px; }
+  .first { padding-top: 8px; }
   h2 { font-size: var(--fs-h2); margin-bottom: 4px; }
   p { margin-bottom: 10px; }
   li { display: flex; align-items: center; gap: 12px; min-height: 54px; border-top: 1px solid var(--line); }

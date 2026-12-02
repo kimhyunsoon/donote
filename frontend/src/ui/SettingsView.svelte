@@ -1,6 +1,9 @@
+<script lang="ts" module>
+  export type SettingsPart = 'account' | 'screen' | 'notify' | 'link';
+</script>
+
 <script lang="ts">
   import type { Theme } from '../lib/theme';
-  import type { HomeView } from '../stores/prefs.svelte';
   import Button from './Button.svelte';
   import Segmented from './Segmented.svelte';
   import SettingRow from './SettingRow.svelte';
@@ -17,16 +20,18 @@
     /** 켤 수 없는 까닭 */
     pushNote?: string;
     theme: Theme;
-    home: HomeView;
     name: string;
+    /** 이 쪽만 보인다. 없으면 모두 */
+    only?: SettingsPart;
     claude: Status;
     backup: Status;
     onpush: (on: boolean) => void;
     ontheme: (theme: Theme) => void;
-    onhome: (home: HomeView) => void;
     onlogout: () => void;
   }
-  let { push, pushNote = '', theme, home, name, claude, backup, onpush, ontheme, onhome, onlogout }: Props = $props();
+  let { push, pushNote = '', theme, name, only, claude, backup, onpush, ontheme, onlogout }: Props = $props();
+
+  const show = (part: SettingsPart): boolean => only === undefined || only === part;
 </script>
 
 {#snippet status(s: Status)}
@@ -35,17 +40,24 @@
 {/snippet}
 
 <div class="frame">
-  <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
-  <SettingRow label="화면">
-    <Segmented label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
-  </SettingRow>
-  <SettingRow label="홈">
-    <Segmented label="홈" options={[{ value: 'open', label: '펼침' }, { value: 'preview', label: '미리보기' }]} value={home} onchange={onhome} />
-  </SettingRow>
-  <SettingRow label="이름">{name}</SettingRow>
-  <SettingRow label="Claude 연결">{@render status(claude)}</SettingRow>
-  <SettingRow label="마지막 백업">{@render status(backup)}</SettingRow>
-  <button type="button" class="out" onclick={onlogout}>로그아웃</button>
+  {#if show('account')}
+    <SettingRow label="이름">{name}</SettingRow>
+  {/if}
+  {#if show('screen')}
+    <SettingRow label="화면">
+      <Segmented label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
+    </SettingRow>
+  {/if}
+  {#if show('notify')}
+    <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
+  {/if}
+  {#if show('link')}
+    <SettingRow label="Claude 연결">{@render status(claude)}</SettingRow>
+    <SettingRow label="마지막 백업">{@render status(backup)}</SettingRow>
+  {/if}
+  {#if show('account')}
+    <button type="button" class="out" onclick={onlogout}>로그아웃</button>
+  {/if}
 </div>
 
 <style>

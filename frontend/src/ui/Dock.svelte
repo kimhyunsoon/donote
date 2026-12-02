@@ -1,41 +1,59 @@
 <script lang="ts" module>
-  export type DockId = 'home' | 'search' | 'new' | 'ai' | 'notices' | 'settings';
+  import type { IconName } from '../icons';
+
+  export type DockId = 'tree' | 'new' | 'search' | 'ai' | 'notices';
+
+  const LOOKS: Record<DockId, { label: string; icon: IconName }> = {
+    tree: { label: '페이지와 설정', icon: 'sidebar-simple' },
+    new: { label: '새 페이지', icon: 'note-pencil' },
+    search: { label: '찾기', icon: 'magnifying-glass' },
+    ai: { label: 'AI', icon: 'sparkle' },
+    notices: { label: '알림', icon: 'bell' },
+  };
 </script>
 
 <script lang="ts">
+  import Icon from './Icon.svelte';
+
   interface Props {
+    items: readonly DockId[];
     active: DockId | null;
     /** 읽지 않은 알림 */
     unread: number;
-    /** 아직 누를 수 없는 것 */
-    off?: readonly DockId[];
     onpick: (id: DockId) => void;
   }
-  let { active, unread, off = [], onpick }: Props = $props();
+  let { items, active, unread, onpick }: Props = $props();
 
-  const items = $derived<{ id: DockId; label: string }[]>([
-    { id: 'home', label: '홈' },
-    { id: 'search', label: '찾기' },
-    { id: 'new', label: '새 페이지' },
-    { id: 'ai', label: 'AI' },
-    { id: 'notices', label: unread > 0 ? `알림 ${unread}` : '알림' },
-    { id: 'settings', label: '설정' },
-  ]);
+  const badge = $derived(unread > 99 ? '99+' : String(unread));
 </script>
 
 <nav aria-label="바로 가기">
-  {#each items as i (i.id)}
-    <button type="button" data-dock={i.id} class:on={i.id === active} aria-current={i.id === active ? 'true' : undefined} disabled={off.includes(i.id)} onclick={() => onpick(i.id)}>{i.label}</button>
+  {#each items as id (id)}
+    {@const look = LOOKS[id]}
+    <button
+      type="button"
+      data-dock={id}
+      class:on={id === active}
+      aria-pressed={id === 'new' ? undefined : id === active}
+      aria-label={id === 'notices' && unread > 0 ? `${look.label}, 읽지 않은 것 ${unread}개` : look.label}
+      title={look.label}
+      onclick={() => onpick(id)}
+    >
+      <Icon name={look.icon} size={24} />
+      {#if id === 'notices' && unread > 0}<span class="badge num" aria-hidden="true">{badge}</span>{/if}
+    </button>
   {/each}
 </nav>
 
 <style>
-  nav { display: inline-flex; align-items: center; gap: 6px; padding: 7px; border: 1px solid var(--line); border-radius: 30px; background: var(--raise); box-shadow: var(--shadow); }
-  button { min-height: 40px; padding: 0 16px; border-radius: 24px; font-weight: 500; white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
-  button:active:enabled { transform: scale(var(--press)); }
-  .on { background: var(--acc); color: var(--on); font-weight: 600; }
-  button:disabled { color: var(--sub); opacity: 0.6; }
+  nav { display: inline-flex; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 30px; background: var(--raise); box-shadow: var(--shadow); }
+  button { position: relative; display: grid; place-items: center; width: 48px; height: 44px; border-radius: 22px; color: var(--ink); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  button:active { transform: scale(var(--press)); }
+  .on { background: var(--acc); color: var(--on); }
+  .badge { position: absolute; top: 3px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--ond); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--raise); animation: pop var(--t) var(--ease); }
+  .on .badge { box-shadow: 0 0 0 2px var(--acc); }
+  @keyframes pop { from { opacity: 0; transform: scale(0.6); } }
   @media (hover: hover) {
-    button:hover:enabled:not(.on) { background: var(--sel); }
+    button:hover:not(.on) { background: var(--sel); }
   }
 </style>
