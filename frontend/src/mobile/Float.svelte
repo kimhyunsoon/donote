@@ -24,6 +24,8 @@
   let room = $state(0);
   let modal: Modal | undefined;
   let next: string | null = null;
+  /** 닫기 요청은 한 번만 보낸다. 두 번 보내면 히스토리가 두 칸 돌아간다 */
+  let closing = false;
 
   function place(): void {
     const vv = window.visualViewport;
@@ -58,7 +60,17 @@
   });
 
   function close(): void {
+    if (closing) return;
+    closing = true;
     modal?.requestClose();
+  }
+
+  // 닫는 면이 화면 전체를 덮으므로, 아래 막대의 아이콘 자리를 누른 것은 그 아이콘에 넘긴다
+  function tap(e: MouseEvent): void {
+    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => !el.classList.contains('catch'));
+    const icon = under?.closest<HTMLElement>('[data-dock]');
+    if (icon) icon.click();
+    else close();
   }
 
   // 창이 히스토리 한 칸을 쓰므로, 안의 링크는 창이 닫힌 뒤에 옮겨 간다
@@ -81,8 +93,8 @@
 
 <svelte:window {onkeydown} />
 
-<!-- 위의 화면을 누르면 닫힌다. 아래 막대는 덮지 않는다. 닫히며 뒤로 가는 동안 눌린 링크로 옮겨 가지 않게 한다 -->
-<button type="button" class="catch" tabindex="-1" aria-label="닫기" style:bottom="{lift - GAP}px" onclick={close}></button>
+<!-- 바깥을 누르면 닫힌다. 닫히며 뒤로 가는 동안 눌린 링크로 옮겨 가지 않게 화면 전체를 덮는다 -->
+<button type="button" class="catch" tabindex="-1" aria-label="닫기" onclick={tap}></button>
 
 <div
   class="pop float"
@@ -93,8 +105,8 @@
   style:bottom="{lift}px"
   style:max-height="{room}px"
   onclickcapture={follow}
-  in:rise
-  out:rise
+  in:rise|global
+  out:rise|global
 >
   {@render children()}
 </div>
@@ -112,5 +124,5 @@
     overscroll-behavior: contain;
   }
   .narrow { padding: 6px; }
-  .catch { position: fixed; top: 0; left: 0; right: 0; z-index: 59; cursor: default; }
+  .catch { position: fixed; inset: 0; z-index: 59; cursor: default; }
 </style>
