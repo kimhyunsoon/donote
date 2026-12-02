@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { COLUMN_TYPES, type ColumnType } from '../lib/columns';
   import type { MenuItem } from '../lib/menu';
-  import { flip } from '../lib/motion';
+  import { flip, settledTop } from '../lib/motion';
   import { labelOf, money, own, sumOf, type CellValue, type Column, type Row, type Table } from '../lib/page';
   import { cellKey } from '../lib/table';
   import { chosen, isFiltered, type TableLook } from '../lib/table-view';
@@ -92,7 +92,7 @@
     void rows;
     void table;
     const tr = shownRow === null ? null : rowEl(shownRow);
-    if (tr && wrap) gripTop = tr.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+    if (tr && wrap) gripTop = settledTop(tr) - wrap.getBoundingClientRect().top;
   });
 
   // 손잡이의 높이를 잰 뒤에 움직인다. 움직이는 동안의 자리를 재면 손잡이가 옛 줄에 남는다

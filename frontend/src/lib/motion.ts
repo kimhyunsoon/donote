@@ -115,6 +115,12 @@ export function touch(el: Element | null | undefined): void {
   );
 }
 
+/** 자리를 옮기는 움직임이 끝났을 때의 위쪽 끝 */
+export function settledTop(el: Element): number {
+  const t = getComputedStyle(el).transform;
+  return el.getBoundingClientRect().top - (t === 'none' ? 0 : new DOMMatrixReadOnly(t).m42);
+}
+
 const playing = new WeakMap<Element, Animation>();
 
 interface Spot extends Box {
