@@ -37,4 +37,8 @@
   .one { min-width: min(320px, 100%); max-width: 560px; pointer-events: auto; animation: rise var(--t) var(--ease); }
   .stay { display: flex; align-items: center; gap: 10px; min-height: 60px; padding: 9px 10px 9px 18px; }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  /* 결과 카드가 아래 막대 위에 오는 PC 폭(DesktopShell 의 .float)에서는 카드 위로 띄운다. 카드가 없으면 --cards 가 0 이라 자리가 그대로다 */
+  @media (min-width: 1024px) and (max-width: 1319.98px) {
+    .area { bottom: calc(98px + env(safe-area-inset-bottom) + var(--cards, 0px) + min(var(--cards, 0px), 18px)); }
+  }
 </style>
