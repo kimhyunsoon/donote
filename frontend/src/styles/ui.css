@@ -91,15 +91,17 @@
   :root { --cards: 0px !important; }
 }
 
-/* 방금 바뀐 곳 */
-[data-block].lit { position: relative; animation: land var(--t-slow) var(--ease); }
-[data-block].lit::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: lit var(--t-lit) var(--ease) both; }
-tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
+/* 다른 곳에서 바뀐 곳. 뒤의 lit 이 함께 걸리면 lit 을 따른다 */
 [data-block].touched { position: relative; }
 [data-block].touched::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: touched var(--t-lit) var(--ease) both; }
 tr.touched > td { animation: touchedbg var(--t-lit) var(--ease); }
 @keyframes touched { 0% { opacity: 0; } 8% { opacity: 0.8; } 100% { opacity: 0; } }
 @keyframes touchedbg { 8% { background: var(--lit); } }
+
+/* 방금 바뀐 곳 */
+[data-block].lit { position: relative; animation: land var(--t-slow) var(--ease); }
+[data-block].lit::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: lit var(--t-lit) var(--ease) both; }
+tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 @keyframes land { from { opacity: 0.2; transform: translateY(6px); } }
 @keyframes lit { 0% { opacity: 0; } 8%, 55% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes litbg { 8%, 55% { background: var(--lit); } }

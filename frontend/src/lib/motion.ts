@@ -99,19 +99,28 @@ export function leave(node: Element, { by = 4, dim = false }: { by?: number; dim
   return { duration: 0 };
 }
 
+const touching = new WeakMap<Element, ReturnType<typeof setTimeout>>();
+
 /** 다른 곳에서 바뀐 블럭과 행을 잠시 옅게 비춘다 */
 export function touch(el: Element | null | undefined): void {
-  if (!el || duration('--t') === 0) return;
+  if (!el || duration('--t') === 0 || el.classList.contains('lit')) return;
+  clearTimeout(touching.get(el));
   el.classList.remove('touched');
   void (el as HTMLElement).offsetWidth;
   el.classList.add('touched');
-  el.addEventListener('animationend', () => el.classList.remove('touched'), { once: true });
+  // 그사이 lit 이 덮으면 끝났다는 알림이 오지 않으므로 길이로 끝낸다
+  touching.set(
+    el,
+    setTimeout(() => el.classList.remove('touched'), length('--t-lit')),
+  );
 }
 
 const playing = new WeakMap<Element, Animation>();
 
 interface Spot extends Box {
   el: HTMLElement;
+  /** 화면 안에 있었는지 */
+  seen: boolean;
 }
 
 function spots(list: HTMLElement, attr: string): Map<string, Spot> {
@@ -121,7 +130,7 @@ function spots(list: HTMLElement, attr: string): Map<string, Spot> {
     const key = el.getAttribute(attr);
     if (key === null || out.has(key)) continue;
     const r = el.getBoundingClientRect();
-    out.set(key, { el, left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height });
+    out.set(key, { el, left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height, seen: r.bottom > 0 && r.top < innerHeight });
   }
   return out;
 }
@@ -141,6 +150,8 @@ export function flip(list: HTMLElement, attr: string, { enter = false, exit = fa
     const curve = easing('--ease');
     for (const [key, now] of after) {
       const was = before.get(key);
+      // 화면 밖에서 화면 밖으로 가는 것은 움직이지 않는다
+      if (!now.seen && !was?.seen) continue;
       if (!was) {
         if (enter) now.el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: duration('--t'), easing: curve });
         continue;
@@ -155,7 +166,7 @@ export function flip(list: HTMLElement, attr: string, { enter = false, exit = fa
     const host = getComputedStyle(list).position === 'static' ? null : list;
     const box = list.getBoundingClientRect();
     for (const [key, was] of before) {
-      if (after.has(key) || was.el.isConnected) continue;
+      if (after.has(key) || was.el.isConnected || !was.seen) continue;
       const at = host ? was : { ...was, left: was.left + box.left, top: was.top + box.top };
       const copy = ghost(was.el, at, host);
       void copy
