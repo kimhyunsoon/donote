@@ -9,10 +9,16 @@ export function indentOf(b: Block): number {
   return b.indent ?? 0;
 }
 
-/** 단계를 바꾼 블럭. 0 이면 키를 뺀다 */
+/** 단계를 바꾼 블럭. 0 이면 키를 빼고, 아니면 저장된 모양처럼 t 바로 뒤에 둔다 */
 export function withIndent<T extends Block>(b: T, n: number): T {
-  const { indent: _, ...rest } = b;
-  return (n > 0 ? { ...rest, indent: Math.min(n, MAX_INDENT) } : rest) as T;
+  if (indentOf(b) === n && (n > 0 || !('indent' in b))) return b;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(b)) {
+    if (k === 'indent') continue;
+    out[k] = v;
+    if (k === 't' && n > 0) out.indent = Math.min(n, MAX_INDENT);
+  }
+  return out as T;
 }
 
 /** 보이는 단계. 앞 블럭보다 한 단계까지만 깊다 */
