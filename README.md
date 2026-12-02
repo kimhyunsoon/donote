@@ -16,6 +16,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 ```
 
 - 초기 계정: `backend/.env` 의 `INITIAL_USERNAME` / `INITIAL_PASSWORD` (users 테이블이 비어 있을 때만 쓰인다)
+- 로그인 아이디(`username`)와 화면에 보이는 이름(`name`)은 따로 있다. 이름은 처음에 아이디와 같고, 설정에서 본인 것만 바꾼다(`POST /api/auth/name`, 앞뒤 공백을 빼고 1~20자, 줄바꿈과 제어 문자 없이, '@' 로 시작하지 않으며 다른 사용자와 대소문자 구분 없이 겹치지 않음). 문서의 멘션은 사용자 번호라 이름을 바꿔도 문서는 그대로다
 - 검사: `backend` 에서 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. `frontend` 에서 `pnpm build`(svelte-check 포함)
 
 ## 문서
@@ -32,7 +33,7 @@ backend/agent-dev.sh   # 실행기(:4448). backend/.env 의 AGENT_TOKEN 이 필�
 
 맨 위 페이지의 순서는 문서가 아니라 DB 의 `page_order` 에 하나 있고 모든 사용자가 같이 본다(`backend/src/order.rs`). 거기 없는 맨 위 페이지(새로 만들었거나 요청이 만든 것)는 끝에 붙는다. 페이지의 자리는 `POST /api/pages/:id/place` 로 바꾼다. 맨 위끼리는 순서만 바뀌고, 다른 페이지 안으로 넣거나 꺼내면 부모의 page 블럭과 `parent` 를 함께 바꿔 바로 커밋한다. 사용자마다 최근에 연 페이지는 `visits` 에 남는다(`GET`, `POST /api/visits`).
 
-저장한 뒤에는 열린 화면에 소켓(`GET /api/socket`, `backend/src/socket.rs`)으로 알린다. `{"page", "blocks", "rev"}` 만 보내고 내용은 싣지 않는다. 요청의 상태나 하는 일이 바뀌면 `{"job"}`, 알림이 생기거나 읽히면 그 사용자에게만 `{"notice"}` 를 보낸다. 페이지의 이름이나 자리가 바뀌었으면 `"tree": true` 가 붙고, 지운 페이지는 `rev` 가 null 이다. 고친 탭(`X-Tab`)에는 보내지 않는다. 로그인한 같은 출처의 화면만 이을 수 있고 세션이 끝나면 끊는다. 밀린 알림은 쌓아 두지 않고 그 기기를 끊는다. 30초마다 `{}` 를 보내 이어져 있음을 알린다. 프록시는 화면이 연 주소의 Host 를 그대로 넘겨야 한다.
+저장한 뒤에는 열린 화면에 소켓(`GET /api/socket`, `backend/src/socket.rs`)으로 알린다. `{"page", "blocks", "rev"}` 만 보내고 내용은 싣지 않는다. 요청의 상태나 하는 일이 바뀌면 `{"job"}`, 알림이 생기거나 읽히면 그 사용자에게만 `{"notice"}`, 사용자 이름이 바뀌면 모두에게 `{"users": true}` 를 보낸다. 페이지의 이름이나 자리가 바뀌었으면 `"tree": true` 가 붙고, 지운 페이지는 `rev` 가 null 이다. 고친 탭(`X-Tab`)에는 보내지 않는다. 로그인한 같은 출처의 화면만 이을 수 있고 세션이 끝나면 끊는다. 밀린 알림은 쌓아 두지 않고 그 기기를 끊는다. 30초마다 `{}` 를 보내 이어져 있음을 알린다. 프록시는 화면이 연 주소의 Host 를 그대로 넘겨야 한다.
 
 저장소에 문서가 아닌 파일이 있으면 아무것도 쓰지 않는다. 옛 형식(`.md`, `.cal.json`)의 저장소는 `donote-convert` 로 바꾼다. 전후를 견준 결과가 다르면 커밋하지 않는다.
 
@@ -55,6 +56,8 @@ cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 끝난 요청은 기록만 지운다(`DELETE /api/jobs/:id`). 문서에 넣은 결과는 그대로 남고 더는 되돌릴 수 없다. 같은 대화의 다른 요청은 남아 계속 이어지고, 남은 요청이 없으면 대화도 지운다. 처리 중인 요청은 취소한 뒤에 지운다.
 
 실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다.
+
+`GET /api/claude` 는 Claude 를 쓸 수 있는지 알려 준다. `AGENT_TOKEN` 이 없으면 `off`, 실행기에 닿지 못하면 `unreachable`, 로그인 정보가 없거나 요청이 로그인 문제로 실패한 뒤 아직 다시 통과한 요청이 없으면 `login`(DB 의 `claude_login`), 나머지는 `ready` 다. 로그인이 만료돼도 로그인 정보는 남아 있을 수 있어 실행한 결과로도 본다.
 
 시험(`backend/tests/jobs.rs`)은 backend 와 실행기를 실제로 띄우고 claude 만 `tests/fake/claude.sh` 로 바꾼다.
 
@@ -118,6 +121,10 @@ PC 는 왼쪽 사이드 패널에 페이지 트리(`shell/tree/PageTree.svelte`)
 올리는 중인 파일은 화면에만 있는 블럭(`upload`)이나 글 조각(`up`)이고 저장하는 연산에서 빠진다. 다 올라가면 같은 자리의 파일이 되어 저장된다. 올리는 일은 `stores/uploads.svelte.ts` 가 하므로 다른 페이지로 옮겨 가도 이어지고, 문서에서 빠지면 멈추고 되돌리면 다시 올린다. 연결이나 로그인이 끊기면 돌아온 뒤에 이어서 올린다.
 
 요청은 `stores/requests.svelte.ts` 가 화면 바깥에서 들고 있다. AI 창의 지난 요청은 줄마다 메뉴(`shell/JobMenu.svelte`)에서 이어서 요청, 다시 하기, 되돌리기, 지우기를 고른다. 처리하는 블럭은 잠그고(`stores/locks.svelte.ts`) 진행을 보인다. 이 기기에서 보낸 것은 기억해 두어 새로 고치거나 다시 들어와도 결과 카드를 띄운다. 바뀐 블럭과 행은 `stores/lit.svelte.ts` 로 잠시 비춘다. 움직임의 길이와 속도는 `tokens.css` 에 있고 `lib/motion.ts` 가 읽는다.
+
+Claude 를 쓸 수 없으면(`login`, `unreachable`) 닫을 때까지 남는 토스트를 띄운다(`stores/claude.svelte.ts`). 들어올 때, 이 화면이 본 요청이 실패했을 때, 화면을 보는 동안 10분마다 확인하고, 다시 쓸 수 있게 되면 스스로 닫는다. 닫은 것은 새로 고치면 잊는다. 서버에 닿지 못한 확인은 Claude 의 상태로 치지 않는다. 아래 막대 위의 창이나 모바일 시트가 열려 있는 동안에는 숨긴다.
+
+보이는 사용자 이름은 `stores/users.svelte.ts` 의 목록이 정본이고 문서와 함께 온 이름은 목록에 없을 때만 쓴다. 이름이 바뀌었다는 소켓 알림을 받으면 목록과 열린 화면을 다시 읽는다. 글 칸 안의 멘션은 글 칸을 다시 그릴 때 바뀌므로 조합 중에는 그대로다.
 
 사진을 크게 보는 화면(`ui/Viewer.svelte`)은 두 틀이 함께 쓰고, 열린 페이지의 사진을 블럭 순서로 모은다(`stores/viewer.svelte.ts`). CSP 가 같은 출처만 허용하므로 이미지는 `blob:` 이나 `data:` 로 보이지 않는다.
 
