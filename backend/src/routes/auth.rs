@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
 use crate::core::{db, password};
 use crate::params;
+use crate::users::{self, Refused};
 
 /// `const { username, password } = req.body` - body 가 undefined/null 이면 TypeError
 pub fn destructure(req: &Req, first: &str) -> Result<(Option<Value>, Option<Value>), AppError> {
@@ -24,7 +25,7 @@ async fn login(req: Req) -> HResult {
         let c = db::conn();
         db::get(
             &c,
-            "SELECT id, username, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, name, password_hash FROM users WHERE username = ?",
             &db::js_arg(username.as_ref()),
         )?
     };
@@ -46,7 +47,7 @@ async fn login(req: Req) -> HResult {
         }
     });
     Ok(Reply::ok(
-        json!({ "id": user["id"], "username": user["username"] }),
+        json!({ "id": user["id"], "username": user["username"], "name": user["name"] }),
     ))
 }
 
@@ -63,11 +64,26 @@ async fn me(req: Req) -> HResult {
     let c = db::conn();
     match db::get(
         &c,
-        "SELECT id, username FROM users WHERE id = ?",
+        "SELECT id, username, name FROM users WHERE id = ?",
         params![req.user_id()],
     )? {
         Some(u) => Ok(Reply::ok(Value::Object(u))),
         None => Ok(Reply::error(401, "unauthorized")),
+    }
+}
+
+async fn rename(req: Req) -> HResult {
+    let Some(Value::String(raw)) = req.field_opt("name") else {
+        return Ok(Reply::error(400, "invalid_name"));
+    };
+    let id = req.user_id().unwrap_or(0);
+    match users::rename(id, &raw)? {
+        Ok(name) => {
+            crate::socket::users();
+            Ok(Reply::ok(json!({ "name": name })))
+        }
+        Err(Refused::Invalid) => Ok(Reply::error(400, "invalid_name")),
+        Err(Refused::Taken) => Ok(Reply::error(409, "name_taken")),
     }
 }
 
@@ -76,4 +92,5 @@ pub fn register(r: &mut Routes) {
     r.add("POST", p, "/login", None, login);
     r.add("POST", p, "/logout", Some(require_auth), logout);
     r.add("GET", p, "/me", Some(require_auth), me);
+    r.add("POST", p, "/name", Some(require_auth), rename);
 }

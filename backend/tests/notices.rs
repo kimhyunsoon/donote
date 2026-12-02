@@ -272,7 +272,7 @@ async fn notices_are_told_once() {
     let app = bootstrap::app().await.unwrap();
     db::run(
         &db::conn(),
-        "INSERT INTO users (username, password_hash) VALUES ('other', ?)",
+        "INSERT INTO users (username, password_hash, name) VALUES ('other', ?, 'other')",
         params![password::hash_sync("secret-pw")],
     )
     .unwrap();
@@ -317,7 +317,7 @@ async fn closed_to_strangers(port: u16) {
 
 async fn mentioned(a: &Device, b: &Device) {
     let (_, v) = a.call("GET", "/api/users", None).await;
-    assert_eq!(v["users"][0], json!({ "id": 2, "username": "other" }));
+    assert_eq!(v["users"][0], json!({ "id": 2, "name": "other" }));
     a.still(0).await;
 
     // 다른 사람. 글을 마저 쓰면 그 글로 보인다

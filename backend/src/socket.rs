@@ -42,8 +42,8 @@ enum Event {
     },
     /// 이 사용자의 알림
     Notice { user: i64, text: Utf8Bytes },
-    /// 요청의 상태나 하던 일이 바뀌었다
-    Job(Utf8Bytes),
+    /// 요청의 상태나 하던 일, 사용자 이름처럼 모든 화면에 알릴 것
+    All(Utf8Bytes),
     /// 끝난 세션이 있다
     Sessions,
 }
@@ -69,7 +69,13 @@ pub fn notice(user: i64, id: i64) {
 
 pub fn job(id: i64) {
     let text = json!({ "job": id }).to_string().into();
-    let _ = EVENTS.send(Arc::new(Event::Job(text)));
+    let _ = EVENTS.send(Arc::new(Event::All(text)));
+}
+
+/// 사용자 이름이 바뀌었다
+pub fn users() {
+    let text = Utf8Bytes::from_static(r#"{"users":true}"#);
+    let _ = EVENTS.send(Arc::new(Event::All(text)));
 }
 
 /// 세션을 끝낸 뒤에 부른다
@@ -225,7 +231,7 @@ async fn run(
                     Event::Changed { tab: from, .. } if from.is_some() && *from == tab => continue,
                     Event::Changed { texts, .. } => texts.as_slice(),
                     Event::Notice { user, .. } if *user != who.user => continue,
-                    Event::Notice { text, .. } | Event::Job(text) => std::slice::from_ref(text),
+                    Event::Notice { text, .. } | Event::All(text) => std::slice::from_ref(text),
                     Event::Sessions => continue,
                 };
                 for text in texts {

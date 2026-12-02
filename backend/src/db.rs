@@ -33,5 +33,12 @@ pub fn migrate() -> Result<()> {
             db::exec(&c, &format!("ALTER TABLE jobs ADD COLUMN {name} {kind}"))?;
         }
     }
+    if !db::columns(&c, "users")?.iter().any(|n| n == "name") {
+        db::exec(
+            &c,
+            "ALTER TABLE users ADD COLUMN name TEXT NOT NULL DEFAULT ''",
+        )?;
+    }
+    db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
     Ok(())
 }

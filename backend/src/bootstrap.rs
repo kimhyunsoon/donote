@@ -21,8 +21,8 @@ async fn initial_user() -> db::Result<()> {
     let c = db::conn();
     db::run(
         &c,
-        "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-        params![u.clone(), hash],
+        "INSERT INTO users (username, password_hash, name) VALUES (?, ?, ?)",
+        params![u.clone(), hash, u.clone()],
     )?;
     Ok(())
 }

@@ -24,13 +24,13 @@ pub struct Names {
 impl Names {
     pub fn load() -> Result<Names> {
         let c = db::conn();
-        let users = db::all(&c, "SELECT id, username FROM users", &[])?;
+        let users = db::all(&c, "SELECT id, name FROM users", &[])?;
         let files = db::all(&c, "SELECT id, name FROM files", &[])?;
         let text = |r: &db::Row, k: &str| db::text(r, k).map(String::from);
         Ok(Names {
             users: users
                 .iter()
-                .filter_map(|r| Some((db::int(r, "id")?, text(r, "username")?)))
+                .filter_map(|r| Some((db::int(r, "id")?, text(r, "name")?)))
                 .collect(),
             files: files
                 .iter()

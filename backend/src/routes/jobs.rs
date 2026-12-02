@@ -14,7 +14,7 @@ use crate::jobs::run::{self, blocking};
 use crate::jobs::table::{Created, New, Removed};
 use crate::jobs::worker::{self, Cancelled};
 use crate::jobs::{agent, prompt, table};
-use crate::{files, params, pending, store};
+use crate::{files, pending, store};
 
 /// 한 번에 주는 지난 요청
 const SHOWN: i64 = 30;
@@ -54,9 +54,8 @@ impl Used {
             }
         }
         for id in &self.users {
-            let sql = "SELECT username FROM users WHERE id = ?";
-            if let Some(u) = db::get(&db::conn(), sql, params![*id])? {
-                users.insert(id.to_string(), u["username"].clone());
+            if let Some(u) = crate::users::name(&db::conn(), *id)? {
+                users.insert(id.to_string(), u.into());
             }
         }
         for id in self.pages.iter().filter(|id| now.page(id).is_some()) {

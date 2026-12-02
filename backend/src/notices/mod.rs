@@ -33,11 +33,6 @@ pub fn now_text() -> String {
         .to_string()
 }
 
-pub fn username(c: &Connection, id: i64) -> Result<Option<String>> {
-    let row = db::get(c, "SELECT username FROM users WHERE id = ?", params![id])?;
-    Ok(row.and_then(|r| db::text(&r, "username").map(String::from)))
-}
-
 pub struct New<'a> {
     pub user: i64,
     pub kind: &'a str,
@@ -102,7 +97,7 @@ fn view(now: &Snapshot, names: &spots::Names, r: &Row) -> Value {
 }
 
 const SELECT: &str =
-    "SELECT n.*, u.username AS by_name FROM notices n LEFT JOIN users u ON u.id = n.by_user";
+    "SELECT n.*, u.name AS by_name FROM notices n LEFT JOIN users u ON u.id = n.by_user";
 
 fn views(rows: &[Row]) -> Result<Vec<Value>> {
     let now = pending::current().map_err(|e| DbError::msg(e.to_string()))?;

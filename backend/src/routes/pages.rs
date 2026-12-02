@@ -9,7 +9,8 @@ use crate::docs::notice::Notice;
 use crate::docs::paths::Kind;
 use crate::edits::{self, Outcome};
 use crate::jobs::run::blocking;
-use crate::{files, order, params, pending, socket, store, visits};
+use crate::users;
+use crate::{files, order, pending, socket, store, visits};
 
 /// 한 번에 보낼 수 있는 연산
 const MAX_OPS: usize = 200;
@@ -51,9 +52,8 @@ fn with_names(mut v: View) -> Result<Value, Error> {
     v.page["files"] = Value::Object(list);
     let mut names = Map::new();
     for id in &v.users {
-        let sql = "SELECT username FROM users WHERE id = ?";
-        if let Some(u) = db::get(&db::conn(), sql, params![*id])? {
-            names.insert(id.to_string(), u["username"].clone());
+        if let Some(u) = users::name(&db::conn(), *id)? {
+            names.insert(id.to_string(), u.into());
         }
     }
     v.page["users"] = Value::Object(names);

@@ -62,6 +62,20 @@ async fn login_then_documents_then_logout() {
         std::env::set_var("INITIAL_USERNAME", "tester");
         std::env::set_var("INITIAL_PASSWORD", "secret-pw");
     }
+    // 이름 칸이 없던 DB 도 올라간다
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = rusqlite::Connection::open(dir.join("donote.db")).unwrap();
+    old.execute_batch(
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')))",
+    )
+    .unwrap();
+    let hash = donote_backend::core::password::hash("secret-pw".into()).await;
+    old.execute(
+        "INSERT INTO users (username, password_hash) VALUES ('tester', ?), ('other', ?)",
+        [&hash, &hash],
+    )
+    .unwrap();
+    drop(old);
     let app = Arc::new(bootstrap::app().await.unwrap());
 
     let res = send(&app, "GET", "/api/health", None, None).await;
@@ -83,12 +97,16 @@ async fn login_then_documents_then_logout() {
     assert!(cookie_of(&res).is_none());
 
     let right = json!({ "username": "tester", "password": "secret-pw" });
-    let res = send(&app, "POST", "/api/auth/login", None, Some(right)).await;
+    let res = send(&app, "POST", "/api/auth/login", None, Some(right.clone())).await;
     assert_eq!(res.status(), 200);
     let cookie = cookie_of(&res).expect("session cookie");
 
     let res = send(&app, "GET", "/api/auth/me", Some(&cookie), None).await;
-    assert_eq!(json_of(res).await["username"], "tester");
+    let me = json_of(res).await;
+    assert_eq!(
+        (&me["username"], &me["name"]),
+        (&json!("tester"), &json!("tester"))
+    );
 
     let res = send(&app, "GET", "/api/pages", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);
@@ -114,6 +132,50 @@ async fn login_then_documents_then_logout() {
     );
     assert_eq!(page["files"]["f1"]["name"], "영수증.pdf");
     assert_eq!(page["users"]["1"], "tester");
+
+    // 이름은 본인 것만 바꾸고 로그인 아이디는 그대로다
+    let rename = |name: Value| {
+        send(
+            &app,
+            "POST",
+            "/api/auth/name",
+            Some(&cookie),
+            Some(json!({ "name": name })),
+        )
+    };
+    for bad in [
+        json!(""),
+        json!("   "),
+        json!("@수진"),
+        json!("가".repeat(21)),
+        json!("수\n진"),
+        json!(3),
+    ] {
+        assert_eq!(rename(bad.clone()).await.status(), 400, "{bad}");
+    }
+    assert_eq!(rename(json!("OTHER")).await.status(), 409);
+    let res = rename(json!("  김 수진 ")).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(json_of(res).await["name"], "김 수진");
+    assert_eq!(rename(json!("김 수진")).await.status(), 200);
+    let res = send(&app, "GET", "/api/pages/p_a", Some(&cookie), None).await;
+    assert_eq!(json_of(res).await["users"]["1"], "김 수진");
+    let res = send(&app, "GET", "/api/users", Some(&cookie), None).await;
+    assert_eq!(
+        json_of(res).await["users"],
+        json!([{ "id": 2, "name": "other" }, { "id": 1, "name": "김 수진" }])
+    );
+    let res = send(
+        &app,
+        "POST",
+        "/api/auth/name",
+        None,
+        Some(json!({ "name": "x" })),
+    )
+    .await;
+    assert_eq!(res.status(), 401);
+    let res = send(&app, "POST", "/api/auth/login", None, Some(right.clone())).await;
+    assert_eq!(json_of(res).await["name"], "김 수진");
     for path in [
         "/api/pages/p_none",
         "/api/pages/..%2fdonote.db",

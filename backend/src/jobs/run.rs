@@ -532,14 +532,10 @@ pub fn attached(c: &[Value]) -> db::Result<Vec<(String, Option<Attached>)>> {
 }
 
 fn users() -> db::Result<Vec<(i64, String)>> {
-    let rows = db::all(
-        &db::conn(),
-        "SELECT id, username FROM users ORDER BY id",
-        &[],
-    )?;
+    let rows = db::all(&db::conn(), "SELECT id, name FROM users ORDER BY id", &[])?;
     Ok(rows
         .iter()
-        .filter_map(|r| Some((db::int(r, "id")?, db::text(r, "username")?.to_string())))
+        .filter_map(|r| Some((db::int(r, "id")?, db::text(r, "name")?.to_string())))
         .collect())
 }
 

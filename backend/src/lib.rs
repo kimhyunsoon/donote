@@ -17,4 +17,5 @@ pub mod routes;
 pub mod server;
 pub mod socket;
 pub mod store;
+pub mod users;
 pub mod visits;

@@ -232,7 +232,7 @@ async fn devices_edit_together() {
         .unwrap();
     db::run(
         &db::conn(),
-        "INSERT INTO users (username, password_hash) VALUES ('other', ?)",
+        "INSERT INTO users (username, password_hash, name) VALUES ('other', ?, 'other')",
         params![password::hash_sync("secret-pw")],
     )
     .unwrap();
@@ -252,6 +252,7 @@ async fn devices_edit_together() {
     gone_and_sent(&a, &b).await;
     sessions(port).await;
     stuck(&a, &b).await;
+    renamed(&a, &b).await;
 
     // 끝낼 때 열린 소켓을 닫고 바로 끝난다
     let (mut x, mut y) = (a.open().await, b.open().await);
@@ -653,6 +654,24 @@ async fn sessions(port: u16) {
 }
 
 /// 받지 않거나 답하지 않는 기기가 다른 기기와 저장을 막지 않는다
+/// 이름이 바뀌면 모든 화면에 알린다
+async fn renamed(a: &Device, b: &Device) {
+    let (mut mine, mut theirs) = (a.open().await, b.open().await);
+    let (status, _) = a
+        .call("POST", "/api/auth/name", Some(json!({ "name": "수진" })))
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(notice(&mut theirs).await, json!({ "users": true }));
+    assert_eq!(notice(&mut mine).await, json!({ "users": true }));
+    let (_, list) = b.call("GET", "/api/users", None).await;
+    assert!(
+        list["users"]
+            .as_array()
+            .unwrap()
+            .contains(&json!({ "id": 1, "name": "수진" }))
+    );
+}
+
 async fn stuck(a: &Device, b: &Device) {
     let mut hung = a.open().await;
     let mut good = b.open().await;

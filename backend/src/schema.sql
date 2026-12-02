@@ -1,7 +1,8 @@
 CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY,
-  username      TEXT NOT NULL UNIQUE,
+  username      TEXT NOT NULL UNIQUE,     -- 로그인 아이디
   password_hash TEXT NOT NULL,            -- argon2id
+  name          TEXT NOT NULL DEFAULT '', -- 화면에 보이는 이름. 다른 사용자와 겹치지 않는다
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -146,3 +147,4 @@ CREATE TABLE IF NOT EXISTS visits (
   at      INTEGER NOT NULL,               -- ms
   PRIMARY KEY (user_id, page)
 );
+

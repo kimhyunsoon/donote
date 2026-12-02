@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::{unread, username};
+use super::unread;
 use crate::config::CONFIG;
 use crate::core::db::{self, Result, Row};
 use crate::core::{config, webpush};
@@ -143,7 +143,7 @@ impl Payload {
 fn payload(c: &rusqlite::Connection, r: &Row) -> Result<Payload> {
     let text = |k: &str| db::text(r, k).unwrap_or("").to_string();
     let by = match db::int(r, "by_user") {
-        Some(id) => username(c, id)?,
+        Some(id) => crate::users::name(c, id)?,
         None => None,
     };
     Ok(Payload {
