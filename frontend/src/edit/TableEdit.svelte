@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import { fade } from '../lib/motion';
   import { labelOf, own, type Row, type TableBlock } from '../lib/page';
   import { chosen, filterCols, filteredCells, frozenRows, isFiltered, shownRows } from '../lib/table-view';
   import type { Editor } from '../stores/editor.svelte';
@@ -104,9 +105,9 @@
     </div>
     <TableClashes {editor} table={id} />
     {#if block.view === 'calendar' && dated}
-      <CalendarEdit bind:this={calendar} {editor} block={block.id} {id} {table} {look} {rows} onadd={(cells) => add(table.rows.at(-1)?.id ?? null, cells)} {onleave} {onundo} />
+      <div in:fade><CalendarEdit bind:this={calendar} {editor} block={block.id} {id} {table} {look} {rows} onadd={(cells) => add(table.rows.at(-1)?.id ?? null, cells)} {onleave} {onundo} /></div>
     {:else}
-      <TableGrid bind:this={grid} {editor} block={block.id} {id} {table} {look} {rows} onadd={add} {onediting} {onleave} {onundo} />
+      <div in:fade><TableGrid bind:this={grid} {editor} block={block.id} {id} {table} {look} {rows} onadd={add} {onediting} {onleave} {onundo} /></div>
     {/if}
   </div>
   {#if open?.what === 'filter' && anchor}

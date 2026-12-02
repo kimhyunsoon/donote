@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { COLUMN_TYPES, type ColumnType } from '../lib/columns';
   import type { MenuItem } from '../lib/menu';
+  import { flip } from '../lib/motion';
   import { labelOf, money, own, sumOf, type CellValue, type Column, type Row, type Table } from '../lib/page';
   import { cellKey } from '../lib/table';
   import { chosen, isFiltered, type TableLook } from '../lib/table-view';
@@ -68,6 +69,30 @@
   const shownRow = $derived(gripRow !== null && rows.some((r) => r.id === gripRow) ? gripRow : null);
 
   const key = (row: string, col: string): string => `${row} ${col}`;
+
+  // 행과 열의 순서가 바뀌면 옛 자리에서 옮겨 온다. 열이 바뀌면 칸을, 행만 바뀌면 행을 옮긴다
+  const rowOrder = $derived(rows.map((r) => r.id).join(' '));
+  const colOrder = $derived(table.cols.map((c) => c.id).join(' '));
+  let seen: { rows: string; cols: string } | null = null;
+  let plays: (() => void)[] = [];
+  $effect.pre(() => {
+    const now = { rows: rowOrder, cols: colOrder };
+    untrack(() => {
+      if (seen && body && head) {
+        if (now.cols !== seen.cols) plays = [flip(head, 'data-col'), flip(body, 'data-cell')];
+        else if (now.rows !== seen.rows) plays = [flip(body, 'data-row', { enter: true })];
+      }
+      seen = now;
+    });
+  });
+  $effect(() => {
+    void rowOrder;
+    void colOrder;
+    untrack(() => {
+      for (const play of plays) play();
+      plays = [];
+    });
+  });
 
   $effect(() => {
     void rows;
@@ -518,8 +543,8 @@
   }
   /* 표까지 이어져 있어야 행에서 손잡이로 옮겨 갈 수 있다 */
   .rowgrip::after { content: ''; position: absolute; inset: -11px -17px -11px -8px; }
-  .dropline { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; }
-  .dropcol { position: absolute; top: 0; bottom: 40px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; }
+  .dropline { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); }
+  .dropcol { position: absolute; top: 0; bottom: 40px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: left var(--t-fast) var(--ease); }
   @media (hover: hover) {
     th:hover { color: var(--ink); background: var(--sel); border-radius: 4px 4px 0 0; }
   }

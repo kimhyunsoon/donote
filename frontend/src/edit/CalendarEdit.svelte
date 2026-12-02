@@ -3,6 +3,7 @@
   import { entriesOf, firstMonth, groupByDay, moved, type Entry } from '../lib/calendar';
   import { addDays, addMonths, dateLabel, dayNum, firstDay, monthGrid, monthLabel, monthOf, sameMonth, today, WEEKDAYS } from '../lib/dates';
   import type { MenuItem } from '../lib/menu';
+  import { duration, easing, flip } from '../lib/motion';
   import { labelOf, own, type Row, type Table } from '../lib/page';
   import { dateColOf, type TableLook } from '../lib/table-view';
   import type { Editor } from '../stores/editor.svelte';
@@ -49,6 +50,32 @@
   let dragged = false;
 
   const opened = $derived(open === null ? undefined : table.rows.find((r) => r.id === open?.row));
+
+  // 일정이 다른 날로 옮겨 가면 옛 자리에서 오고, 달이 바뀌면 그 쪽에서 밀려 들어온다
+  const monthKey = $derived(month.y * 12 + month.m);
+  const placed = $derived([...all.dated.map((x) => `${x.row.id}@${x.day}`), ...all.undated.map((x) => x.row.id)].join(' '));
+  let seen: { month: number; placed: string } | null = null;
+  let play: (() => void) | null = null;
+  $effect.pre(() => {
+    const now = { month: monthKey, placed };
+    untrack(() => {
+      if (seen && root) {
+        const grid = root.querySelector<HTMLElement>('.cal');
+        const by = Math.sign(now.month - seen.month) * 16;
+        if (by !== 0) play = () => grid?.animate([{ opacity: 0, transform: `translateX(${by}px)` }, { opacity: 1, transform: 'none' }], { duration: duration('--t'), easing: easing('--ease') });
+        else if (now.placed !== seen.placed) play = flip(root, 'data-entry', { enter: true });
+      }
+      seen = now;
+    });
+  });
+  $effect(() => {
+    void monthKey;
+    void placed;
+    untrack(() => {
+      play?.();
+      play = null;
+    });
+  });
 
   // 고치던 행이 다른 곳에서 지워졌다
   $effect(() => {
