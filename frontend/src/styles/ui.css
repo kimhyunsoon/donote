@@ -93,8 +93,13 @@
 
 /* 방금 바뀐 곳 */
 [data-block].lit { position: relative; animation: land var(--t-slow) var(--ease); }
-[data-block].lit::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: lit 2.6s var(--ease) both; }
-tr.lit > td, li.lit { animation: litbg 2.6s var(--ease); }
+[data-block].lit::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: lit var(--t-lit) var(--ease) both; }
+tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
+[data-block].touched { position: relative; }
+[data-block].touched::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: touched var(--t-lit) var(--ease) both; }
+tr.touched > td { animation: touchedbg var(--t-lit) var(--ease); }
+@keyframes touched { 0% { opacity: 0; } 8% { opacity: 0.8; } 100% { opacity: 0; } }
+@keyframes touchedbg { 8% { background: var(--lit); } }
 @keyframes land { from { opacity: 0.2; transform: translateY(6px); } }
 @keyframes lit { 0% { opacity: 0; } 8%, 55% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes litbg { 8%, 55% { background: var(--lit); } }
@@ -102,3 +107,7 @@ tr.lit > td, li.lit { animation: litbg 2.6s var(--ease); }
   [data-block].lit::after { animation: none; }
   tr.lit > td, li.lit { animation: none; background: var(--lit); }
 }
+
+/* 닫힌 메뉴와 창, 지운 블럭이 사라지는 동안 남는 모습 (lib/motion.ts) */
+.trace { right: auto !important; bottom: auto !important; margin: 0 !important; pointer-events: none; z-index: 150; animation: none !important; }
+.trace.shade { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: var(--dim); z-index: 140; }

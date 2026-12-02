@@ -2,11 +2,26 @@ import type { TransitionConfig } from 'svelte/transition';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
-/** tokens.css 의 길이(ms). 움직임을 줄인 화면에서는 0 */
-export function duration(token: '--t-fast' | '--t' | '--t-slow'): number {
-  if (still.matches) return 0;
-  const v = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+type Length = '--t-fast' | '--t' | '--t-slow' | '--t-lit';
+
+function token(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+/** tokens.css 의 길이(ms). 움직임을 줄여도 그대로다 */
+export function length(name: Length): number {
+  const v = token(name);
   return parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) || 0;
+}
+
+/** tokens.css 의 길이(ms). 움직임을 줄인 화면에서는 0 */
+export function duration(name: '--t-fast' | '--t' | '--t-slow'): number {
+  return still.matches ? 0 : length(name);
+}
+
+/** tokens.css 의 속도 곡선 */
+export function easing(name: '--ease' | '--ease-in'): string {
+  return token(name) || 'ease';
 }
 
 const easeOut = (t: number): number => 1 - (1 - t) ** 3;
@@ -27,5 +42,126 @@ export function unfold(node: Element): TransitionConfig {
     duration: duration('--t'),
     easing: easeOut,
     css: (t) => `overflow:hidden;height:${t * height}px;opacity:${t}`,
+  };
+}
+
+/** 그 자리에서 옅어지며 나타난다 */
+export function fade(_: Element): TransitionConfig {
+  return { duration: duration('--t'), easing: easeOut, css: (t) => `opacity:${t}` };
+}
+
+interface Box {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/** 사라지는 모습만 남기는 복사본 */
+function ghost(el: HTMLElement, at: Box, host: HTMLElement | null): HTMLElement {
+  const copy = el.cloneNode(true) as HTMLElement;
+  copy.inert = true;
+  copy.setAttribute('aria-hidden', 'true');
+  copy.removeAttribute('id');
+  for (const n of copy.querySelectorAll('[id]')) n.removeAttribute('id');
+  for (const k of Object.keys(copy.dataset)) delete copy.dataset[k];
+  copy.classList.add('trace');
+  copy.style.setProperty('position', host ? 'absolute' : 'fixed');
+  copy.style.setProperty('left', `${at.left}px`);
+  copy.style.setProperty('top', `${at.top}px`);
+  copy.style.setProperty('width', `${at.width}px`);
+  copy.style.setProperty('height', `${at.height}px`);
+  (host ?? document.body).append(copy);
+  copy.scrollTop = el.scrollTop;
+  return copy;
+}
+
+/**
+ * 메뉴와 창이 닫힐 때. out:leave|global 로 쓴다.
+ * 닫히는 동안 부품을 살려 두면 초점이 늦게 돌아와 그사이 친 키를 잃는다. 그래서 실제 칸은 바로 지우고 복사본만 사라지게 한다
+ */
+export function leave(node: Element, { by = 4, dim = false }: { by?: number; dim?: boolean } = {}): TransitionConfig {
+  const ms = duration('--t-fast');
+  const el = node as HTMLElement;
+  if (ms === 0 || !el.isConnected) return { duration: 0 };
+  const shade = dim ? document.body.appendChild(document.createElement('div')) : null;
+  if (shade) shade.className = 'trace shade';
+  const copy = ghost(el, el.getBoundingClientRect(), null);
+  const how = { duration: ms, easing: easing('--ease-in'), fill: 'forwards' as const };
+  shade?.animate([{ opacity: 1 }, { opacity: 0 }], how);
+  void copy
+    .animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${by}px)` }], how)
+    .finished.catch(() => undefined)
+    .finally(() => {
+      copy.remove();
+      shade?.remove();
+    });
+  return { duration: 0 };
+}
+
+/** 다른 곳에서 바뀐 블럭과 행을 잠시 옅게 비춘다 */
+export function touch(el: Element | null | undefined): void {
+  if (!el || duration('--t') === 0) return;
+  el.classList.remove('touched');
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add('touched');
+  el.addEventListener('animationend', () => el.classList.remove('touched'), { once: true });
+}
+
+const playing = new WeakMap<Element, Animation>();
+
+interface Spot extends Box {
+  el: HTMLElement;
+}
+
+function spots(list: HTMLElement, attr: string): Map<string, Spot> {
+  const box = list.getBoundingClientRect();
+  const out = new Map<string, Spot>();
+  for (const el of list.querySelectorAll<HTMLElement>(`[${attr}]`)) {
+    const key = el.getAttribute(attr);
+    if (key === null || out.has(key)) continue;
+    const r = el.getBoundingClientRect();
+    out.set(key, { el, left: r.left - box.left, top: r.top - box.top, width: r.width, height: r.height });
+  }
+  return out;
+}
+
+/**
+ * 자리 바꾸기. 바뀌기 전에 불러 자리를 재고, 바뀐 뒤에 돌려준 것을 부른다.
+ * 자리는 목록 안의 좌표로 재므로 그사이 화면을 굴려도 튀지 않는다.
+ * 키(attr 의 값)가 같으면 다른 칸에 새로 그려져도 옛 자리에서 온다.
+ * enter 는 새로 생긴 것을 옅게 띄우고, exit 는 없어진 것을 그 자리에서 옅게 지운다.
+ */
+export function flip(list: HTMLElement, attr: string, { enter = false, exit = false }: { enter?: boolean; exit?: boolean } = {}): () => void {
+  if (duration('--t-slow') === 0) return () => {};
+  const before = spots(list, attr);
+  return () => {
+    if (!list.isConnected) return;
+    const after = spots(list, attr);
+    const curve = easing('--ease');
+    for (const [key, now] of after) {
+      const was = before.get(key);
+      if (!was) {
+        if (enter) now.el.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { duration: duration('--t'), easing: curve });
+        continue;
+      }
+      const dx = was.left - now.left;
+      const dy = was.top - now.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      playing.get(now.el)?.cancel();
+      playing.set(now.el, now.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: duration('--t-slow'), easing: curve }));
+    }
+    if (!exit) return;
+    const host = getComputedStyle(list).position === 'static' ? null : list;
+    const box = list.getBoundingClientRect();
+    for (const [key, was] of before) {
+      if (after.has(key) || was.el.isConnected) continue;
+      const at = host ? was : { ...was, left: was.left + box.left, top: was.top + box.top };
+      const copy = ghost(was.el, at, host);
+      void copy
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration('--t'), easing: easing('--ease-in'), fill: 'forwards' })
+        .finished.catch(() => undefined)
+        .finally(() => copy.remove());
+    }
   };
 }
