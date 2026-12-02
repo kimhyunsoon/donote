@@ -73,6 +73,7 @@ const SEND: Record<string, string> = {
   gone: '참조한 페이지나 파일이 지워졌어요',
   prompt_required: '요청을 적어 주세요',
   prompt_too_long: '요청이 너무 길어요. 나눠서 보내 주세요',
+  not_found: '요청 기록이 지워졌어요. 새 요청으로 보내 주세요',
 };
 
 export function sendError(code: string): string {

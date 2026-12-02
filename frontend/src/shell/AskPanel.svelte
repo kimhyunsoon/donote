@@ -99,7 +99,7 @@
     if (box && box.offsetHeight !== from) box.animate([{ height: `${from}px` }, { height: `${box.offsetHeight}px` }], { duration: duration('--t-slow'), easing: easing('--ease') });
     play?.();
     // 지운 줄에 있던 초점은 옆 줄로 옮긴다
-    (root?.querySelector<HTMLElement>(`[data-job="${next}"] .more`) ?? root?.querySelector<HTMLElement>('.line'))?.focus({ preventScroll: true });
+    (root?.querySelector<HTMLElement>(`[data-job="${next}"] .more`) ?? root?.querySelector<HTMLElement>('.text .line'))?.focus({ preventScroll: true });
   }
 
   function note(j: Job): string {
@@ -120,8 +120,8 @@
     }
     // 글을 쓰는 중에는 커서를 옮기는 키다
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (step === 0 || (e.target as Element).closest('.line')) return;
-    const all = [...(root?.querySelectorAll<HTMLElement>('.past button:not(:disabled), .line') ?? [])];
+    if (step === 0 || (e.target as Element).closest('.text .line')) return;
+    const all = [...(root?.querySelectorAll<HTMLElement>('.past button:not(:disabled), .text .line') ?? [])];
     e.preventDefault();
     all[Math.max(0, Math.min(all.length - 1, all.indexOf(document.activeElement as HTMLElement) + step))]?.focus();
   }
@@ -188,7 +188,7 @@
               {#if j.status === 'done' || j.status === 'reverted'}
                 <Button data-changes={j.id} onclick={() => (shown = j)}>{j.changed ? '변경 보기' : '답변 보기'}</Button>
               {/if}
-              <JobMenu job={j} onpick={(what) => act(j, what)} />
+              <JobMenu job={j} revert={busy !== j.id} onpick={(what) => act(j, what)} />
             {/if}
           </div>
         {/each}
