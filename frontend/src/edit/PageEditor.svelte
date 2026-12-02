@@ -976,6 +976,7 @@
         current={current === b.id}
         picked={chosen.includes(b.id)}
         moving={drop?.ids.includes(b.id) ?? false}
+        lifted={(drop?.touch && drop.ids.includes(b.id)) ?? false}
         onwrite={(c) => editor.write(b.id, c)}
         oncheck={() => editor.toggle(b.id)}
         onkey={(e, at) => onkey(b, e, at)}

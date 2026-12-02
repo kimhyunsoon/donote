@@ -42,6 +42,8 @@
     picked: boolean;
     /** 끌고 있는 블럭 */
     moving: boolean;
+    /** 손가락으로 들어 올린 블럭 */
+    lifted?: boolean;
     onwrite: (c: Piece[]) => void;
     oncheck: () => void;
     onkey: (e: KeyboardEvent, at: Span) => void;
@@ -76,7 +78,7 @@
     oninside: () => void;
   }
   let {
-    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
+    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -159,6 +161,7 @@
 <div
   class="blk {block.t}{block.t === 'heading' ? ` disp h${block.level}` : ''} in{depth}"
   class:moving
+  class:lifted
   class:picked
   class:current
   class:lit={lit.blocks.has(block.id)}
@@ -259,6 +262,9 @@
   .h2 > .grip { top: 10px; }
   .up { padding: 5px 0; }
   .moving { opacity: 0.4; transition: opacity var(--t-fast) var(--ease); }
+  /* 길게 눌러 든 블럭은 살짝 떠오른다 */
+  .moving.lifted { opacity: 0.7; transform: translateY(-2px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  .moving.lifted::before { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--raise); box-shadow: var(--shadow); }
   .row { display: flex; align-items: flex-start; gap: 10px; transition: color var(--t) var(--ease); }
   .bullet .row, .number .row, .toggle .row { gap: 8px; }
   .inside { display: block; margin: 2px 0 2px calc(var(--indent) - 6px); padding: 2px 6px; border-radius: var(--rc); color: var(--sub); font-size: var(--fs-small); transition: background var(--t-fast) var(--ease); }

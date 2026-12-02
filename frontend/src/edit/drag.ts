@@ -2,6 +2,8 @@
 export interface Drop {
   ids: readonly string[];
   y: number;
+  /** 손가락으로 끄는 중 */
+  touch?: boolean;
 }
 
 interface Handlers {
@@ -70,7 +72,7 @@ export function dragBlock(e: PointerEvent, body: HTMLElement, ids: readonly stri
   function find(): void {
     const at = placeAt(body, y, what);
     after = at.after;
-    on.onmove({ ids, y: at.line });
+    on.onmove({ ids, y: at.line, touch });
   }
 
   // 위아래 가장자리에서는 화면을 굴린다
