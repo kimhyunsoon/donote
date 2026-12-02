@@ -75,22 +75,16 @@
   const colOrder = $derived(table.cols.map((c) => c.id).join(' '));
   let seen: { rows: string; cols: string } | null = null;
   let plays: (() => void)[] = [];
+  /** 여기서 넣은 행은 글쓰기처럼 바로 보인다 */
+  let adding = false;
   $effect.pre(() => {
     const now = { rows: rowOrder, cols: colOrder };
     untrack(() => {
       if (seen && body && head) {
         if (now.cols !== seen.cols) plays = [flip(head, 'data-col'), flip(body, 'data-cell')];
-        else if (now.rows !== seen.rows) plays = [flip(body, 'data-row', { enter: true })];
+        else if (now.rows !== seen.rows) plays = [flip(body, 'data-row', { enter: !adding })];
       }
       seen = now;
-    });
-  });
-  $effect(() => {
-    void rowOrder;
-    void colOrder;
-    untrack(() => {
-      for (const play of plays) play();
-      plays = [];
     });
   });
 
@@ -99,6 +93,16 @@
     void table;
     const tr = shownRow === null ? null : rowEl(shownRow);
     if (tr && wrap) gripTop = tr.getBoundingClientRect().top - wrap.getBoundingClientRect().top;
+  });
+
+  // 손잡이의 높이를 잰 뒤에 움직인다. 움직이는 동안의 자리를 재면 손잡이가 옛 줄에 남는다
+  $effect(() => {
+    void rowOrder;
+    void colOrder;
+    untrack(() => {
+      for (const play of plays) play();
+      plays = [];
+    });
   });
 
   function rowEl(row: string): HTMLElement | null {
@@ -123,7 +127,9 @@
 
   /** 행을 넣고 첫 내용 칸을 고친다 */
   async function add(after: string | null): Promise<void> {
+    adding = true;
     const row = onadd(after);
+    void tick().then(() => (adding = false));
     if (row === null) return;
     await tick();
     const col = table.cols.find((c) => c.t === 'content') ?? table.cols[0];
