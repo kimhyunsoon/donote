@@ -3,7 +3,7 @@ import { TAB } from '../lib/tab';
 import { network } from './network.svelte';
 import { notices } from './notices.svelte';
 import { requests } from './requests.svelte';
-import { session } from './session.svelte';
+import { session, type Me } from './session.svelte';
 import { sync, type Notice } from './sync.svelte';
 
 /** 서버는 30초마다 글을 보낸다. 이만큼 조용하면 끊긴 것으로 본다 */
@@ -95,10 +95,15 @@ class Socket {
       // 끊긴 동안 놓친 것
       sync.all();
     }
-    const got = JSON.parse(text) as Partial<Notice> & { notice?: number; job?: number };
+    const got = JSON.parse(text) as Partial<Notice> & { notice?: number; job?: number; users?: true };
     if (got.page !== undefined) sync.notice(got as Notice);
     else if (got.notice !== undefined) void notices.load(true);
     else if (got.job !== undefined) void requests.told(got.job);
+    else if (got.users) {
+      // 이름은 문서 밖에 있어 바뀌어도 페이지의 rev 가 같다
+      void this.#ask();
+      sync.all();
+    }
   }
 
   async #lost(code: number): Promise<void> {
@@ -116,7 +121,7 @@ class Socket {
 
   async #ask(): Promise<void> {
     try {
-      session.enter((await api<{ username: string }>('/api/auth/me')).username);
+      session.enter(await api<Me>('/api/auth/me'));
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 0 || e.status >= 500) await network.check();

@@ -17,6 +17,7 @@
   import type { Theme } from '../lib/theme';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import NameField from './NameField.svelte';
   import Segmented from './Segmented.svelte';
   import SettingRow from './SettingRow.svelte';
   import Toggle from './Toggle.svelte';
@@ -42,8 +43,10 @@
     onpush: (on: boolean) => void;
     ontheme: (theme: Theme) => void;
     onlogout: () => void;
+    /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
+    onrename: (name: string) => Promise<string>;
   }
-  let { push, pushNote = '', theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout }: Props = $props();
+  let { push, pushNote = '', theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 </script>
@@ -63,7 +66,7 @@
 <div class="frame" class:grouped>
   {#if show('account')}
     {@render head('account')}
-    <SettingRow label="이름">{name}</SettingRow>
+    <SettingRow label="이름"><NameField {name} onsave={onrename} /></SettingRow>
   {/if}
   {#if show('account') && grouped}
     <button type="button" class="out" onclick={onlogout}>로그아웃</button>

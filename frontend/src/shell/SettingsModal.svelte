@@ -29,7 +29,7 @@
 <Modal bind:this={modal} label="설정" wide {onclosed}>
   <div class="settings">
     <nav aria-label="설정">
-      <p class="who">{session.username}</p>
+      <p class="who">{session.name}</p>
       <div class="parts" role="tablist" aria-orientation="vertical" tabindex="-1" {onkeydown}>
         {#each PARTS as p (p.id)}
           <button type="button" role="tab" aria-selected={p.id === part} tabindex={p.id === part ? 0 : -1} class:on={p.id === part} onclick={() => (part = p.id)}><Icon name={p.icon} size={18} />{p.label}</button>

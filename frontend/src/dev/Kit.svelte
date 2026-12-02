@@ -60,6 +60,7 @@
   const COLOR_NAMES = ['조명', '목재', '정리', '페인트', '철물', '공구', '원단', '식물', '벽돌', '타일', '소품', '전기'];
   const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
 
+  let kitName = $state('수진');
   let theme = $state(currentTheme());
   let view = $state('table');
   let checked = $state(true);
@@ -345,12 +346,13 @@
       <SettingsView
         {push}
         {theme}
-        name="수진"
+        name={kitName}
         claude={{ text: '연결됐어요' }}
         backup={{ text: dateLabel('2026-12-01T04:10') }}
         onpush={(v) => (push = v)}
         ontheme={(t) => applyTheme((theme = t))}
         onlogout={() => {}}
+        onrename={async (n) => (n.trim() === '민수' ? '다른 사람이 쓰는 이름이에요' : ((kitName = n.trim()), ''))}
       />
     </section>
 

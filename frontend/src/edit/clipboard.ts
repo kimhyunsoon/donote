@@ -2,6 +2,7 @@ import { newId, ownsDocument } from '../lib/blocks';
 import { settled } from '../lib/pieces';
 import { iconCode } from '../lib/icon-text';
 import { marksOf } from '../lib/outline';
+import { users } from '../stores/users.svelte';
 import { own, titleOf, type Block, type Page, type Piece } from '../lib/page';
 
 type Names = Pick<Page, 'pages' | 'files' | 'users'>;
@@ -14,7 +15,7 @@ export function plain(pieces: readonly Piece[], names: Names): string {
   return pieces
     .map((p) => {
       if (typeof p === 'string') return p;
-      if ('user' in p) return `@${own(names.users, String(p.user)) ?? ''}`;
+      if ('user' in p) return `@${users.name(names.users, p.user) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
       if ('icon' in p) return iconCode(p.icon);

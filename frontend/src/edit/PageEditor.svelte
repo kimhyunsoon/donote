@@ -105,7 +105,7 @@
   });
   /** 고른 블럭과 그 안쪽. 옮기고 지우고 복사하는 것은 이것이다 */
   const chosen = $derived(withInside(editor.blocks, picked));
-  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
+  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.name, icon: 'user' })));
   const items = $derived(slash && slash.mark !== ':' ? filterItems(slash.mark === '/' ? BLOCK_ITEMS : names, slash.query) : []);
   const icons = $derived(slash?.mark === ':' ? emoji.find(slash.query) : []);
   const titlePieces = $derived(editor.title === '' ? [] : [editor.title]);
@@ -594,7 +594,7 @@
   function mention(s: Slash, c: readonly Piece[], what: string): void {
     const u = users.list.find((x) => String(x.id) === what);
     if (!u) return;
-    editor.knowUser(u.id, u.username);
+    editor.knowUser(u.id, u.name);
     editor.write(s.id, splice(c, s.at, s.at + 1 + s.query.length, [{ user: u.id }, ' ']));
     void go({ id: s.id, at: s.at + 2 });
   }

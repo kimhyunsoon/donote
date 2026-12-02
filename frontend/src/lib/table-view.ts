@@ -1,3 +1,4 @@
+import { users } from '../stores/users.svelte';
 import { ids, weave } from './merge';
 import { labelOf, own, piecesOf, titleOf, type CellValue, type Column, type Page, type Row, type Table } from './page';
 
@@ -65,7 +66,7 @@ export function plainCell(c: Column, v: CellValue | undefined, names: Names): st
       if (typeof p === 'string') return p;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
-      if ('user' in p) return `@${own(names.users, String(p.user)) ?? ''}`;
+      if ('user' in p) return `@${users.name(names.users, p.user) ?? ''}`;
       return 'remind' in p ? p.remind.replace('T', ' ') : '';
     })
     .join('');

@@ -7,6 +7,7 @@
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
+  import { users } from '../stores/users.svelte';
   import Icon from '../ui/Icon.svelte';
   import SettingsView, { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import UnusedFiles from './UnusedFiles.svelte';
@@ -72,6 +73,14 @@
     backup = await api<Backup>('/api/backup').catch(() => 'failed' as const);
   }
 
+  async function rename(name: string): Promise<string> {
+    const got = await users.rename(name);
+    if ('error' in got) return got.error;
+    session.name = got.name;
+    void users.load();
+    return '';
+  }
+
   async function leave(): Promise<void> {
     try {
       if (!(await logout())) toast.show('아직 저장하지 못한 글이 있어 로그아웃하지 않았어요');
@@ -91,7 +100,7 @@
     push={push.state === 'on' ? true : push.state === 'off' ? turning : null}
     pushNote={NOTES[push.state] ?? ''}
     {theme}
-    name={session.username}
+    name={session.name}
     {only}
     {grouped}
     claude={claudeStatus}
@@ -99,6 +108,7 @@
     onpush={(on) => void turn(on)}
     ontheme={(t) => applyTheme((theme = t))}
     onlogout={() => void leave()}
+    onrename={rename}
   />
 {/if}
 {#if only === undefined || only === 'files'}

@@ -70,7 +70,7 @@
   let caret = 0;
   let before: CellValue | undefined;
 
-  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.username, icon: 'user' })));
+  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.name, icon: 'user' })));
   const items = $derived(slash ? filterItems(slash.mark === '/' ? CELL_ITEMS : names, slash.query) : []);
   const busy = $derived(editing || open !== null);
 
@@ -256,7 +256,7 @@
   function mention(s: { at: number; query: string }, what: string): void {
     const u = users.list.find((x) => String(x.id) === what);
     if (!u) return;
-    editor.knowUser(u.id, u.username);
+    editor.knowUser(u.id, u.name);
     editor.setCell(at, splice(pieces, s.at, s.at + 1 + s.query.length, [{ user: u.id }, ' ']), true);
     void resume(s.at + 2);
   }

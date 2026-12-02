@@ -8,19 +8,14 @@ import { requests } from '../stores/requests.svelte';
 import { router } from '../stores/route.svelte';
 import { visits } from '../stores/visits.svelte';
 import { search } from '../stores/search.svelte';
-import { session } from '../stores/session.svelte';
+import { session, type Me } from '../stores/session.svelte';
 import { users } from '../stores/users.svelte';
 import { ApiError, api } from './api';
-
-interface Me {
-  id: number;
-  username: string;
-}
 
 export async function checkSession(): Promise<void> {
   session.state = 'checking';
   try {
-    session.enter((await api<Me>('/api/auth/me')).username);
+    session.enter(await api<Me>('/api/auth/me'));
   } catch (e) {
     if (!(e instanceof ApiError) || e.status !== 401) session.state = 'unreachable';
   }
@@ -31,7 +26,7 @@ export async function login(username: string, password: string): Promise<void> {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });
-  session.enter(me.username);
+  session.enter(me);
 }
 
 /** 저장하지 못한 글이 있으면 로그아웃하지 않고 false */

@@ -4,6 +4,7 @@
   import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
   import { clean, follow, oneLine, samePieces, slice, splice, textOf } from '../lib/pieces';
+  import { users } from '../stores/users.svelte';
   import { plain } from './clipboard';
   import Pieces from '../parts/Pieces.svelte';
   import * as dom from './dom';
@@ -89,7 +90,7 @@
         if (typeof p === 'string') return '';
         if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
-        if ('user' in p) return own(page.users, String(p.user)) ?? '';
+        if ('user' in p) return users.name(page.users, p.user) ?? '';
         if ('icon' in p) return p.icon;
         return 'up' in p ? p.up : p.remind;
       })
