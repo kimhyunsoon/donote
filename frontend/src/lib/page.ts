@@ -73,6 +73,8 @@ export interface Page extends PageName {
 
 export interface PageNode extends PageName {
   broken: boolean;
+  /** 제목과 아이콘의 해시. 열 수 없는 페이지면 null */
+  head: string | null;
   children: PageNode[];
 }
 
@@ -131,6 +133,16 @@ export function sumOf(rows: readonly Row[], c: Column): number {
 export function numbersOf(blocks: readonly Block[]): number[] {
   let n = 0;
   return blocks.map((b) => (n = b.t === 'number' ? n + 1 : 0));
+}
+
+/** 같은 부모 아래의 페이지. 이 페이지도 들어 있다 */
+export function siblings(nodes: readonly PageNode[], id: string): readonly PageNode[] {
+  if (nodes.some((n) => n.id === id)) return nodes;
+  for (const n of nodes) {
+    const found = siblings(n.children, id);
+    if (found.length > 0) return found;
+  }
+  return [];
 }
 
 /** 홈에서 이 페이지까지. 없으면 빈 목록 */

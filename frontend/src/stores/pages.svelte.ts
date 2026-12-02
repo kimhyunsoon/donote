@@ -14,6 +14,8 @@ class Pages {
   editor = $state.raw<Editor | null>(null);
   /** 방금 만든 페이지. 열리면 제목에 커서를 둔다 */
   fresh: string | null = null;
+  /** 새로 만든 페이지. 비운 채 떠나면 지운다 */
+  #scratch = new Set<string>();
   #broken = $state.raw<Page | null>(null);
   #kept = new Map<string, Editor>();
   #leaving: Promise<unknown> = Promise.resolve();
@@ -49,6 +51,10 @@ class Pages {
 
   async #close(e: Editor): Promise<void> {
     const done = await e.flush();
+    if (this.#scratch.delete(e.id) && done && e.title.trim() === '' && e.blocks.length === 0 && this.id !== e.id) {
+      await this.#discard(e.id);
+      return;
+    }
     if (e.touched) {
       e.touched = false;
       await api(`/api/pages/${e.id}/leave`, { method: 'POST' }).catch(() => (e.touched = true));
@@ -140,13 +146,33 @@ class Pages {
     }
   }
 
-  /** 맨 위에 새 페이지를 만든다. 만들지 못하면 ApiError */
-  async create(): Promise<PageName> {
+  /** 새 페이지를 맨 위의 끝이나 parent 의 끝에 만든다. 비운 채 떠나면 지운다. 만들지 못하면 ApiError */
+  async create(parent?: string): Promise<PageName> {
     const name: PageName = { id: newId('p'), title: '', icon: randomIcon() };
-    await api('/api/pages', { method: 'POST', body: JSON.stringify(name) });
+    if (parent !== undefined) await this.#kept.get(parent)?.flush();
+    await api('/api/pages', { method: 'POST', body: JSON.stringify(parent === undefined ? name : { ...name, parent }) });
+    if (parent !== undefined) void this.reload(parent);
     void library.load();
     this.fresh = name.id;
+    this.#scratch.add(name.id);
     return name;
+  }
+
+  /** 비운 채 떠난 새 페이지. 지우지 못하면 그대로 둔다 */
+  async #discard(id: string): Promise<void> {
+    try {
+      await api(`/api/pages/${id}`, { method: 'DELETE' });
+    } catch {
+      return;
+    }
+    this.#forget(id);
+    void library.load();
+    for (const other of this.ids()) void this.reload(other);
+  }
+
+  /** 이 페이지의 편집. 열려 있거나 보내지 못한 글이 남았을 때만 */
+  editorOf(id: string): Editor | null {
+    return this.#kept.get(id) ?? null;
   }
 
   /** 페이지를 지운다. 지우지 못하면 ApiError */

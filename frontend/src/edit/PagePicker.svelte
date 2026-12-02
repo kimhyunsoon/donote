@@ -15,9 +15,13 @@
     /** 고를 수 없는 페이지 하나 */
     except?: string;
     onpick: (page: PageName) => void;
+    /** 있으면 맨 위도 고를 수 있다 */
+    ontop?: () => void;
     onclose: () => void;
   }
-  let { label, anchor, without, except, onpick, onclose }: Props = $props();
+  let { label, anchor, without, except, onpick, ontop, onclose }: Props = $props();
+
+  const TOP = 'top';
 
   let query = $state('');
   let menu: Menu | undefined = $state();
@@ -34,7 +38,7 @@
   }
 
   const all = $derived(list(library.tree.nodes, []));
-  const items = $derived(filterItems(all.map((a) => a.item), query));
+  const items = $derived(filterItems([...(ontop ? [{ id: TOP, label: '맨 위', icon: 'arrow-up' as const, words: ['top'] }] : []), ...all.map((a) => a.item)], query));
 
   onMount(() => {
     void library.load();
@@ -42,6 +46,10 @@
   });
 
   function pick(id: string): void {
+    if (id === TOP) {
+      ontop?.();
+      return;
+    }
     const found = all.find((a) => a.node.id === id)?.node;
     if (found) onpick({ id: found.id, title: found.title, icon: found.icon });
   }

@@ -143,6 +143,8 @@ export class Editor {
   touched = false;
   /** 다른 곳의 변경을 넣기 전에 부르고, 돌려준 것을 넣은 뒤에 부른다 */
   around: (() => () => void) | null = null;
+  /** 바깥에서 커서를 옮길 때. 편집 화면이 있으면 그것이 맡는다 */
+  goto: ((to: Target) => void) | null = null;
 
   #saved: Block[] = [];
   #savedTables: Tables = {};
@@ -440,6 +442,16 @@ export class Editor {
     const swap = isBlank(b);
     this.#commit(this.#replace(id, ...(b && !swap ? [b, child] : [child])));
     this.#forget();
+  }
+
+  /** 맨 끝에 하위 페이지를 만든다 */
+  appendChild(name: PageName): { id: string; at: number } {
+    const child: Block = { id: newId('b'), rev: '', t: 'page', page: name.id };
+    this.#births.set(name.id, { title: name.title, icon: name.icon });
+    this.know(name);
+    this.#commit([...this.blocks, child]);
+    this.#forget();
+    return { id: child.id, at: 0 };
   }
 
   /** 비었으면 페이지 참조 블럭이 되고, 글이 있으면 글 사이에 넣는다 */

@@ -6,6 +6,7 @@ import { pages } from '../stores/pages.svelte';
 import { push } from '../stores/push.svelte';
 import { requests } from '../stores/requests.svelte';
 import { router } from '../stores/route.svelte';
+import { visits } from '../stores/visits.svelte';
 import { search } from '../stores/search.svelte';
 import { session } from '../stores/session.svelte';
 import { users } from '../stores/users.svelte';
@@ -47,6 +48,7 @@ export async function logout(): Promise<boolean> {
   users.clear();
   pages.clear();
   search.clear();
+  visits.clear();
   router.reset();
   return true;
 }

@@ -18,6 +18,9 @@
   import { toast } from './stores/toast.svelte';
   import { uploads } from './stores/uploads.svelte';
   import { viewport } from './stores/viewport.svelte';
+  import { visits } from './stores/visits.svelte';
+  import { pageActions } from './stores/page-actions.svelte';
+  import Referenced from './edit/Referenced.svelte';
   import Confirm from './ui/Confirm.svelte';
   import { viewer } from './stores/viewer.svelte';
   import Toast from './ui/Toast.svelte';
@@ -40,7 +43,10 @@
     if (session.state !== 'in') return;
     untrack(() => {
       if (view.name === 'notice') void enter(view.id);
-      else if (view.name === 'page') void pages.open(view.id);
+      else if (view.name === 'page') {
+        void pages.open(view.id);
+        visits.visit(view.id);
+      }
       else pages.leave();
     });
   });
@@ -103,5 +109,6 @@
 </div>
 {#if blocked}<OfflineScreen />{/if}
 {#if session.state === 'in' && viewer.key !== null}<Viewer />{/if}
+{#if pageActions.referenced}<Referenced list={pageActions.referenced} onclosed={() => (pageActions.referenced = null)} />{/if}
 <Confirm />
 <Toast />
