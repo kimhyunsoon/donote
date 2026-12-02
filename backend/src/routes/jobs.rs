@@ -11,7 +11,7 @@ use crate::docs::paths::Kind;
 use crate::docs::{changes, content, id_of};
 use crate::jobs::apply::{self, Reverted};
 use crate::jobs::run::{self, blocking};
-use crate::jobs::table::{Created, New};
+use crate::jobs::table::{Created, New, Removed};
 use crate::jobs::worker::{self, Cancelled};
 use crate::jobs::{agent, prompt, table};
 use crate::{files, params, pending, store};
@@ -351,6 +351,17 @@ async fn revert(req: Req) -> HResult {
     }
 }
 
+/// 끝난 요청의 기록만 지운다. 문서에 넣은 결과는 남는다
+async fn remove(req: Req) -> HResult {
+    let id = id_of_job(&req);
+    let done = blocking(move || Ok(table::remove(id)?));
+    Ok(match done.await.map_err(internal)? {
+        Removed::Done => Reply::ok(json!({ "ok": true })),
+        Removed::Missing => Reply::error(404, "not_found"),
+        Removed::Active => Reply::error(409, "active"),
+    })
+}
+
 async fn diff(req: Req) -> HResult {
     let Some(commit) = table::get(id_of_job(&req))?.and_then(|j| j.commit) else {
         return Ok(Reply::error(404, "not_found"));
@@ -389,6 +400,7 @@ pub fn register(r: &mut Routes) {
     r.add("POST", "", "/api/jobs/:id/cancel", auth, cancel);
     r.add("POST", "", "/api/jobs/:id/retry", auth, retry);
     r.add("POST", "", "/api/jobs/:id/revert", auth, revert);
+    r.add("DELETE", "", "/api/jobs/:id", auth, remove);
     r.add("GET", "", "/api/jobs/:id/diff", auth, diff);
     r.add("GET", "", "/api/claude", auth, claude);
 }

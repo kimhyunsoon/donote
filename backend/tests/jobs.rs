@@ -1230,6 +1230,68 @@ fn reverts() {
 }
 
 #[test]
+fn finished_requests_are_removed() {
+    let s = Server::new();
+    let job = s.run(
+        "고쳐",
+        &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 고쳤어요"],
+    );
+    assert_eq!(job["changed"], true);
+    let thread = job["threadId"].as_i64();
+    s.steps(&["say 둘째"]);
+    let second = s.end(&s.ask("둘째", thread))["job"].clone();
+    assert!(!s.events(&job).is_empty());
+    let path = format!("/api/jobs/{}", job["id"]);
+
+    // 기록만 지우고 문서는 그대로 둔다
+    let before = s.head();
+    assert_eq!(s.call("DELETE", &path, None).0, 200);
+    assert_eq!(s.head(), before);
+    assert!(s.text(TODO_PATH).contains("[\"일\"]"));
+    assert_eq!(s.call("GET", &path, None).0, 404);
+    assert_eq!(s.call("GET", &format!("{path}/diff"), None).0, 404);
+    assert_eq!(s.revert(&job).1["error"], "nothing_to_revert");
+    assert!(s.events(&job).is_empty());
+    let ids: Vec<Value> = s.get("/api/jobs")["jobs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|j| j["id"].clone())
+        .collect();
+    assert_eq!(ids, vec![second["id"].clone()]);
+    assert_eq!(s.call("DELETE", &path, None).0, 404);
+
+    // 뒤의 요청은 남아 같은 대화로 이어진다
+    s.steps(&["say 셋째"]);
+    let third = s.end(&s.ask("셋째", thread))["job"].clone();
+    assert_eq!(
+        (&third["status"], third["threadId"].as_i64()),
+        (&json!("done"), thread)
+    );
+
+    // 대화의 요청을 모두 지우면 대화도 없어진다
+    for j in [&second, &third] {
+        assert_eq!(
+            s.call("DELETE", &format!("/api/jobs/{}", j["id"]), None).0,
+            200
+        );
+    }
+    let body = json!({ "c": ["넷째"], "thread": thread });
+    assert_eq!(s.call("POST", "/api/jobs", Some(body)).0, 404);
+
+    // 끝나지 않은 것은 지우지 않는다
+    s.steps(&["hold; say 네"]);
+    let busy = s.ask("기다려", None);
+    s.wait_call(1);
+    let path = format!("/api/jobs/{}", busy["id"]);
+    let (status, v) = s.call("DELETE", &path, None);
+    assert_eq!((status, &v["error"]), (409, &json!("active")));
+    s.go();
+    assert_eq!(s.end(&busy)["job"]["status"], "done");
+    assert_eq!(s.call("DELETE", &path, None).0, 200);
+}
+
+#[test]
 fn only_known_callers() {
     let s = Server::new();
     let agent = s.ports[1];

@@ -52,6 +52,8 @@ cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 
 요청 글에 직접 넣은 이미지, PDF, 글 파일(UTF-8)만 사본의 `files/` 에 복사해 읽게 한다. 다른 종류는 이름만 준다. 웹을 보는 동안에는 치우고 끝나면 사본째 지운다. 이어서 요청할 때만 앞의 대화를 잇는다.
 
+끝난 요청은 기록만 지운다(`DELETE /api/jobs/:id`). 문서에 넣은 결과는 그대로 남고 더는 되돌릴 수 없다. 같은 대화의 다른 요청은 남아 계속 이어지고, 남은 요청이 없으면 대화도 지운다. 처리 중인 요청은 취소한 뒤에 지운다.
+
 실행기는 claude 를 정해진 옵션으로만 실행한다. 문서를 보는 실행(Read, Write, Edit, Glob, Grep)과 웹을 보는 실행(WebSearch, WebFetch)은 따로 돈다. 문서를 지우는 도구는 없고, 응답의 `remove` 에 적힌 문서를 서버가 지운다. claude 에 주는 규칙은 `backend/agent/rules.md` 이고, 이미 시작한 대화에는 처음 규칙이 그대로 쓰인다.
 
 시험(`backend/tests/jobs.rs`)은 backend 와 실행기를 실제로 띄우고 claude 만 `tests/fake/claude.sh` 로 바꾼다.

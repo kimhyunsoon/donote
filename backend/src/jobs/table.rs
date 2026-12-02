@@ -183,6 +183,38 @@ pub fn cancel_queued(id: i64, why: &str) -> Result<bool> {
     Ok(done)
 }
 
+pub enum Removed {
+    Done,
+    Missing,
+    /// 끝나지 않은 것은 지우지 않는다
+    Active,
+}
+
+/// 끝난 요청의 기록을 지운다. 문서는 그대로다. 대화에 남은 요청이 없으면 대화도 지운다
+pub fn remove(id: i64) -> Result<Removed> {
+    let c = db::conn();
+    let out = db::transaction(&c, |c| {
+        let sql = "SELECT thread_id, status FROM jobs WHERE id = ?";
+        let Some(r) = db::get(c, sql, params![id])? else {
+            return Ok(Removed::Missing);
+        };
+        if matches!(db::text(&r, "status"), Some("queued" | "running")) {
+            return Ok(Removed::Active);
+        }
+        db::run(c, "DELETE FROM job_events WHERE job_id = ?", params![id])?;
+        db::run(c, "DELETE FROM jobs WHERE id = ?", params![id])?;
+        let thread = db::int(&r, "thread_id");
+        let sql = "DELETE FROM threads WHERE id = ? AND NOT EXISTS (SELECT 1 FROM jobs WHERE thread_id = ?)";
+        db::run(c, sql, params![thread, thread])?;
+        Ok::<_, db::DbError>(Removed::Done)
+    });
+    drop(c);
+    if let Ok(Removed::Done) = out {
+        socket::job(id);
+    }
+    out
+}
+
 pub fn reverted(id: i64) -> Result<()> {
     let sql = "UPDATE jobs SET status = 'reverted' WHERE id = ?";
     db::run(&db::conn(), sql, params![id])?;
