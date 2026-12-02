@@ -251,8 +251,12 @@
     const to = target;
     end();
     if (list?.hasPointerCapture(e.pointerId)) list.releasePointerCapture(e.pointerId);
-    // 끈 뒤의 누름은 페이지를 열지 않는다
-    if (id) moved = true;
+    // 끈 뒤의 누름은 페이지를 열지 않는다. 시트가 링크를 먼저 받으므로 창에서 먼저 막는다
+    if (id) {
+      moved = true;
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+    }
     if (!id || !to) return;
     void place(id, to);
   }
@@ -302,6 +306,10 @@
   // 끈 뒤의 누름은 페이지를 열지 않는다
   function onclickcapture(e: MouseEvent): void {
     if (!moved) return;
+    swallow(e);
+  }
+
+  function swallow(e: MouseEvent): void {
     moved = false;
     e.preventDefault();
     e.stopPropagation();
@@ -337,6 +345,7 @@
       data-node={n.id}
       class:here={n.id === here}
       class:held={n.id === dragging}
+      class:lifted={n.id === dragging && held?.touch === true}
       class:into={target?.id === n.id && target.where === 'in'}
       class:on={open?.id === n.id || renaming === n.id}
       style:padding-left="{4 + r.depth * STEP}px"
@@ -399,6 +408,7 @@
   .here { background: var(--sel); }
   .here .name { color: var(--ink); font-weight: 600; }
   .held { opacity: 0.4; }
+  .lifted { opacity: 0.7; background: var(--raise); box-shadow: var(--shadow); transform: translateY(-2px); transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
   .into { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--acc); }
   .fold, .face, .tools button { display: grid; place-items: center; flex-shrink: 0; border-radius: var(--rc); color: var(--sub); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .fold { width: 22px; height: 26px; }
