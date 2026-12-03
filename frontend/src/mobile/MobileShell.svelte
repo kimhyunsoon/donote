@@ -132,6 +132,11 @@
     pointer-events: none;
   }
   header > :global(*) { pointer-events: auto; }
+  /* 설치 앱은 상태바 밑을 흐리게 그린다. 그 흐림에 걸리지 않게 헤더와 본문의 시작을 조금 더 내린다 */
+  @media (display-mode: standalone) {
+    header { padding-top: calc(18px + env(safe-area-inset-top)); }
+    main { padding-top: calc(74px + env(safe-area-inset-top)); scroll-padding-top: calc(70px + env(safe-area-inset-top)); }
+  }
   .brand, .pick > :global(.seg) { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
   .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
   .pick > :global(.seg) { border-radius: 22px; padding: 4px; }

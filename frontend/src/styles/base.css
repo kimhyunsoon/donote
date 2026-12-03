@@ -3,6 +3,10 @@ html, body { height: 100%; }
 html { font-size: 15px; -webkit-text-size-adjust: 100%; }
 /* 앱처럼 쓰도록 화면 확대(핀치, 두 번 탭)는 막는다. 사진 보기는 확대를 직접 처리한다 */
 html { touch-action: pan-x pan-y; }
+/* iOS 설치 앱은 상태바가 투명할 때 문서 높이를 상태바만큼 줄여 아래가 빈다. 바닥을 화면 끝까지 잡는다 */
+@media (display-mode: standalone) {
+  html { min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px))); }
+}
 body {
   margin: 0;
   overflow: hidden;
