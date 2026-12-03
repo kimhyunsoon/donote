@@ -825,11 +825,11 @@
   function askBlocks(list: readonly Block[]): Promise<boolean> {
     const only = list.length === 1 ? list[0] : undefined;
     if (only?.t === 'page') return pageActions.ask(only.page, titleOf(editor.page.pages[only.page] ?? { title: '' }));
-    if (only) return confirm.ask({ title: '이 표를 지울까요', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
+    if (only) return confirm.ask({ title: '이 표를 지울까요?', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
     const inner = list.reduce((n, b) => (b.t === 'page' ? n + 1 + pageActions.inside(b.page) : n), 0);
     const tables = list.filter((b) => b.t === 'table').length;
     const what = [inner > 0 ? `페이지 ${inner}개` : '', tables > 0 ? `표 ${tables}개` : ''].filter((x) => x !== '').join(', ');
-    return confirm.ask({ title: `블럭 ${list.length}개를 지울까요`, detail: `${what}의 내용도 함께 지워져요.`, action: '지우기', danger: true });
+    return confirm.ask({ title: `블럭 ${list.length}개를 지울까요?`, detail: `${what}의 내용도 함께 지워져요.`, action: '지우기', danger: true });
   }
 
   async function remove(ids: readonly string[]): Promise<void> {

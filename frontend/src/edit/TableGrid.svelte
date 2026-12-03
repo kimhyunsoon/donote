@@ -215,7 +215,7 @@
     const n = table.rows.filter((r) => cellKey(own(r, col.id)) !== '').length;
     const name = labelOf(col);
     const detail = n > 0 ? `${name} 열의 칸 ${n}개가 함께 지워져요.` : `${name} 열에는 적은 것이 없어요.`;
-    if (!(await confirm.ask({ title: '이 열을 지울까요', detail, action: '지우기', danger: true }))) {
+    if (!(await confirm.ask({ title: '이 열을 지울까요?', detail, action: '지우기', danger: true }))) {
       headEl(col.id)?.focus();
       return;
     }

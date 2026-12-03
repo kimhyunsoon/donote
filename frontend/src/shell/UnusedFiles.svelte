@@ -23,7 +23,7 @@
   }
 
   async function remove(f: StoredFile): Promise<void> {
-    if (!(await confirm.ask({ title: '이 파일을 지울까요', detail: `${f.name} 을 지우면 되돌릴 수 없어요.`, action: '지우기', danger: true }))) return;
+    if (!(await confirm.ask({ title: '이 파일을 지울까요?', detail: `${f.name} 을 지우면 되돌릴 수 없어요.`, action: '지우기', danger: true }))) return;
     const before = list;
     list = list?.filter((x) => x.id !== f.id) ?? null;
     try {

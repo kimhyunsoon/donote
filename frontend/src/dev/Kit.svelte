@@ -105,12 +105,12 @@
   }
 
   async function removeColumn(): Promise<void> {
-    const yes = await confirm.ask({ title: '이 열을 지울까요', detail: '구매 표의 금액 12개가 함께 지워져요.', action: '지우기', danger: true });
+    const yes = await confirm.ask({ title: '이 열을 지울까요?', detail: '구매 표의 금액 12개가 함께 지워져요.', action: '지우기', danger: true });
     say(yes ? '열을 지웠어요' : '그대로 두었어요');
   }
 
   async function removeKind(k: Kind): Promise<void> {
-    if (await confirm.ask({ title: `${k.name} 을 지울까요`, detail: '이 구분을 쓰던 칸은 비워져요.', action: '지우기', danger: true })) kinds = kinds.filter((x) => x.id !== k.id);
+    if (await confirm.ask({ title: `${k.name} 을 지울까요?`, detail: '이 구분을 쓰던 칸은 비워져요.', action: '지우기', danger: true })) kinds = kinds.filter((x) => x.id !== k.id);
   }
 </script>
 
@@ -295,7 +295,7 @@
 
     <section>
       <h2 class="lab">확인 모달</h2>
-      <div class="pop modal"><ConfirmBody question={{ title: '이 열을 지울까요', detail: '구매 표의 금액 12개가 함께 지워져요.', action: '지우기', danger: true }} onanswer={() => {}} /></div>
+      <div class="pop modal"><ConfirmBody question={{ title: '이 열을 지울까요?', detail: '구매 표의 금액 12개가 함께 지워져요.', action: '지우기', danger: true }} onanswer={() => {}} /></div>
       <div class="gap"><Button onclick={() => void removeColumn()}>직접 띄워 보기</Button></div>
     </section>
 

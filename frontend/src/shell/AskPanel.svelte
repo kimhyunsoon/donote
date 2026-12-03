@@ -85,7 +85,7 @@
   async function remove(j: Job): Promise<void> {
     const detail =
       j.status === 'done' && j.changed ? '요청과 답변 기록만 지워요. 문서에 넣은 내용은 그대로 남고 더는 되돌릴 수 없어요.' : '요청과 답변 기록이 지워져요.';
-    if (!(await confirm.ask({ title: '이 요청을 지울까요', detail, action: '지우기', danger: true }))) return;
+    if (!(await confirm.ask({ title: '이 요청을 지울까요?', detail, action: '지우기', danger: true }))) return;
     const at = rows.findIndex((r) => r.id === j.id);
     const next = (rows[at + 1] ?? rows[at - 1])?.id;
     const play = past && !shown ? flip(past, 'data-job', { exit: true }) : undefined;

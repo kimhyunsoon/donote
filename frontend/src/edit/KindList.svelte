@@ -13,7 +13,7 @@
   async function remove(k: Kind): Promise<void> {
     const rows = own(editor.tables, table)?.rows ?? [];
     const used = rows.filter((r) => own(r, col) === k.id).length;
-    const yes = used === 0 || (await confirm.ask({ title: '이 구분을 지울까요', detail: `${k.name} 구분인 칸 ${used}개가 비워져요.`, action: '지우기', danger: true }));
+    const yes = used === 0 || (await confirm.ask({ title: '이 구분을 지울까요?', detail: `${k.name} 구분인 칸 ${used}개가 비워져요.`, action: '지우기', danger: true }));
     if (yes) editor.setKinds(table, col, kinds.filter((x) => x.id !== k.id));
   }
 </script>
