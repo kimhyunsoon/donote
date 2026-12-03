@@ -164,7 +164,9 @@
   }
   a > span, .here > span { overflow: hidden; text-overflow: ellipsis; }
   .home, .more { flex-shrink: 0; min-width: 0; }
-  .home a { padding: 0 4px; margin: 0 -4px; }
+  /* 홈 로고는 홈 화면의 로고와 같은 자리와 색이다 */
+  .home a { padding: 0 4px; margin: 0 -4px; color: var(--ink); }
+  .pill.logo { padding-left: 12px; }
   .fold { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); margin: 0 -8px; border-radius: var(--rc); color: var(--sub); transition: background-color var(--t-fast) var(--ease); }
   .fold[aria-expanded='true'] { background: var(--sel); }
   @media (hover: hover) {
