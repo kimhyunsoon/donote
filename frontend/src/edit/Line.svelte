@@ -265,6 +265,15 @@
     if (!at) return;
     onkey?.(e, at);
     if (e.defaultPrevented) return;
+    // 조각 곁에서는 브라우저마다 커서가 멈추거나 조각 여럿을 건너뛰어 직접 한 칸씩 옮긴다
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && at.from === at.to && el && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      const left = e.key === 'ArrowLeft';
+      if (textOf(dom.read(el))[left ? at.from - 1 : at.from] === '￼') {
+        e.preventDefault();
+        dom.select(el, left ? at.from - 1 : at.from + 1);
+        return;
+      }
+    }
     // 조각을 지우는 법이 브라우저마다 달라 직접 지운다
     if ((e.key === 'Backspace' || e.key === 'Delete') && at.from === at.to && !e.altKey && !e.metaKey) {
       const from = e.key === 'Backspace' ? at.from - 1 : at.from;
