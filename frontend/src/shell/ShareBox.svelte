@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { ApiError, api } from '../lib/api';
+  import { unfold } from '../lib/motion';
   import { shareHref } from '../lib/share';
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
@@ -15,6 +16,10 @@
 
   const url = $derived(token ? shareHref(token) : '');
 
+  /** 켜고 끌 때만 주소 칸이 펴지고 접힌다. 열 때 이미 켜져 있으면 그대로 보인다 */
+  let toggled = false;
+  const grow = (node: Element) => (toggled ? unfold(node) : { duration: 0 });
+
   onMount(async () => {
     try {
       token = (await api<{ token: string | null }>(`/api/pages/${id}/share`)).token;
@@ -25,6 +30,7 @@
 
   async function set(on: boolean): Promise<void> {
     busy = true;
+    toggled = true;
     try {
       token = (await api<{ token: string | null }>(`/api/pages/${id}/share`, { method: 'POST', body: JSON.stringify({ on }) })).token;
     } catch (e) {
@@ -54,11 +60,13 @@
     <Toggle label="공유 켜기" checked={!!token} disabled={busy || token === undefined} onchange={(on) => void set(on)} />
   </div>
   {#if token}
-    <div class="addr">
-      <input bind:this={field} readonly value={url} aria-label="공유 주소" onfocus={(e) => e.currentTarget.select()} />
-      <Button onclick={() => void copy()}>복사</Button>
+    <div class="on" transition:grow>
+      <div class="addr">
+        <input bind:this={field} readonly value={url} aria-label="공유 주소" onfocus={(e) => e.currentTarget.select()} />
+        <Button onclick={() => void copy()}>복사</Button>
+      </div>
+      <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요</p>
     </div>
-    <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요</p>
   {/if}
 </div>
 
@@ -68,6 +76,7 @@
   .grow { flex: 1; min-width: 0; }
   .label { font-weight: 500; }
   .small { font-size: var(--fs-small); }
+  .on { display: flex; flex-direction: column; gap: 10px; }
   .addr { display: flex; gap: 8px; }
   input { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: var(--fs-small); }
   input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
