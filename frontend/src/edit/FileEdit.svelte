@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { fileUrl, isImage, MIN_THUMB, opensInline, saveUrl } from '../lib/files';
+  import { fade } from '../lib/motion';
   import { own, type FileBlock, type Page } from '../lib/page';
   import FileChip from '../parts/FileChip.svelte';
   import Thumb from '../parts/Thumb.svelte';
@@ -103,7 +104,8 @@
   {/if}
 {/snippet}
 
-<div class="holder" role="presentation" bind:this={frame} onkeydown={key}>
+<!-- 올리던 블럭이 파일이 되면 옅게 나타난다 -->
+<div class="holder" role="presentation" bind:this={frame} onkeydown={key} in:fade>
   {#if thumb && file}
     <div class="thumb" class:pulling={pulled !== null} class:small={width < SMALL} bind:clientWidth={width}>
       <Thumb bind:img id={block.file} {file} width={pulled ?? block.w} tabindex={-1} onfail={() => (failed = block.file)} />
