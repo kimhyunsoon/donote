@@ -108,7 +108,9 @@
 /* 다른 곳에서 바뀐 곳. 뒤의 lit 이 함께 걸리면 lit 을 따른다 */
 [data-block].touched { position: relative; }
 [data-block].touched::after { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--lit); pointer-events: none; animation: touched var(--t-lit) var(--ease) both; }
-tr.touched > td { animation: touchedbg var(--t-lit) var(--ease); }
+tr.touched > td, td.touched, :where([data-cell]).touched, li.touched { animation: touchedbg var(--t-lit) var(--ease); }
+.ev.touched { animation: touchedev var(--t-lit) var(--ease); }
+@keyframes touchedev { 8% { box-shadow: 0 0 0 3px var(--lit); } }
 @keyframes touched { 0% { opacity: 0; } 8% { opacity: 0.8; } 100% { opacity: 0; } }
 @keyframes touchedbg { 8% { background: var(--lit); } }
 

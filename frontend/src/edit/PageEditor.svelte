@@ -146,11 +146,36 @@
     };
   });
 
+  /** 표마다 행마다 칸의 값 */
+  function cellShapes(): Map<string, Map<string, string>> {
+    const out = new Map<string, Map<string, string>>();
+    for (const [id, t] of Object.entries(editor.tables)) {
+      if (!t) continue;
+      for (const r of t.rows) out.set(`${id} ${r.id}`, new Map(t.cols.map((c) => [c.id, JSON.stringify(own(r, c.id) ?? null)])));
+    }
+    return out;
+  }
+
+  /** 다른 곳에서 바뀐 칸을 비춘다. 칸이 보이지 않는 캘린더와 목록에서는 그 행을 비춘다 */
+  function touchCells(before: Map<string, Map<string, string>>): void {
+    for (const [key, now] of cellShapes()) {
+      const was = before.get(key);
+      if (!was) continue;
+      const row = key.slice(key.indexOf(' ') + 1);
+      const changed = [...now].filter(([col, v]) => was.has(col) && was.get(col) !== v).map(([col]) => col);
+      if (changed.length === 0) continue;
+      const cells = changed.flatMap((col) => [...document.querySelectorAll(`[data-cell="${CSS.escape(row)} ${CSS.escape(col)}"]`)]);
+      for (const el of cells) touch(el);
+      if (cells.length === 0) for (const el of document.querySelectorAll(`[data-entry="${CSS.escape(row)}"], li[data-row="${CSS.escape(row)}"]`)) touch(el);
+    }
+  }
+
   /** 다른 곳의 변경이 들어와도 쓰던 자리, 고른 것, 열린 메뉴, 굴린 자리를 지킨다 */
   function around(): () => void {
     const place = body ? keepPlace(body) : undefined;
     const play = body ? flip(body, 'data-block', { enter: true, exit: true }) : undefined;
     const shapes = new Map(editor.blocks.map((b) => [b.id, JSON.stringify(b)]));
+    const cellsBefore = cellShapes();
     const order = editor.blocks.map((b) => b.id);
     const chosen = picked;
     const textIn = (id: string): string | null => {
@@ -186,6 +211,7 @@
         place?.();
         play?.();
         for (const b of editor.blocks) if (shapes.has(b.id) && shapes.get(b.id) !== JSON.stringify(b)) touch(rows[b.id]?.element());
+        touchCells(cellsBefore);
         if (!row || !(at instanceof HTMLElement) || document.activeElement === at) return;
         if (at.isConnected) {
           // 자리를 옮기면 초점이 빠진다
