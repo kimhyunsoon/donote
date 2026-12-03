@@ -367,12 +367,12 @@
   .head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
   .head b { padding: 0 8px 0 6px; font-weight: 600; font-size: var(--fs-body); }
   .head :global(button) { gap: 6px; }
-  .day { position: relative; padding-bottom: 8px; outline: none; }
+  .day { position: relative; padding-bottom: 8px; outline: none; transition: background-color var(--t-fast) var(--ease); }
   .day:focus { outline: 2px solid var(--focus); outline-offset: -2px; }
   .target { background: var(--sel); }
   .no { display: inline-grid; align-items: center; height: 22px; }
   .o > .ev { opacity: 0.6; }
-  .ev { width: 100%; text-align: left; touch-action: none; }
+  .ev { width: 100%; text-align: left; touch-action: none; transition: opacity var(--t) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .ev:focus-visible { outline-offset: 1px; }
   .ev.open { box-shadow: 0 0 0 2px var(--ink); }
   .done { text-decoration: line-through; opacity: 0.6; }

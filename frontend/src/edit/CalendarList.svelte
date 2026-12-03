@@ -177,6 +177,7 @@
   .grid .on { background: var(--sel); }
   .dots { display: flex; align-items: center; gap: 3px; height: 8px; }
   .dots i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(20, 21, 22, 0.16); }
+  .dots i { transition: opacity var(--t) var(--ease); }
   .dots .done { opacity: 0.5; }
   .more { color: var(--sub); font-size: var(--fs-tiny); line-height: 8px; }
   h3 { margin: 18px 0 4px; color: var(--sub); font-size: var(--fs-small); }
@@ -189,7 +190,7 @@
   .bar { align-self: stretch; width: 4px; flex-shrink: 0; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(20, 21, 22, 0.08); }
   .time { flex-shrink: 0; min-width: 3em; font-size: var(--fs-small); }
   .main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; transition: color var(--t) var(--ease); }
   .done { color: var(--sub); text-decoration: line-through; }
   .tags { display: flex; flex-wrap: wrap; gap: 4px; }
   .amount { flex-shrink: 0; font-size: var(--fs-menu); }

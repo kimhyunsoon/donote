@@ -573,8 +573,9 @@
   }
   /* 표까지 이어져 있어야 행에서 손잡이로 옮겨 갈 수 있다 */
   .rowgrip::after { content: ''; position: absolute; inset: -11px -17px -11px -8px; }
-  .dropline { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); }
-  .dropcol { position: absolute; top: 0; bottom: 40px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: left var(--t-fast) var(--ease); }
+  .dropline { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); animation: show var(--t-fast) var(--ease); }
+  .dropcol { position: absolute; top: 0; bottom: 40px; width: 3px; margin-left: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: left var(--t-fast) var(--ease); animation: show var(--t-fast) var(--ease); }
+  @keyframes show { from { opacity: 0; } }
   @media (hover: hover) {
     th:hover { color: var(--ink); background: var(--sel); border-radius: 4px 4px 0 0; }
   }

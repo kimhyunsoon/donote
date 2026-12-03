@@ -1070,7 +1070,8 @@
   .clash { margin-top: 14px; }
   .body { position: relative; z-index: 0; outline: none; margin-top: 26px; font-size: var(--fs-body); }
   .picking { user-select: none; -webkit-user-select: none; }
-  .drop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); }
+  .drop { position: absolute; left: 0; right: 0; height: 3px; margin-top: -1.5px; border-radius: 2px; background: var(--acc); pointer-events: none; transition: top var(--t-fast) var(--ease); animation: show var(--t-fast) var(--ease); }
+  @keyframes show { from { opacity: 0; } }
   .rest { display: block; width: 100%; min-height: 34vh; cursor: text; }
   .rest:focus-visible { outline: none; }
   .pad { padding: 6px; }
