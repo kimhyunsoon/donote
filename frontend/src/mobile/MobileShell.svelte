@@ -116,7 +116,8 @@
 {/if}
 
 <style>
-  .shell { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  /* 화면 자판이 올라오면 화면을 밀어 올리지 않고 보이는 영역에 맞춰 줄어든다 */
+  .shell { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100%); display: flex; flex-direction: column; }
   header, main, .bottom { width: 100%; max-width: 720px; margin: 0 auto; }
   /* 헤더는 바탕 없이 본문 위에 떠 있고, 경로와 버튼만 띠와 원으로 보인다 */
   header {
