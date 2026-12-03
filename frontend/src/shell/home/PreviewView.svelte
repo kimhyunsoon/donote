@@ -43,7 +43,9 @@
     void library.tree;
     void count;
     untrack(() => {
-      if (root) play = flip(root, 'data-card');
+      // 처음 그린 뒤에 생기고 없어지는 카드만 옅게 오고 간다
+      const shown = root?.querySelector('[data-card]') != null;
+      if (root) play = flip(root, 'data-card', { enter: shown, exit: shown });
     });
   });
   $effect(() => {
