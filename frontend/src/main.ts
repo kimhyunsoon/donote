@@ -14,6 +14,11 @@ else {
   window.addEventListener('hashchange', () => location.reload());
 }
 
+// iOS 는 touch-action 과 viewport 를 두고도 핀치로 화면을 확대한다
+for (const type of ['gesturestart', 'gesturechange']) {
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+
 // 홈 화면 설치용. 개발 서버에서는 새로고침을 방해하지 않게 등록하지 않는다
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   void navigator.serviceWorker.register('/sw.js');
