@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flip } from 'svelte/animate';
   import { isActive, keptNote, noteOf, type Job } from '../lib/job';
-  import { duration, rise } from '../lib/motion';
+  import { duration, fade, leave, rise } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
   import { pages } from '../stores/pages.svelte';
@@ -41,6 +41,8 @@
     return () => timers.forEach(clearTimeout);
   });
 
+  const phaseOf = (j: Job): string => (isActive(j) ? 'going' : j.status === 'done' ? (j.changed ? 'changed' : 'answer') : 'failed');
+
   async function revert(j: Job): Promise<void> {
     reverting = j.id;
     await requests.revert(j);
@@ -64,7 +66,9 @@
   onfocusout={() => (over = false)}
 >
   {#each list as j (j.id)}
-    <div animate:flip={{ duration: duration('--t') }} in:rise out:rise>
+    <div animate:flip={{ duration: duration('--t') }} in:rise out:leave={{ by: 10 }}>
+      <!-- 진행이 결과로 바뀌면 새 카드가 옅게 나타난다 -->
+      {#key phaseOf(j)}<div in:fade>
       {#if isActive(j)}
         <div class="pop going">
           <RequestBox note={noteOf(j)} value={null} keyed={false} stopping={requests.stopping(j.id)} oncancel={() => void requests.cancel(j.id)}><span class="prompt">{j.prompt}</span></RequestBox>
@@ -82,6 +86,7 @@
       {:else}
         <ResultCard message={j.error ?? '요청을 끝내지 못했어요'} note={j.prompt} bad action="다시 하기" onaction={() => void requests.retry(j)} onclose={() => requests.dismiss(j.id)} />
       {/if}
+      </div>{/key}
     </div>
   {/each}
 </div>
