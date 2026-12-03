@@ -19,8 +19,8 @@
 </div>
 
 <style>
-  /* 아래 막대의 바닥 여백과 같은 셈으로 막대 바로 위에 둔다 */
-  .area { position: fixed; left: 16px; right: 16px; bottom: calc(84px + max(14px, env(safe-area-inset-bottom)) + var(--cards, 0px)); transition: bottom var(--t) var(--ease); z-index: 80; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  /* 아래 막대의 바닥 여백과 같은 셈으로 막대 바로 위에 둔다. 떠 있는 창과 팝업의 층(z 120)보다 위다 */
+  .area { position: fixed; left: 16px; right: 16px; bottom: calc(84px + max(14px, env(safe-area-inset-bottom)) + var(--cards, 0px)); transition: bottom var(--t) var(--ease); z-index: 125; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
   .one { min-width: min(320px, 100%); max-width: 560px; pointer-events: auto; animation: rise var(--t) var(--ease); }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   /* PC 에서는 사이드 패널을 뺀 자리의 가운데, 아래 막대와 같은 줄에 둔다 */

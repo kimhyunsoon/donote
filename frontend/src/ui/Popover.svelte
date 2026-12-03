@@ -63,9 +63,8 @@
     return point?.() ?? anchor.getBoundingClientRect();
   }
 
-  // 글 칸 밖에 초점이 있거나 이 팝업이 초점을 가져가면 떠 있던 자판은 곧 내려간다. 위아래는 자판이 내려간 뒤의 자리로 정한다
-  // svelte-ignore state_referenced_locally
-  const dropping = focus || !typing(before) ? keyboardHeight() : 0;
+  /** 곧 내려갈 화면 자판의 높이. 위아래는 자판이 내려간 뒤의 자리로 정한다 */
+  let dropping = 0;
 
   /** 팝업이 들어갈 수 있는 곳. 화면 자판과 아래 막대, 놓인 칸 밖은 뺀다 */
   function frame(): { top: number; bottom: number } {
@@ -121,6 +120,10 @@
     if (!root) return;
     const el = root;
     stack.push(el);
+    // 안의 입력 칸이 초점을 받았으면 자판은 남는다. 글 칸 밖에 초점이 있거나 이 팝업이 초점을 가져가면 자판은 곧 내려간다
+    const now = document.activeElement;
+    const stays = typing(now) && (el.contains(now) || !focus);
+    dropping = stays ? 0 : keyboardHeight();
     place();
     const watch = new ResizeObserver(place);
     watch.observe(root);
