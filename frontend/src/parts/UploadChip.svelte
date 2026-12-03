@@ -17,7 +17,7 @@
 
 <style>
   .up { position: relative; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 1px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 0.9rem; vertical-align: middle; overflow: hidden; }
-  i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--ink); transition: width 0.2s; }
+  i { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--ink); transition: width var(--t) var(--ease); }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .note { color: var(--sub); flex-shrink: 0; font-size: 0.83rem; }
   .note.danger { color: var(--danger); }
