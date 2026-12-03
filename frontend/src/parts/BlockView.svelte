@@ -1,6 +1,7 @@
 <script lang="ts">
   import { dateLabel } from '../lib/dates';
   import { isImage } from '../lib/files';
+  import { bulletShape } from '../lib/outline';
   import { own, type Block, type Page } from '../lib/page';
   import CheckBox from '../ui/CheckBox.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -43,11 +44,11 @@
   </div>
 {:else if block.t === 'bullet' || block.t === 'number'}
   <div class="blk item list in{depth}">
-    {#if block.t === 'bullet'}<span class="mark dot s{depth % 3}"></span>{:else}<span class="num mk">{marker}</span>{/if}
+    {#if block.t === 'bullet'}<span class="mark dot s{bulletShape(marker)}"></span>{:else}<span class="num mk">{marker}</span>{/if}
     <span class="grow"><Pieces {page} pieces={block.c} /></span>
   </div>
 {:else if block.t === 'toggle'}
-  <div class="blk item list in{depth}">
+  <div class="blk item toggle in{depth}">
     <span class="mark">{#if onfold}<Fold {open} onclick={onfold} />{:else}<span class="tri"></span>{/if}</span>
     <span class="grow"><Pieces {page} pieces={block.c} /></span>
   </div>
@@ -79,6 +80,9 @@
   .h3 { margin-top: 10px; }
   .item { display: flex; align-items: flex-start; gap: 10px; }
   .list { gap: 8px; }
+  /* 토글의 제목이 안쪽 블럭과 같은 자리에서 시작한다 */
+  .toggle { gap: calc(var(--indent) - 22px); }
+  .toggle > .mark { width: 22px; }
   .mark { display: grid; place-items: center; height: 1.65em; flex-shrink: 0; }
   .tri { border: 5px solid transparent; border-left: 7px solid currentColor; border-right: 0; }
   .when { margin-right: 10px; }

@@ -4,6 +4,7 @@
   import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
   import { noteOf } from '../lib/job';
+  import { bulletShape } from '../lib/outline';
   import type { Block, FileBlock, Page, Piece } from '../lib/page';
   import BlockView from '../parts/BlockView.svelte';
   import Pieces from '../parts/Pieces.svelte';
@@ -210,7 +211,7 @@
     {/if}
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} tabindex={-1} onchange={oncheck} /></span>
-      {:else if block.t === 'bullet'}<span class="mark dot s{depth % 3}"></span>
+      {:else if block.t === 'bullet'}<span class="mark dot s{bulletShape(marker)}"></span>
       {:else if block.t === 'number'}<span class="num mk">{marker}</span>
       {:else if block.t === 'toggle'}<span class="mark"><Fold {open} onclick={onfold} /></span>{/if}
       {#if block.t === 'remind'}
@@ -269,7 +270,9 @@
   .moving.lifted { opacity: 0.7; transform: translateY(-2px); transition: opacity var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .moving.lifted::before { content: ''; position: absolute; inset: 0 -8px; z-index: -1; border-radius: var(--r); background: var(--raise); box-shadow: var(--shadow); }
   .row { display: flex; align-items: flex-start; gap: 10px; transition: color var(--t) var(--ease); }
-  .bullet .row, .number .row, .toggle .row { gap: 8px; }
+  .bullet .row, .number .row { gap: 8px; }
+  /* 토글의 제목이 안쪽 블럭과 같은 자리에서 시작한다 */
+  .toggle .row { gap: calc(var(--indent) - 22px); }
   .inside { display: block; margin: 2px 0 2px calc(var(--indent) - 6px); padding: 2px 6px; border-radius: var(--rc); color: var(--sub); font-size: var(--fs-small); transition: background var(--t-fast) var(--ease); }
   @media (hover: hover) {
     .inside:hover { background: var(--sel); }

@@ -77,28 +77,42 @@ export function parentsOf(blocks: readonly Block[], id: string): Block[] {
   return out;
 }
 
-/** 블럭마다 단계와 리스트의 표시. 번호는 같은 단계의 이어진 번호 리스트끼리 센다 */
+/** 블럭마다 단계와 리스트의 표시. 번호는 같은 단계의 이어진 번호 리스트끼리 센다.
+ * 표시의 모양은 들여쓰기 단계가 아니라 이 블럭을 감싼 같은 종류의 리스트 수로 정한다 */
 export interface Mark {
   depth: number;
   /** 번호 리스트는 '1.' 'a.' 'i.', 점 리스트는 '●' '○' '■' */
   marker: string;
 }
 
+/** 점 리스트의 표시 */
+const BULLETS = ['●', '○', '■'];
+
+/** 점 리스트 표시의 모양 번호(0, 1, 2) */
+export function bulletShape(marker: string): number {
+  return Math.max(0, BULLETS.indexOf(marker));
+}
+
 export function marksOf(blocks: readonly Block[]): Mark[] {
   const depths = depthsOf(blocks);
   const counts: number[] = [];
+  /** 지금 블럭을 감싼 블럭들의 종류. 자리는 단계다 */
+  const around: string[] = [];
   return blocks.map((b, i) => {
     const d = depths[i] ?? 0;
     counts.length = d + 1;
     counts[d] = b.t === 'number' ? (counts[d] ?? 0) + 1 : 0;
-    const marker = b.t === 'number' ? numberLabel(counts[d] ?? 1, d) : b.t === 'bullet' ? (['●', '○', '■'][d % 3] as string) : '';
+    around.length = d;
+    const level = around.filter((t) => t === b.t).length;
+    around[d] = b.t;
+    const marker = b.t === 'number' ? numberLabel(counts[d] ?? 1, level) : b.t === 'bullet' ? (BULLETS[level % 3] as string) : '';
     return { depth: d, marker };
   });
 }
 
-/** 단계마다 1. a. i. 를 되풀이한다 */
-export function numberLabel(n: number, depth: number): string {
-  const kind = depth % 3;
+/** 리스트 안의 리스트마다 1. a. i. 를 되풀이한다 */
+export function numberLabel(n: number, level: number): string {
+  const kind = level % 3;
   if (kind === 0) return `${n}.`;
   if (kind === 1) return `${letters(n)}.`;
   return `${roman(n)}.`;
