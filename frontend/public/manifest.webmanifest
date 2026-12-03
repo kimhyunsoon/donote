@@ -1,6 +1,6 @@
 {
-  "name": "donote",
-  "short_name": "donote",
+  "name": "두노트",
+  "short_name": "두노트",
   "description": "프롬프트로 쓰는 문서",
   "lang": "ko",
   "start_url": "/",

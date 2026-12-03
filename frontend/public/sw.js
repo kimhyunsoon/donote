@@ -40,7 +40,7 @@ self.addEventListener('push', (event) => {
   }
   event.waitUntil(
     Promise.all([
-      self.registration.showNotification(data.title ?? 'donote', {
+      self.registration.showNotification(data.title ?? '두노트', {
         body: data.body ?? '',
         icon: '/icons/icon-192.png',
         tag: data.id ? `notice-${data.id}` : undefined,
