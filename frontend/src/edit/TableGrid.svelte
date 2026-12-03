@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { COLUMN_TYPES, type ColumnType } from '../lib/columns';
   import type { MenuItem } from '../lib/menu';
-  import { flip, settledTop } from '../lib/motion';
+  import { fade, flip, settledTop } from '../lib/motion';
   import { labelOf, money, own, sumOf, type CellValue, type Column, type Row, type Table } from '../lib/page';
   import { cellKey } from '../lib/table';
   import { chosen, isFiltered, type TableLook } from '../lib/table-view';
@@ -84,7 +84,8 @@
     untrack(() => {
       if (seen && body && head) {
         if (now.cols !== seen.cols) plays = [flip(head, 'data-col'), flip(body, 'data-cell')];
-        else if (now.rows !== seen.rows) plays = [flip(body, 'data-row', { enter: !adding })];
+        // 합계 줄도 행과 함께 옮겨 간다
+        else if (now.rows !== seen.rows) plays = [flip(body, 'data-row', { enter: !adding }), ...(body.parentElement ? [flip(body.parentElement, 'data-sum')] : [])];
       }
       seen = now;
     });
@@ -474,9 +475,9 @@
       </tbody>
       {#if sums && table.rows.length > 0}
         <tfoot>
-          <tr>
+          <tr data-sum="" in:fade>
             {#each table.cols as c, i (c.id)}
-              {#if c.t === 'money'}<td class="r" class:danger={sumOf(rows, c) < 0}>{money(sumOf(rows, c))}</td>{:else}<td class="sub">{i === 0 ? (filtered ? '보이는 행 합계' : '합계') : ''}</td>{/if}
+              {#if c.t === 'money'}{@const sum = sumOf(rows, c)}{#key sum}<td class="r" class:danger={sum < 0} in:fade>{money(sum)}</td>{/key}{:else}<td class="sub">{i === 0 ? (filtered ? '보이는 행 합계' : '합계') : ''}</td>{/if}
             {/each}
           </tr>
         </tfoot>
