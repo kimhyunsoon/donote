@@ -243,7 +243,7 @@
   .blk.file > .grip { top: min(50% - 10px, 16px); }
   .blk.asking { padding: 5px 0; }
   .blk.asking > .grip { top: 22px; }
-  .blk.still.asking:focus::before { content: none; }
+  .blk.still.asking:focus-visible::before { content: none; }
   .ask { position: absolute; right: -46px; top: 2px; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); animation: ask var(--t) var(--ease); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .ask::before { content: ''; position: absolute; inset: -5px; }
   .ask:active { transform: scale(0.9); }
@@ -252,9 +252,11 @@
     .ask:hover { background: var(--acc); color: var(--on); border-color: transparent; }
   }
   .blk:focus { outline: none; }
-  .blk.still:focus::before, .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
+  .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
+  /* 글 칸이 없는 블럭에 키보드로 들어오면 얇은 테두리로 보인다. 누른 초점은 표시하지 않는다 */
+  .blk.still:not(.picked):focus-visible::before { content: ''; position: absolute; inset: 0 -8px; border: 1px solid var(--focus); border-radius: var(--r); pointer-events: none; }
   /* 사진은 둘레의 선으로 보인다 */
-  .blk.thumbed:not(.picked):focus::before { content: none; }
+  .blk.thumbed:not(.picked):focus-visible::before { content: none; }
   .blk:focus-within { z-index: 1; }
   .h1 { margin-top: 26px; }
   .h2 { margin-top: 16px; }
