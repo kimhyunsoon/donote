@@ -49,6 +49,7 @@
   onMount(() => void load());
 </script>
 
+<div class="scroll" data-scroll>
 <div class="share">
   <header><Logo size={24} /></header>
   {#if status === 'ready' && page}
@@ -84,8 +85,11 @@
     </div>
   {/if}
 </div>
+</div>
 
 <style>
+  /* 앱 전체가 굴리지 않으므로 공유 화면은 스스로 굴린다 */
+  .scroll { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .share { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; padding: 0 var(--gutter) 80px; }
   header { display: flex; align-items: center; height: 64px; }
   .top { padding-top: 24px; }
