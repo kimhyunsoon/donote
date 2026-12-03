@@ -19,7 +19,8 @@
 </div>
 
 <style>
-  .area { position: fixed; left: 16px; right: 16px; bottom: calc(98px + env(safe-area-inset-bottom) + var(--cards, 0px)); transition: bottom var(--t) var(--ease); z-index: 80; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+  /* 아래 막대의 바닥 여백과 같은 셈으로 막대 바로 위에 둔다 */
+  .area { position: fixed; left: 16px; right: 16px; bottom: calc(84px + max(14px, env(safe-area-inset-bottom)) + var(--cards, 0px)); transition: bottom var(--t) var(--ease); z-index: 80; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
   .one { min-width: min(320px, 100%); max-width: 560px; pointer-events: auto; animation: rise var(--t) var(--ease); }
   @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
   /* PC 에서는 사이드 패널을 뺀 자리의 가운데, 아래 막대와 같은 줄에 둔다 */
@@ -28,6 +29,6 @@
   }
   /* 결과 카드가 아래 막대 위에 오는 PC 폭(DesktopShell 의 .float)에서는 카드 위로 띄운다. 카드가 없으면 --cards 가 0 이라 자리가 그대로다 */
   @media (min-width: 1024px) and (max-width: 1319.98px) {
-    .area { bottom: calc(98px + env(safe-area-inset-bottom) + var(--cards, 0px) + min(var(--cards, 0px), 18px)); }
+    .area { bottom: calc(84px + max(14px, env(safe-area-inset-bottom)) + var(--cards, 0px) + min(var(--cards, 0px), 18px)); }
   }
 </style>
