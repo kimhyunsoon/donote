@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { fileUrl, saveUrl } from '../lib/files';
+  import { duration, easing } from '../lib/motion';
   import { pushModal, type Modal } from '../lib/modal';
   import { viewer, type Photo } from '../stores/viewer.svelte';
   import { viewport } from '../stores/viewport.svelte';
@@ -46,7 +47,11 @@
   onMount(() => {
     dialog?.showModal();
     stage?.focus();
-    modal = pushModal(() => viewer.close());
+    void grow();
+    modal = pushModal(() => {
+      shrink();
+      viewer.close();
+    });
     const stop = (e: Event): void => e.preventDefault();
     // 사파리는 두 손가락 확대를 따로 알린다
     dialog?.addEventListener('gesturestart', stop, { passive: false });
@@ -58,6 +63,74 @@
       if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   });
+
+  /** 보고 있는 사진 */
+  function current(): HTMLImageElement | null {
+    return stage?.querySelector<HTMLImageElement>('.slide[aria-hidden="false"] img') ?? null;
+  }
+
+  /** 문서에 보이는 그 사진의 썸네일 */
+  function thumbOf(key: string): HTMLImageElement | null {
+    const [place = '', file, n] = key.split(':');
+    const [block, ...cell] = place.split(' ');
+    let host = document.querySelector<HTMLElement>(`main [data-block="${CSS.escape(block ?? '')}"]`);
+    if (host && cell.length > 0) host = host.querySelector<HTMLElement>(`[data-cell="${CSS.escape(cell.join(' '))}"]`);
+    const same = [...(host?.querySelectorAll<HTMLElement>('[data-file]') ?? [])].filter((x) => x.dataset.file === file);
+    const img = same[Number(n)]?.querySelector('img') ?? null;
+    if (!img) return null;
+    const r = img.getBoundingClientRect();
+    return r.width > 0 && r.bottom > 0 && r.top < innerHeight ? img : null;
+  }
+
+  /** 누른 썸네일 자리에서 커진다 */
+  async function grow(): Promise<void> {
+    const ms = duration('--t-slow');
+    const key = viewer.key;
+    const thumb = key ? thumbOf(key) : null;
+    if (ms === 0 || !thumb) return;
+    const from = thumb.getBoundingClientRect();
+    await tick();
+    // 사진의 크기는 무대의 크기를 잰 뒤에 정해진다
+    for (let i = 0; i < 3 && !(current()?.getBoundingClientRect().width ?? 0); i++) await new Promise(requestAnimationFrame);
+    const img = current();
+    const to = img?.getBoundingClientRect();
+    if (!img || !to || to.width === 0) return;
+    const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+    const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+    img.animate([{ transform: `translate(${dx}px, ${dy}px) scale(${from.width / to.width})` }, { transform: 'none' }], { duration: ms, easing: easing('--ease') });
+  }
+
+  /**
+   * 닫힐 때 보던 사진이 그 썸네일 자리로 돌아간다. 썸네일이 보이지 않으면 그 자리에서 옅어진다.
+   * 창은 바로 닫히고 복사본만 움직인다
+   */
+  function shrink(): void {
+    const ms = duration('--t-slow');
+    const img = current();
+    if (ms === 0 || !img || !photo) return;
+    const at = img.getBoundingClientRect();
+    const thumb = thumbOf(photo.key);
+    const to = thumb?.getBoundingClientRect();
+    const shade = document.body.appendChild(document.createElement('div'));
+    shade.className = 'flying shade';
+    const copy = document.body.appendChild(img.cloneNode() as HTMLImageElement);
+    copy.removeAttribute('style');
+    copy.alt = '';
+    copy.className = 'flying';
+    for (const [k, v] of [['left', at.left], ['top', at.top], ['width', at.width], ['height', at.height]] as const) copy.style.setProperty(k, `${v}px`);
+    const out = { duration: thumb ? ms : duration('--t'), easing: easing(thumb ? '--ease' : '--ease-in'), fill: 'forwards' as const };
+    shade.animate([{ opacity: 1 }, { opacity: 0 }], out);
+    const end = to
+      ? { transform: `translate(${to.left - at.left}px, ${to.top - at.top}px) scale(${to.width / at.width}, ${to.height / at.height})` }
+      : { opacity: 0 };
+    void copy
+      .animate([{ transform: 'none', opacity: 1 }, end], out)
+      .finished.catch(() => undefined)
+      .finally(() => {
+        copy.remove();
+        shade.remove();
+      });
+  }
 
   function close(): void {
     if (closing) return;
@@ -313,21 +386,21 @@
     color: var(--viewink);
     overflow: hidden;
     overscroll-behavior: contain;
-    animation: in 0.14s ease-out;
+    animation: in var(--t-fast) var(--ease);
   }
   dialog[open] { display: flex; flex-direction: column; }
   dialog::backdrop { background: var(--view); }
   header { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 16px 8px 24px; flex-shrink: 0; }
   .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dim { opacity: 0.75; white-space: nowrap; }
-  header a, header button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--r); white-space: nowrap; flex-shrink: 0; }
+  header a, header button { display: inline-flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: var(--r); white-space: nowrap; flex-shrink: 0; transition: background-color var(--t-fast) var(--ease); }
   .mid { flex: 1; min-height: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px 16px; }
   .stage { position: relative; flex: 1; min-width: 0; align-self: stretch; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
   .stage.held { cursor: grabbing; }
   .slide { position: absolute; inset: 0; display: grid; place-items: center; }
-  .stage:not(.held) .slide, .stage:not(.held) .slide img { transition: transform 0.18s ease-out; }
+  .stage:not(.held) .slide, .stage:not(.held) .slide img { transition: transform var(--t) var(--ease); }
   .slide img { max-width: none; }
-  .side { width: 70px; height: 130px; border-radius: var(--r); overflow: hidden; opacity: 0.4; flex-shrink: 0; }
+  .side { width: 70px; height: 130px; border-radius: var(--r); overflow: hidden; opacity: 0.4; flex-shrink: 0; transition: opacity var(--t-fast) var(--ease); }
   .side:disabled { visibility: hidden; }
   .side img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .fail { opacity: 0.75; }

@@ -127,3 +127,7 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 /* 닫힌 메뉴와 창, 지운 블럭이 사라지는 동안 남는 모습 (lib/motion.ts) */
 .trace { right: auto !important; bottom: auto !important; margin: 0 !important; pointer-events: none; z-index: 150; animation: none !important; }
 .trace.shade { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: var(--dim); z-index: 140; }
+
+/* 닫힌 사진 뷰어의 사진이 썸네일로 돌아가는 동안 남는 모습 (ui/Viewer.svelte) */
+.flying { position: fixed; z-index: 150; transform-origin: 0 0; pointer-events: none; }
+.flying.shade { inset: 0; background: var(--view); }
