@@ -80,7 +80,7 @@ function ghost(el: HTMLElement, at: Box, host: HTMLElement | null): HTMLElement 
  * 메뉴와 창이 닫힐 때. out:leave|global 로 쓴다.
  * 닫히는 동안 부품을 살려 두면 초점이 늦게 돌아와 그사이 친 키를 잃는다. 그래서 실제 칸은 바로 지우고 복사본만 사라지게 한다
  */
-export function leave(node: Element, { by = 8, dim = false }: { by?: number; dim?: boolean } = {}): TransitionConfig {
+export function leave(node: Element, { by = 8, dim = false, scale = 0.97 }: { by?: number; dim?: boolean; scale?: number } = {}): TransitionConfig {
   const ms = duration('--t');
   const el = node as HTMLElement;
   if (ms === 0 || !el.isConnected) return { duration: 0 };
@@ -90,7 +90,7 @@ export function leave(node: Element, { by = 8, dim = false }: { by?: number; dim
   const how = { duration: ms, easing: easing('--ease-in'), fill: 'forwards' as const };
   shade?.animate([{ opacity: 1 }, { opacity: 0 }], how);
   void copy
-    .animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${by}px) scale(0.97)` }], how)
+    .animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${by}px) scale(${scale})` }], how)
     .finished.catch(() => undefined)
     .finally(() => {
       copy.remove();

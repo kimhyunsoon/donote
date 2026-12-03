@@ -1,5 +1,6 @@
 <script lang="ts">
   import { dateLabel } from '../lib/dates';
+  import { leave, rise } from '../lib/motion';
   import Button from './Button.svelte';
 
   interface Props {
@@ -20,7 +21,7 @@
   let { mine, saved, savedAt, where, title, gone = '이 페이지에 없어요', keep, onpick }: Props = $props();
 </script>
 
-<section class="box" aria-label="다른 기기의 변경">
+<section class="box" aria-label="다른 기기의 변경" in:rise={{ by: 6 }} out:leave={{ by: 0, scale: 1 }}>
   <p class="title">{title ?? (saved === null ? '다른 기기에서 이 블럭을 지우거나 옮겼어요' : '다른 기기에서 먼저 바뀌었어요')}{#if where} <span class="where">{where}</span>{/if}</p>
   <div class="two">
     <div class="side">
