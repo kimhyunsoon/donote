@@ -89,12 +89,12 @@
 
 <SidePanel onsettings={() => (settings = true)} />
 
-<div class="shell" data-scroll>
+<div class="shell {view.name}" data-scroll>
   <header class="col {view.name}" class:wide>
     {#if view.name === 'page'}
-      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} />
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} pill />
       <span class="grow"></span>
-      {#if shown}<PageMenu id={view.id} />{/if}
+      {#if shown}<PageMenu id={view.id} float />{/if}
     {:else}
       <span class="grow"></span>
       <HomeViewPick />
@@ -138,6 +138,10 @@
   .col { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; padding: 0 var(--gutter); }
   .col.home, .col.wide { width: 100%; }
   header { display: flex; align-items: center; gap: 16px; min-height: 72px; padding-top: 14px; padding-bottom: 6px; }
+  /* 페이지의 헤더는 바탕 없이 본문 위에 떠 있어 굴려도 지금 있는 곳이 보인다 */
+  header.page { position: sticky; top: 0; z-index: 30; pointer-events: none; }
+  header.page > :global(:not(.grow)) { pointer-events: auto; }
+  .shell.page { scroll-padding-top: 76px; }
   main { padding-bottom: 140px; }
   .dock { position: fixed; left: var(--side); right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }

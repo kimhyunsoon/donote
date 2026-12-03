@@ -26,8 +26,10 @@
     home?: string;
     /** 로고를 넣어 넷 칸을 넘거나 폭이 모자라면 마지막 두 칸 앞을 '…' 로 줄이고 눌러서 고른다 */
     fold?: boolean;
+    /** 본문 위에 떠 있는 띠로 그린다. 줄이면 늘 띠다 */
+    pill?: boolean;
   }
-  let { items, siblings = [], home, fold = false }: Props = $props();
+  let { items, siblings = [], home, fold = false, pill = false }: Props = $props();
 
   /** 줄여도 남기는 칸 */
   const KEEP = 2;
@@ -85,7 +87,7 @@
 
 <!-- 줄일 때는 남은 폭(room)으로 재고, 경로는 그 안에서 글만큼의 떠 있는 띠다 -->
 <div class="room" class:wide={fold} bind:this={room}>
-<nav aria-label="경로" class:logo={home !== undefined} class:pill={fold} bind:this={nav}>
+<nav aria-label="경로" class:logo={home !== undefined} class:pill={fold || pill} bind:this={nav}>
   <ol>
     {#if home !== undefined}
       <li class="home"><a href={home} aria-label="donote 홈"><Logo size={24} word={false} /></a></li>
