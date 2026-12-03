@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
+  import { arrive } from '../../lib/motion';
   import { home } from '../../stores/home.svelte';
   import { library } from '../../stores/library.svelte';
   import { pages } from '../../stores/pages.svelte';
@@ -29,14 +30,16 @@
 {:else if library.state === 'ready' && library.tree.nodes.length === 0}
   <p class="note">아직 페이지가 없어요</p>
 {:else}
-  <Recent />
-  {#if prefs.home === 'preview'}
-    <PreviewView />
-  {:else if viewport.desktop}
-    <OpenView />
-  {:else}
-    <ListView />
-  {/if}
+  <div in:arrive|global>
+    <Recent />
+    {#if prefs.home === 'preview'}
+      <PreviewView />
+    {:else if viewport.desktop}
+      <OpenView />
+    {:else}
+      <ListView />
+    {/if}
+  </div>
 {/if}
 
 <style>

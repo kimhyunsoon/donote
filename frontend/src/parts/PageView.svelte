@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { arrive } from '../lib/motion';
   import { pages } from '../stores/pages.svelte';
   import { spots } from '../stores/spot.svelte';
   import Button from '../ui/Button.svelte';
@@ -26,7 +27,7 @@
   <p class="note">형식이 맞지 않아 열 수 없는 페이지예요</p>
 {:else}
   <SaveState {editor} />
-  {#key editor}<PageEditor {editor} />{/key}
+  {#key editor}<div in:arrive|global><PageEditor {editor} /></div>{/key}
 {/if}
 
 <style>
