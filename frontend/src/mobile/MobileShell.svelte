@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { edgeSwipe } from '../lib/edge-swipe';
-  import { trackVisualViewport } from '../lib/visual-viewport';
+  import { keyboardUp, trackVisualViewport, typing } from '../lib/visual-viewport';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
@@ -15,17 +15,40 @@
   import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
+  import { fade } from '../lib/motion';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
+  import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
   import Float from './Float.svelte';
   import { sheets } from './sheets.svelte';
   import TreeSheet from './TreeSheet.svelte';
 
+  /** 본문에서 글을 쓰는 중이라 아래 막대를 숨긴다 */
+  let writing = $state(false);
+  const touch = matchMedia('(pointer: coarse)');
+
+  // 초점이 다른 칸으로 옮겨 가는 사이에 막대가 깜빡이지 않게 옮겨 간 뒤에 본다
+  function look(): void {
+    requestAnimationFrame(() => {
+      const el = document.activeElement;
+      writing = typing(el) && !!el.closest('main') && (touch.matches || keyboardUp());
+    });
+  }
+
   onMount(() => {
     const stops = [edgeSwipe(), trackVisualViewport()];
-    return () => stops.forEach((stop) => stop());
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', look);
+    document.addEventListener('focusin', look);
+    document.addEventListener('focusout', look);
+    return () => {
+      stops.forEach((stop) => stop());
+      vv?.removeEventListener('resize', look);
+      document.removeEventListener('focusin', look);
+      document.removeEventListener('focusout', look);
+    };
   });
 
   type Panel = 'search' | 'notices' | 'ai';
@@ -92,10 +115,16 @@
     {/if}
   </main>
 
-  <div class="bottom" data-bottom>
+  <div class="bottom" class:away={writing} data-bottom inert={writing}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
     <div class="dock"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
   </div>
+  {#if writing}
+    <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->
+    <button type="button" class="done" aria-label="자판 내리기" title="자판 내리기" onmousedown={(e) => e.preventDefault()} onclick={() => (document.activeElement as HTMLElement | null)?.blur()} transition:fade>
+      <Icon name="keyboard" size={22} />
+    </button>
+  {/if}
 </div>
 
 {#if tree}
@@ -136,7 +165,7 @@
   /* 설치 앱은 상태바 밑을 흐리게 그린다. 그 흐림에 걸리지 않게 헤더와 본문의 시작을 조금 더 내린다 */
   @media (display-mode: standalone) {
     header { padding-top: calc(18px + env(safe-area-inset-top)); }
-    main { padding-top: calc(74px + env(safe-area-inset-top)); scroll-padding-top: calc(70px + env(safe-area-inset-top)); }
+    main { padding-top: calc(94px + env(safe-area-inset-top)); scroll-padding-top: calc(78px + env(safe-area-inset-top)); }
   }
   .brand, .pick > :global(.seg) { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
   .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
@@ -145,16 +174,25 @@
   main {
     flex: 1;
     min-height: 0;
+    position: relative;
     overflow-y: auto;
     overscroll-behavior: contain;
     /* 떠 있는 헤더와 아래 막대에 처음과 끝이 가리지 않게 한다 */
-    padding: calc(66px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
-    scroll-padding-top: calc(62px + env(safe-area-inset-top));
+    padding: calc(86px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
+    scroll-padding-top: calc(70px + env(safe-area-inset-top));
     scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom));
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */
   .bottom > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
-  .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; }
+  .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; transition: opacity var(--t) var(--ease), transform var(--t) var(--ease); }
+  /* 화면 자판 위에서는 아래 안전 영역이 없다 */
+  :global(html.kb) .bottom { padding-bottom: 8px; }
+  :global(html.kb) .done { bottom: 8px; }
+  .done { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 41; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); box-shadow: var(--shadow); color: var(--ink); }
+  .done:active { transform: scale(var(--press)); }
+  /* 본문에서 글을 쓰는 동안은 옅게 내려 숨긴다 */
+  .bottom.away { opacity: 0; transform: translateY(16px); }
+  .bottom.away > :global(*) { pointer-events: none; }
   .bottom > :global(*) { pointer-events: auto; }
   .dock { display: flex; justify-content: center; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
