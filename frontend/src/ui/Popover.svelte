@@ -5,12 +5,16 @@
 
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { layer, visible, within } from '../lib/layer';
   import { leave } from '../lib/motion';
+  import { keyboardHeight, typing } from '../lib/visual-viewport';
 
   interface Props {
     label: string;
     /** 이 칸의 아래에 붙는다. 자리가 모자라면 위에 붙는다 */
     anchor: HTMLElement;
+    /** 있으면 칸 대신 이 자리(글 속 커서 등)에 붙는다 */
+    point?: () => DOMRect | null;
     width?: number;
     /** end 면 오른쪽 끝을 붙은 칸의 오른쪽 끝에 맞춘다 */
     align?: 'start' | 'end';
@@ -19,7 +23,7 @@
     onclose: () => void;
     children: Snippet;
   }
-  let { label, anchor, width = 300, align = 'start', focus = true, onclose, children }: Props = $props();
+  let { label, anchor, point, width = 300, align = 'start', focus = true, onclose, children }: Props = $props();
 
   const GAP = 6;
   const EDGE = 12;
@@ -31,23 +35,86 @@
   let left = $state(0);
   let top = $state(0);
   let height = $state(0);
+  /** 위에 붙는지. 열 때 한 번 정하고 바꾸지 않는다 */
+  let up: boolean | null = null;
+
+  /**
+   * 놓을 곳. 본문 글에 붙으면 그 스크롤 칸 안에 두어 스크롤할 때 글과 함께 움직이고,
+   * 모달 안이면 모달 안에, 그 밖은 떠 있는 층에 둔다. 어느 쪽이든 조상의 transform 을 받지 않는다
+   */
+  function hostOf(): { el: HTMLElement; native: boolean } {
+    const dialog = anchor.closest('dialog');
+    if (dialog) return { el: dialog, native: false };
+    const box = anchor.closest<HTMLElement>('[data-scroll]');
+    if (box) {
+      let pinned = false;
+      for (let n = anchor.parentElement; n && n !== box; n = n.parentElement) {
+        const p = getComputedStyle(n).position;
+        if (p === 'fixed' || p === 'sticky') pinned = true;
+      }
+      if (!pinned) return { el: box, native: true };
+    }
+    return { el: layer(), native: false };
+  }
+  // svelte-ignore state_referenced_locally
+  const host = hostOf();
+
+  function spot(): DOMRect {
+    return point?.() ?? anchor.getBoundingClientRect();
+  }
+
+  // 글 칸 밖에 초점이 있거나 이 팝업이 초점을 가져가면 떠 있던 자판은 곧 내려간다. 위아래는 자판이 내려간 뒤의 자리로 정한다
+  // svelte-ignore state_referenced_locally
+  const dropping = focus || !typing(before) ? keyboardHeight() : 0;
+
+  /** 팝업이 들어갈 수 있는 곳. 화면 자판과 아래 막대, 놓인 칸 밖은 뺀다 */
+  function frame(): { top: number; bottom: number } {
+    const view = visible();
+    if (host.native) {
+      const box = host.el.getBoundingClientRect();
+      view.top = Math.max(view.top, box.top);
+      view.bottom = Math.min(view.bottom, box.bottom);
+    }
+    if (up === null && dropping > 0) {
+      const bar = document.querySelector('[data-bottom].away')?.getBoundingClientRect().height ?? 0;
+      view.bottom += dropping - bar;
+    }
+    return view;
+  }
 
   function place(): void {
     // 붙은 자리가 옮겨 가는 동안에는 있던 곳에 둔다
     if (!root || !anchor.isConnected) return;
-    const a = anchor.getBoundingClientRect();
-    const w = root.offsetWidth;
-    // 화면 자판과 아래 막대에 가리지 않게 보이는 영역 안에 둔다
-    const vv = window.visualViewport;
-    const view = { top: vv?.offsetTop ?? 0, bottom: vv ? vv.offsetTop + vv.height : window.innerHeight };
-    const bars = [...document.querySelectorAll('[data-bottom]')].map((b) => b.getBoundingClientRect().top);
-    const below = Math.min(view.bottom, ...bars) - a.bottom - GAP - EDGE;
+    const a = spot();
+    const view = frame();
+    const below = view.bottom - a.bottom - GAP - EDGE;
     const above = a.top - view.top - GAP - EDGE;
     const wanted = root.scrollHeight + 2;
-    const up = wanted > below && above > below;
+    up ??= wanted > below && above > below;
     height = Math.max(120, up ? above : below);
-    left = Math.max(EDGE, Math.min(align === 'end' ? a.right - w : a.left, window.innerWidth - w - EDGE));
-    top = up ? Math.max(view.top + EDGE, a.top - GAP - Math.min(wanted, height)) : a.bottom + GAP;
+    const w = root.offsetWidth;
+    const box = host.el.getBoundingClientRect();
+    const x = Math.max(box.left + EDGE, Math.min(align === 'end' ? a.right - w : a.left, box.left + host.el.clientWidth - w - EDGE));
+    const y = up ? Math.max(view.top + EDGE, a.top - GAP - Math.min(wanted, height)) : a.bottom + GAP;
+    const at = within(host.el, x, y);
+    left = at.left;
+    top = at.top;
+  }
+
+  // 놓인 칸이 스크롤되면 팝업은 글과 함께 움직이고, 붙은 자리가 화면 밖으로 나가면 닫는다. 다른 스크롤은 자리를 따라간다
+  function scrolled(e: Event): void {
+    if (!host.native || e.target !== host.el) {
+      if (!root?.contains(e.target as Node)) place();
+      return;
+    }
+    const a = spot();
+    const view = frame();
+    if (anchor.isConnected && (a.bottom < view.top || a.top > view.bottom)) onclose();
+  }
+
+  function portal(node: HTMLElement): { destroy: () => void } {
+    host.el.append(node);
+    return { destroy: () => node.remove() };
   }
 
   onMount(() => {
@@ -58,24 +125,36 @@
     const watch = new ResizeObserver(place);
     watch.observe(root);
     // 앞에 다른 줄이 들어와도 붙은 자리를 따라간다
-    const host = anchor.closest('article');
-    if (host) watch.observe(host);
+    const article = anchor.closest('article');
+    if (article) watch.observe(article);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', place);
-    vv?.addEventListener('scroll', place);
     if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
       stack.splice(stack.indexOf(el), 1);
       watch.disconnect();
       vv?.removeEventListener('resize', place);
-      vv?.removeEventListener('scroll', place);
       if (focus && before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
     };
   });
 
-  function outside(e: PointerEvent): void {
-    const t = e.target as Element;
-    if (t.closest('dialog')) return;
+  /** 바깥을 누른 손가락. 스크롤이 되면 닫지 않고, 그대로 떼면 닫는다 */
+  let pressed: { id: number; target: Element } | null = null;
+
+  function press(e: PointerEvent): void {
+    if (e.pointerType === 'touch') pressed = { id: e.pointerId, target: e.target as Element };
+    else outside(e.target as Element);
+  }
+
+  function lift(e: PointerEvent): void {
+    if (pressed?.id === e.pointerId) outside(pressed.target);
+    pressed = null;
+  }
+
+  function outside(t: Element): void {
+    if (!t.isConnected) return;
+    // 위에 뜬 모달을 눌렀다
+    if (t.closest('dialog') && !host.el.contains(t)) return;
     if (root?.contains(t) || anchor.contains(t)) return;
     // 이 창에서 연 창을 눌렀다
     if (root && stack.slice(stack.indexOf(root)).some((p) => p.contains(t))) return;
@@ -87,14 +166,15 @@
   function onkeydown(e: KeyboardEvent): void {
     if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
     // 위에 모달이 떠 있으면 모달이 먼저 닫힌다
-    if (document.querySelector('dialog[open]') || stack.at(-1) !== root) return;
+    const modal = document.querySelector('dialog[open]');
+    if ((modal && modal !== host.el) || stack.at(-1) !== root) return;
     e.preventDefault();
     onclose();
   }
 </script>
 
 <!-- 안에서 보던 것이 바뀌어 초점이 빠져도 Esc 로 닫힌다 -->
-<svelte:window {onkeydown} onpointerdown={outside} onresize={place} onscrollcapture={place} />
+<svelte:window {onkeydown} onpointerdown={press} onpointerup={lift} onpointercancel={() => (pressed = null)} onresize={place} onscrollcapture={scrolled} />
 
 <div
   class="pop"
@@ -102,6 +182,7 @@
   tabindex="-1"
   aria-label={label}
   bind:this={root}
+  use:portal
   out:leave|global
   style:left="{left}px"
   style:top="{top}px"
@@ -112,6 +193,6 @@
 </div>
 
 <style>
-  .pop { position: fixed; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; outline: none; animation: in var(--t) var(--ease); }
+  .pop { position: absolute; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; outline: none; animation: in var(--t) var(--ease); }
   @keyframes in { from { opacity: 0; transform: translateY(4px); } }
 </style>

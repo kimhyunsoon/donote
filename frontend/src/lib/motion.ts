@@ -1,4 +1,5 @@
 import type { TransitionConfig } from 'svelte/transition';
+import { layer, within } from './layer';
 
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -68,8 +69,11 @@ interface Box {
   height: number;
 }
 
-/** 사라지는 모습만 남기는 복사본 */
+/** 사라지는 모습만 남기는 복사본. host 가 없으면 화면의 자리(at)에 그린다 */
 function ghost(el: HTMLElement, at: Box, host: HTMLElement | null): HTMLElement {
+  const into = host ?? layer();
+  // DOMRect 는 펼쳐도 값이 옮겨지지 않아 하나씩 옮긴다
+  const spot = host ? at : { width: at.width, height: at.height, ...within(into, at.left, at.top) };
   const copy = el.cloneNode(true) as HTMLElement;
   copy.inert = true;
   copy.setAttribute('aria-hidden', 'true');
@@ -77,12 +81,12 @@ function ghost(el: HTMLElement, at: Box, host: HTMLElement | null): HTMLElement 
   for (const n of copy.querySelectorAll('[id]')) n.removeAttribute('id');
   for (const k of Object.keys(copy.dataset)) delete copy.dataset[k];
   copy.classList.add('trace');
-  copy.style.setProperty('position', host ? 'absolute' : 'fixed');
-  copy.style.setProperty('left', `${at.left}px`);
-  copy.style.setProperty('top', `${at.top}px`);
-  copy.style.setProperty('width', `${at.width}px`);
-  copy.style.setProperty('height', `${at.height}px`);
-  (host ?? document.body).append(copy);
+  copy.style.setProperty('position', 'absolute');
+  copy.style.setProperty('left', `${spot.left}px`);
+  copy.style.setProperty('top', `${spot.top}px`);
+  copy.style.setProperty('width', `${spot.width}px`);
+  copy.style.setProperty('height', `${spot.height}px`);
+  into.append(copy);
   copy.scrollTop = el.scrollTop;
   return copy;
 }
@@ -98,7 +102,8 @@ export function leave(node: Element, { by = 8, dim = false, scale = 0.97 }: { by
   const shade = dim ? document.body.appendChild(document.createElement('div')) : null;
   if (shade) shade.className = 'trace shade';
   const copy = ghost(el, el.getBoundingClientRect(), null);
-  const how = { duration: ms, easing: easing('--ease-in'), fill: 'forwards' as const };
+  // 나타날 때와 같은 곡선으로 사라져야 닫힘이 굼떠 보이지 않는다
+  const how = { duration: ms, easing: easing('--ease'), fill: 'forwards' as const };
   shade?.animate([{ opacity: 1 }, { opacity: 0 }], how);
   void copy
     .animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${by}px) scale(${scale})` }], how)
@@ -108,6 +113,12 @@ export function leave(node: Element, { by = 8, dim = false, scale = 0.97 }: { by
       shade?.remove();
     });
   return { duration: 0 };
+}
+
+/** 갑자기 바뀐 자리를 옛 자리에서 옮겨 가게 한다. dy 는 옛 자리 - 새 자리 */
+export function glide(el: Element, dy: number): void {
+  if (Math.abs(dy) < 1 || duration('--t') === 0) return;
+  el.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], { duration: duration('--t'), easing: easing('--ease'), composite: 'add' });
 }
 
 const touching = new WeakMap<Element, ReturnType<typeof setTimeout>>();
@@ -192,7 +203,7 @@ export function flip(
       const at = host ? was : { ...was, left: was.left + box.left, top: was.top + box.top };
       const copy = ghost(was.el, at, host);
       void copy
-        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration('--t'), easing: easing('--ease-in'), fill: 'forwards' })
+        .animate([{ opacity: 1 }, { opacity: 0 }], { duration: duration('--t'), easing: easing('--ease'), fill: 'forwards' })
         .finished.catch(() => undefined)
         .finally(() => copy.remove());
     }

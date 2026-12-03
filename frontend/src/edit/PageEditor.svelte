@@ -554,6 +554,13 @@
     else if (/^>\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'toggle' }));
   }
 
+  /** '/', '@', ':' 를 친 글자의 자리. 그 메뉴는 블럭 대신 여기에 붙는다 */
+  function markRect(): DOMRect | null {
+    const s = slash;
+    const line = s ? rows[s.id]?.element()?.querySelector<HTMLElement>('[contenteditable]') : null;
+    return s && line ? dom.charRect(line, s.at) : null;
+  }
+
   function onmoved(b: Block, at: number): void {
     editor.caret = { id: b.id, at };
     if (!slash || slash.id !== b.id) return;
@@ -1043,12 +1050,12 @@
 </article>
 
 {#if slash?.mark === ':' && rows[slash.id]?.element()}
-  <Popover label="글 속 아이콘" anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={384} onclose={() => (slash = null)}>
+  <Popover label="글 속 아이콘" anchor={rows[slash.id]?.element() as HTMLElement} point={markRect} focus={false} width={384} onclose={() => (slash = null)}>
     <div class="pad"><IconGrid bind:this={iconGrid} {icons} label="글 속 아이콘" onpick={pickIcon} /></div>
   </Popover>
 {:else if slash && rows[slash.id]?.element()}
   {@const label = slash.mark === '/' ? '블럭 종류' : '부를 사용자'}
-  <Popover {label} anchor={rows[slash.id]?.element() as HTMLElement} focus={false} width={300} onclose={() => (slash = null)}>
+  <Popover {label} anchor={rows[slash.id]?.element() as HTMLElement} point={markRect} focus={false} width={300} onclose={() => (slash = null)}>
     <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
   </Popover>
 {:else if open?.what === 'icon' && iconEl}

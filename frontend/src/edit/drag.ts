@@ -1,3 +1,5 @@
+import { layer } from '../lib/layer';
+
 /** 놓일 자리를 보이는 선 */
 export interface Drop {
   ids: readonly string[];
@@ -30,15 +32,15 @@ export function placeAt(body: HTMLElement, y: number, what: 'block' | 'row' = 'b
 
 /** 위아래 가장자리에서 화면을 굴릴 만큼. 굴리는 칸 밖과 화면 자판, 떠 있는 아래 막대에 가린 곳은 가장자리에 넣지 않는다 */
 export function rollBy(y: number, scroller?: HTMLElement | null): number {
-  const vv = window.visualViewport;
-  let top = vv?.offsetTop ?? 0;
-  let bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+  const view = layer().getBoundingClientRect();
+  let top = view.top;
+  let bottom = view.bottom;
   if (scroller) {
     const r = scroller.getBoundingClientRect();
     top = Math.max(top, r.top);
     bottom = Math.min(bottom, r.bottom);
   }
-  const dock = document.querySelector('[data-bottom] .dock')?.getBoundingClientRect().top;
+  const dock = document.querySelector('[data-bottom]:not(.away) .dock')?.getBoundingClientRect().top;
   if (dock !== undefined) bottom = Math.min(bottom, dock);
   return (y < top + EDGE ? y - (top + EDGE) : y > bottom - EDGE ? y - (bottom - EDGE) : 0) / 5;
 }

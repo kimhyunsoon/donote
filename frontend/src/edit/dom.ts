@@ -143,6 +143,16 @@ export function rangeOf(root: HTMLElement, from: number, to: number): Range {
   return r;
 }
 
+/** at 자리 글자의 자리. 그릴 수 없으면 null */
+export function charRect(root: HTMLElement, at: number): DOMRect | null {
+  try {
+    const r = rangeOf(root, at, at + 1).getBoundingClientRect();
+    return r.height ? r : null;
+  } catch {
+    return null;
+  }
+}
+
 export function rangeAt(root: HTMLElement, at: number): Range {
   const r = document.createRange();
   const [n, i] = place(root, at);

@@ -498,7 +498,7 @@
 
   {#if slash && root}
     {@const label = slash.mark === '/' ? '넣을 것' : '부를 사용자'}
-    <Popover {label} anchor={root} focus={false} width={280} onclose={() => (slash = null)}>
+    <Popover {label} anchor={root} point={() => (slash && lineEl ? dom.charRect(lineEl, slash.at) : null)} focus={false} width={280} onclose={() => (slash = null)}>
       <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
     </Popover>
   {:else if open?.what === 'ref' && root}

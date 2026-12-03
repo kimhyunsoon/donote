@@ -130,6 +130,10 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
   tr.lit > td, li.lit { animation: none; background: var(--lit); }
 }
 
+/* 떠 있는 창과 팝업의 층 (lib/layer.ts). 화면 자판이 떠 있으면 보이는 영역에 맞춰 줄어든다 */
+.layer { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100%); z-index: 120; pointer-events: none; }
+.layer > * { pointer-events: auto; }
+
 /* 닫힌 메뉴와 창, 지운 블럭이 사라지는 동안 남는 모습 (lib/motion.ts) */
 .trace { right: auto !important; bottom: auto !important; margin: 0 !important; pointer-events: none; z-index: 150; animation: none !important; }
 .trace.shade { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: var(--dim); z-index: 140; }
