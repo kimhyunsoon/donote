@@ -1,6 +1,7 @@
 <script lang="ts">
   import { iconOf, own, titleOf, type PageNode } from '../../lib/page';
   import { dateLabel } from '../../lib/dates';
+  import { follow } from '../../lib/follow.svelte';
   import { home } from '../../stores/home.svelte';
   import { library } from '../../stores/library.svelte';
   import { href } from '../../stores/route.svelte';
@@ -61,6 +62,9 @@
     e.preventDefault();
     to?.focus();
   }
+
+  let outer: HTMLElement | undefined = $state();
+  follow(() => outer, 'data-id', () => library.tree);
 </script>
 
 <svelte:window {onkeydown} />
@@ -68,7 +72,7 @@
 <div class="open" bind:this={root}>
   <div class="outer">
     <p class="sub label">페이지</p>
-    <ul>
+    <ul bind:this={outer}>
       {#each nodes as n (n.id)}
         <li>
           <a

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { follow } from '../../lib/follow.svelte';
   import { iconOf, titleOf, type PageNode } from '../../lib/page';
   import { library } from '../../stores/library.svelte';
   import { href } from '../../stores/route.svelte';
@@ -7,16 +8,19 @@
   function name(n: PageNode): string {
     return n.broken ? '열 수 없는 페이지' : titleOf(n);
   }
+
+  let root: HTMLElement | undefined = $state();
+  follow(() => root, 'data-node', () => library.tree);
 </script>
 
-<ul>
+<ul bind:this={root}>
   {#each library.tree.nodes as n (n.id)}
-    <li>
+    <li data-node={n.id}>
       <a class:has={n.children.length > 0} href={href({ name: 'page', id: n.id })}><Emoji of={iconOf(n)} size={24} /><span>{name(n)}</span></a>
       {#if n.children.length > 0}
         <ul class="in">
           {#each n.children as c (c.id)}
-            <li><a href={href({ name: 'page', id: c.id })}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a></li>
+            <li data-node={c.id}><a href={href({ name: 'page', id: c.id })}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a></li>
           {/each}
         </ul>
       {/if}

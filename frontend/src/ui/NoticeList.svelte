@@ -9,10 +9,12 @@
     at: string;
     read: boolean;
   }
+
 </script>
 
 <script lang="ts" generics="T extends PageNotice">
   import { dateLabel } from '../lib/dates';
+  import { follow } from '../lib/follow.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
 
@@ -27,6 +29,7 @@
 
   const unread = $derived(notices.filter((n) => !n.read).length);
   let root: HTMLElement | undefined = $state();
+  follow(() => root, 'data-notice', () => notices);
 
   function onkeydown(e: KeyboardEvent): void {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -49,7 +52,7 @@
 {:else}
   <div class="list" role="presentation" bind:this={root} {onkeydown}>
     {#each notices as n (n.id)}
-      <button type="button" class:unread={!n.read} onclick={() => onopen(n)}>
+      <button type="button" class:unread={!n.read} data-notice={n.id} onclick={() => onopen(n)}>
         <Icon name={n.type === 'mention' ? 'at' : 'bell-ringing'} />
         <span class="body">
           <span class="text">{n.text || (n.type === 'remind' ? '리마인더' : '멘션')}</span>
