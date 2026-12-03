@@ -70,9 +70,18 @@
     if (row !== null) open = { row, fresh: true };
   }
 
+  /** 지울 행. 시트가 다 내려간 뒤에 지워 내용이 먼저 사라지지 않게 한다 */
+  let doomed: string | null = null;
+
   function remove(row: string): void {
-    editor.removeRow(id, row);
+    doomed = row;
     sheet?.close();
+  }
+
+  function closed(): void {
+    open = null;
+    if (doomed !== null) editor.removeRow(id, doomed);
+    doomed = null;
   }
 
   function timeLabel(e: Entry): string {
@@ -155,7 +164,7 @@
 
 <!-- 행이 사라져도 시트는 스스로 닫혀야 히스토리 칸이 남지 않는다 -->
 {#if open}
-  <Sheet bind:this={sheet} title={(opened && nameOfRow(table, opened, editor.page)) || '이름 없음'} onclosed={() => (open = null)}>
+  <Sheet bind:this={sheet} title={(opened && nameOfRow(table, opened, editor.page)) || '이름 없음'} onclosed={closed}>
     {#if opened}
       {@const row = opened}
       <RowCard {editor} {block} {id} {table} {row} fresh={open.fresh} onremove={() => remove(row.id)} {onundo} />

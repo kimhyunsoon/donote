@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
-  import { duration } from '../lib/motion';
+  import { duration, easing, glide, settledTop } from '../lib/motion';
   import { sheets } from './sheets.svelte';
 
   interface Props {
@@ -19,28 +19,61 @@
   let closing = $state(false);
   let dragY = $state(0);
   let from = $state(-1);
+  let overlay: HTMLElement | undefined = $state();
+  let panel: HTMLElement | undefined = $state();
   let modal: Modal | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
   let next: string | null = null;
+  let done = false;
+  /** 화면에서 본 패널의 마지막 위쪽 끝. 자판이 오르내려 자리가 갑자기 바뀌면 여기서 옮겨 간다 */
+  let was: number | null = null;
+
+  function finish(): void {
+    if (done) return;
+    done = true;
+    onclosed();
+    if (next !== null) location.hash = next;
+  }
+
+  // 여는 것과 닫는 것은 같은 길이로 움직이고, 여는 도중에 닫으면 그 자리에서 돌아간다
+  function slide(open: boolean): Promise<unknown> {
+    if (!panel || !overlay) return Promise.resolve();
+    const ms = duration('--t-slow');
+    const at = getComputedStyle(panel).transform;
+    for (const a of [...panel.getAnimations(), ...overlay.getAnimations()]) if (a.id === 'sheet') a.cancel();
+    const how = { id: 'sheet', duration: ms, easing: easing('--ease'), fill: 'forwards' as const };
+    const fade = overlay.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: getComputedStyle(overlay).opacity }, { opacity: 0 }], how);
+    const move = panel.animate(open ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: at }, { transform: 'translateY(105%)' }], how);
+    return Promise.all([fade.finished, move.finished]);
+  }
+
+  function moved(): void {
+    if (!panel) return;
+    const now = settledTop(panel);
+    if (was !== null && !closing && from < 0) glide(panel, was - now);
+    was = now;
+  }
 
   onMount(() => {
     sheets.count += 1;
+    // 쓰던 글 칸은 시트 뒤에서 막히므로 미리 놓는다. 그러면 자판이 시트가 오르는 동안 내려간다
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && !overlay?.contains(active)) active.blur();
+    void slide(true);
     modal = pushModal(() => {
       closing = true;
-      timer = setTimeout(() => {
-        timer = undefined;
-        onclosed();
-        if (next !== null) location.hash = next;
-      }, duration('--t'));
+      void slide(false).finally(finish);
     });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', moved);
+    const grown = new ResizeObserver(() => panel && (was = settledTop(panel)));
+    if (panel) grown.observe(panel);
     return () => {
       sheets.count -= 1;
       modal?.release();
+      vv?.removeEventListener('resize', moved);
+      grown.disconnect();
       // 닫히는 도중에 틀이 바뀌어도 닫힌 것으로 끝낸다
-      if (timer !== undefined) {
-        clearTimeout(timer);
-        onclosed();
-      }
+      if (closing) finish();
     };
   });
 
@@ -89,7 +122,7 @@
 <!-- 시트 안에서 연 메뉴가 있으면 Esc 는 그 메뉴를 닫는다 -->
 <svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !document.querySelector('.pop') && modal?.isTop() && close()} />
 
-<div class="overlay" class:closing use:portal>
+<div class="overlay" class:closing use:portal bind:this={overlay}>
   <button class="dim" tabindex="-1" aria-label="닫기" onclick={close}></button>
   <div
     class="panel"
@@ -97,7 +130,8 @@
     aria-modal="true"
     aria-label={title}
     class:held={from >= 0}
-    style:transform={dragY > 0 && !closing ? `translateY(${dragY}px)` : undefined}
+    bind:this={panel}
+    style:transform={dragY > 0 ? `translateY(${dragY}px)` : undefined}
   >
     <div class="drag" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <div class="grabber"></div>
@@ -122,10 +156,8 @@
     display: flex;
     align-items: flex-end;
     justify-content: center;
-    transition: opacity var(--t) var(--ease-in);
-    animation: fade var(--t) var(--ease);
   }
-  .overlay.closing { opacity: 0; }
+  .overlay.closing { pointer-events: none; }
   .dim { position: fixed; inset: 0; background: var(--dim); }
   .panel {
     position: relative;
@@ -135,11 +167,9 @@
     flex-direction: column;
     background: var(--raise);
     border-radius: 18px 18px 0 0;
-    animation: slide var(--t-slow) var(--ease);
     transition: transform var(--t) var(--ease);
   }
   .panel.held { transition: none; }
-  .closing .panel { transform: translateY(105%); transition: transform var(--t) var(--ease-in); }
   .drag { touch-action: none; flex-shrink: 0; }
   .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
@@ -150,6 +180,4 @@
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
   .body.fill { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
-  @keyframes slide { from { transform: translateY(100%); } }
-  @keyframes fade { from { opacity: 0; } }
 </style>

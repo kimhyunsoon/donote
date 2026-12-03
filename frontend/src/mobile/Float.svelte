@@ -1,7 +1,8 @@
 <script lang="ts">
-  import { onMount, type Snippet } from 'svelte';
+  import { onMount, tick, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
-  import { leave, rise } from '../lib/motion';
+  import { layer, toLayer } from '../lib/layer';
+  import { glide, leave, rise, settledTop } from '../lib/motion';
 
   interface Props {
     label: string;
@@ -26,15 +27,22 @@
   let next: string | null = null;
   /** 닫기 요청은 한 번만 보낸다. 두 번 보내면 히스토리가 두 칸 돌아간다 */
   let closing = false;
+  /** 화면에서 본 마지막 위쪽 끝. 자판이 오르내려 자리가 갑자기 바뀌면 여기서 옮겨 간다 */
+  let was: number | null = null;
 
+  // 떠 있는 층 안의 자리로 센다. 층은 보이는 영역과 같은 자리에 있다
   function place(): void {
-    const vv = window.visualViewport;
-    const top = vv?.offsetTop ?? 0;
-    const bottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
-    const dock = document.querySelector('[data-bottom] .dock')?.getBoundingClientRect().top ?? bottom;
-    const edge = Math.min(bottom, dock);
-    lift = window.innerHeight - edge + GAP;
-    room = Math.max(160, edge - top - GAP - TOP);
+    const box = layer().getBoundingClientRect();
+    const dock = document.querySelector('[data-bottom]:not(.away) .dock')?.getBoundingClientRect().top ?? box.bottom;
+    const edge = Math.min(box.bottom, dock);
+    lift = box.bottom - edge + GAP;
+    room = Math.max(160, edge - box.top - GAP - TOP);
+    void tick().then(() => {
+      if (!root) return;
+      const now = settledTop(root);
+      if (was !== null) glide(root, was - now);
+      was = now;
+    });
   }
 
   onMount(() => {
@@ -51,7 +59,11 @@
     vv?.addEventListener('resize', place);
     vv?.addEventListener('scroll', place);
     window.addEventListener('resize', place);
+    // 안의 내용이 바뀌어 자란 것은 옮겨 가지 않는다
+    const grown = new ResizeObserver(() => root && (was = settledTop(root)));
+    if (root) grown.observe(root);
     return () => {
+      grown.disconnect();
       modal?.release();
       vv?.removeEventListener('resize', place);
       vv?.removeEventListener('scroll', place);
@@ -95,7 +107,7 @@
 <svelte:window {onkeydown} />
 
 <!-- 바깥을 누르면 닫힌다. 닫히며 뒤로 가는 동안 눌린 링크로 옮겨 가지 않게 화면 전체를 덮는다 -->
-<button type="button" class="catch" tabindex="-1" aria-label="닫기" onclick={tap}></button>
+<button type="button" class="catch" tabindex="-1" aria-label="닫기" onclick={tap} use:toLayer></button>
 
 <div
   class="pop float"
@@ -103,6 +115,7 @@
   role="dialog"
   aria-label={label}
   bind:this={root}
+  use:toLayer
   style:bottom="{lift}px"
   style:max-height="{room}px"
   onclickcapture={follow}
@@ -114,7 +127,7 @@
 
 <style>
   .float {
-    position: fixed;
+    position: absolute;
     left: max(12px, env(safe-area-inset-left));
     right: max(12px, env(safe-area-inset-right));
     z-index: 60;
@@ -125,5 +138,5 @@
     overscroll-behavior: contain;
   }
   .narrow { padding: 6px; }
-  .catch { position: fixed; inset: 0; z-index: 59; cursor: default; }
+  .catch { position: absolute; inset: 0; z-index: 59; cursor: default; }
 </style>
