@@ -2,19 +2,24 @@ import type { Piece } from '../lib/page';
 import { clean, lengthOf, slice, textOf, tidy } from '../lib/pieces';
 
 // 글 칸의 DOM. 글자는 텍스트 노드, 나머지 조각은 고칠 수 없는 span 하나다.
-// 끝이 줄바꿈이거나 비었거나 조각이면 마지막에 br 을 두어 커서가 설 자리를 만든다
+// 끝이 줄바꿈이거나 비었거나 조각이면 마지막에 br 을 두어 커서가 설 자리를 만든다.
+// 조각이 붙어 있으면 사이에 폭 없는 글자 하나를 둔다. 두 span 의 경계에 선 커서를 파이어폭스가 엉뚱한 곳에 그린다.
+// 이 글자는 읽을 때 빠진다(clean)
+
+const GAP = '\ufeff';
 
 const atoms = new WeakMap<Node, Piece>();
 
 export type Draw = (piece: Exclude<Piece, string>) => HTMLElement;
 
 export function render(root: HTMLElement, pieces: readonly Piece[], draw: Draw): void {
-  const nodes: Node[] = pieces.map((p) => {
-    if (typeof p === 'string') return document.createTextNode(p);
+  const nodes: Node[] = pieces.flatMap((p, i) => {
+    if (typeof p === 'string') return [document.createTextNode(p)];
     const el = draw(p);
     el.contentEditable = 'false';
     atoms.set(el, p);
-    return el;
+    const prev = pieces[i - 1];
+    return prev !== undefined && typeof prev !== 'string' ? [document.createTextNode(GAP), el] : [el];
   });
   root.replaceChildren(...nodes);
   addTail(root);
@@ -95,8 +100,9 @@ function place(root: HTMLElement, at: number): [Node, number] {
   visit(root, root, (piece, n) => {
     if (found) return;
     if (n instanceof Text) {
-      if (left <= n.data.length) found = [n, left];
-      else left -= n.data.length;
+      const shown = clean(n.data).length;
+      if (left <= shown) found = [n, domOffset(n.data, left)];
+      else left -= shown;
       return;
     }
     const parent = n.parentNode as Node;
@@ -110,6 +116,16 @@ function place(root: HTMLElement, at: number): [Node, number] {
   const tail = root.lastChild;
   const end = root.childNodes.length - (tail instanceof HTMLBRElement ? 1 : 0);
   return [root, end];
+}
+
+/** 읽는 글의 이 자리가 텍스트 노드에서 몇 번째인지. 빠지는 글자는 건너뛴다 */
+function domOffset(data: string, at: number): number {
+  let count = 0;
+  for (let i = 0; i < data.length; i++) {
+    if (count === at) return i;
+    if (clean(data[i] as string) !== '') count += 1;
+  }
+  return data.length;
 }
 
 export function select(root: HTMLElement, from: number, to = from): void {

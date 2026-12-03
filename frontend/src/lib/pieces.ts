@@ -99,5 +99,5 @@ export function oneLine(pieces: readonly Piece[]): Piece[] {
 
 /** 저장할 수 없는 제어 문자를 뺀 글 */
 export function clean(text: string): string {
-  return text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, '');
+  return text.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\ufeff]/g, '');
 }

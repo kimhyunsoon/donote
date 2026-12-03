@@ -287,12 +287,13 @@
     if (el && document.activeElement === el && !composing) onmoved?.(caret());
   }
 
-  // 글 속 아이콘은 글자가 없어 :이름: 으로 옮긴다. 아이콘이 없으면 브라우저에 맡긴다
+  // 글 속 아이콘은 글자가 없어 :이름: 으로 옮긴다. 붙은 조각 사이의 폭 없는 글자도 빼야 한다. 둘 다 없으면 브라우저에 맡긴다
   function copy(e: ClipboardEvent): void {
     const at = el && dom.selection(el);
     if (!el || !at || at.from === at.to || !e.clipboardData) return;
     const part = slice(dom.read(el), at.from, at.to);
-    if (!part.some((p) => typeof p !== 'string' && 'icon' in p)) return;
+    const atom = (p: Piece | undefined): p is Exclude<Piece, string> => p !== undefined && typeof p !== 'string';
+    if (!part.some((p, i) => atom(p) && ('icon' in p || atom(part[i + 1])))) return;
     e.preventDefault();
     e.clipboardData.setData('text/plain', plain(part, page));
     if (e.type === 'cut' && !readonly) replace(at, [], at.from);
