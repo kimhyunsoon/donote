@@ -29,7 +29,8 @@
 
   const unread = $derived(notices.filter((n) => !n.read).length);
   let root: HTMLElement | undefined = $state();
-  follow(() => root, 'data-notice', () => notices);
+  // 알림 창은 아래에 붙어 위로 자란다
+  follow(() => root, 'data-notice', () => notices, { screen: true });
 
   function onkeydown(e: KeyboardEvent): void {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;

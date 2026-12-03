@@ -140,8 +140,8 @@ interface Spot extends Box {
   seen: boolean;
 }
 
-function spots(list: HTMLElement, attr: string): Map<string, Spot> {
-  const box = list.getBoundingClientRect();
+function spots(list: HTMLElement, attr: string, screen: boolean): Map<string, Spot> {
+  const box = screen ? { left: 0, top: 0 } : list.getBoundingClientRect();
   const out = new Map<string, Spot>();
   for (const el of list.querySelectorAll<HTMLElement>(`[${attr}]`)) {
     const key = el.getAttribute(attr);
@@ -157,13 +157,18 @@ function spots(list: HTMLElement, attr: string): Map<string, Spot> {
  * 자리는 목록 안의 좌표로 재므로 그사이 화면을 굴려도 튀지 않는다.
  * 키(attr 의 값)가 같으면 다른 칸에 새로 그려져도 옛 자리에서 온다.
  * enter 는 새로 생긴 것을 옅게 띄우고, exit 는 없어진 것을 그 자리에서 옅게 지운다.
+ * screen 이면 화면의 좌표로 잰다. 아래에 붙어 위로 자라는 창처럼 목록째 움직이는 곳에 쓴다
  */
-export function flip(list: HTMLElement, attr: string, { enter = false, exit = false }: { enter?: boolean; exit?: boolean } = {}): () => void {
+export function flip(
+  list: HTMLElement,
+  attr: string,
+  { enter = false, exit = false, screen = false }: { enter?: boolean; exit?: boolean; screen?: boolean } = {},
+): () => void {
   if (duration('--t-slow') === 0) return () => {};
-  const before = spots(list, attr);
+  const before = spots(list, attr, screen);
   return () => {
     if (!list.isConnected) return;
-    const after = spots(list, attr);
+    const after = spots(list, attr, screen);
     const curve = easing('--ease');
     for (const [key, now] of after) {
       const was = before.get(key);
@@ -180,8 +185,8 @@ export function flip(list: HTMLElement, attr: string, { enter = false, exit = fa
       playing.set(now.el, now.el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }], { duration: duration('--t-slow'), easing: curve }));
     }
     if (!exit) return;
-    const host = getComputedStyle(list).position === 'static' ? null : list;
-    const box = list.getBoundingClientRect();
+    const host = screen || getComputedStyle(list).position === 'static' ? null : list;
+    const box = screen ? { left: 0, top: 0 } : list.getBoundingClientRect();
     for (const [key, was] of before) {
       if (after.has(key) || was.el.isConnected || !was.seen) continue;
       const at = host ? was : { ...was, left: was.left + box.left, top: was.top + box.top };

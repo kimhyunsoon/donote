@@ -15,12 +15,12 @@
 
 <ul bind:this={root}>
   {#each library.tree.nodes as n (n.id)}
-    <li data-node={n.id}>
-      <a class:has={n.children.length > 0} href={href({ name: 'page', id: n.id })}><Emoji of={iconOf(n)} size={24} /><span>{name(n)}</span></a>
+    <li>
+      <a class:has={n.children.length > 0} data-node={n.id} href={href({ name: 'page', id: n.id })}><Emoji of={iconOf(n)} size={24} /><span>{name(n)}</span></a>
       {#if n.children.length > 0}
         <ul class="in">
           {#each n.children as c (c.id)}
-            <li data-node={c.id}><a href={href({ name: 'page', id: c.id })}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a></li>
+            <li><a data-node={c.id} href={href({ name: 'page', id: c.id })}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a></li>
           {/each}
         </ul>
       {/if}
