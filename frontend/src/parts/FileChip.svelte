@@ -50,6 +50,7 @@
   .main { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 1px 8px; }
   .chip .main { gap: 8px; padding: 6px 12px; }
   .save { display: inline-flex; align-items: center; padding: 0 7px; border-left: 1px solid var(--line); color: var(--sub); flex-shrink: 0; }
+  a { transition: background-color var(--t-fast) var(--ease); }
   .chip .save { padding: 0 11px; }
   a:focus-visible { outline-offset: -2px; border-radius: 6px; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

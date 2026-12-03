@@ -148,7 +148,7 @@
   .last { flex-shrink: 0.4; }
   .sep { margin: 0 8px; color: var(--sub); opacity: 0.6; }
   a, .here { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: var(--tap); border-radius: var(--rc); }
-  a { color: var(--sub); }
+  a { color: var(--sub); transition: color var(--t-fast) var(--ease); }
   a:hover { color: var(--ink); }
   button.here { padding: 0 6px; margin: 0 -6px; transition: background-color var(--t-fast) var(--ease); }
   button.here[aria-expanded='true'] { background: var(--sel); }

@@ -130,6 +130,9 @@
   a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .outer a { gap: 16px; min-height: 64px; margin: 0 -16px; padding: 0 16px; border-radius: var(--r2); font-size: 22px; }
   .outer .on { background: var(--sel); font-size: 24px; font-weight: 600; }
+  @media (hover: hover) {
+    a:hover { transition: background-color var(--t-fast) var(--ease); }
+  }
   .inner a { gap: 14px; min-height: 52px; margin: 0 -12px; padding: 0 12px; border-radius: var(--r2); font-size: 17px; }
   .inner .on { background: var(--sel); }
   .side { position: relative; }

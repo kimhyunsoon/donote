@@ -37,6 +37,10 @@
 
 /* 글 안의 주소. 편집하는 칸에서는 칠하기만 한다 */
 .link { color: var(--menc); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) {
+  .link { border-radius: 3px; transition: background-color var(--t-fast) var(--ease); }
+  .link:hover { background: var(--sel); }
+}
 ::highlight(link) { color: var(--menc); text-decoration: underline; text-underline-offset: 3px; }
 
 /* 구분 색 */

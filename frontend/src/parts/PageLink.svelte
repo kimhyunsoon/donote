@@ -23,7 +23,7 @@
 <style>
   a, .plain { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; }
   .name { min-width: 0; overflow-wrap: anywhere; }
-  .pageref { min-width: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+  .pageref { min-width: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; transition: border-color var(--t-fast) var(--ease); }
   .inline { gap: 5px; padding: 0 2px; vertical-align: bottom; }
   @media (hover: hover) {
     a:hover .pageref { border-color: var(--ink); }

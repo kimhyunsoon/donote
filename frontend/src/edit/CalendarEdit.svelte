@@ -377,7 +377,7 @@
   .ev.open { box-shadow: 0 0 0 2px var(--ink); }
   .done { text-decoration: line-through; opacity: 0.6; }
   .moving { opacity: 0.4; }
-  .plus { position: absolute; right: 4px; top: 5px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--rc); color: var(--sub); opacity: 0; }
+  .plus { position: absolute; right: 4px; top: 5px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--rc); color: var(--sub); opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .plus:focus-visible { opacity: 1; }
   @media (hover: hover) {
     .day:hover > .plus { opacity: 1; }
