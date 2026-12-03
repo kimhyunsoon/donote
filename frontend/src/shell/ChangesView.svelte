@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { ApiError, api } from '../lib/api';
   import { dateLabel } from '../lib/dates';
+  import { fade } from '../lib/motion';
   import { keptNote, type Job, type Names } from '../lib/job';
   import { labelOf, money, own, piecesOf, titleOf, type Block, type CellValue, type Column, type Page, type Row } from '../lib/page';
   import Pieces from '../parts/Pieces.svelte';
@@ -111,6 +112,7 @@
 {#if error}
   <p class="sub">{error}</p>
 {:else if docs}
+  <div in:fade>
   {#each groups as list (list[0]?.id)}
     <h3>{list[0]?.title || '제목 없음'} <span class="sub small">{CHANGES[list[0]?.kind === 'page' ? list[0].change : 'changed']}</span></h3>
     <ul>
@@ -135,6 +137,7 @@
       {/each}
     </ul>
   {/each}
+  </div>
 {/if}
 
 <style>
