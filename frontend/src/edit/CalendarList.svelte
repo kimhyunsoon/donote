@@ -3,6 +3,7 @@
   import { entriesOf, firstMonth, groupByDay, nameOfRow, type Entry } from '../lib/calendar';
   import { addMonths, dateLabel, dayNum, monthGrid, monthLabel, monthOf, sameMonth, today, WEEKDAYS } from '../lib/dates';
   import { kindOf, labelOf, money, own, type Row, type Table } from '../lib/page';
+  import { follow } from '../lib/follow.svelte';
   import { dateColOf, type TableLook } from '../lib/table-view';
   import Sheet from '../mobile/Sheet.svelte';
   import type { Editor } from '../stores/editor.svelte';
@@ -40,6 +41,9 @@
   const days = $derived(monthGrid(month));
   const byDay = $derived(groupByDay(all.dated));
   const shown = $derived([...byDay].filter(([d]) => (day === null ? sameMonth(monthOf(d), month) : d === day)));
+
+  let listEl: HTMLElement | undefined = $state();
+  follow(() => listEl, 'data-slot', () => shown);
   const checks = $derived(table.cols.filter((c) => c.t === 'check'));
   const kinds = $derived(table.cols.filter((c) => c.t === 'kind'));
   const amount = $derived(table.cols.find((c) => c.t === 'money'));
@@ -80,7 +84,7 @@
   <ul>
     {#each entries as e (e.row.id)}
       {@const v = amount ? own(e.row, amount.id) : undefined}
-      <li class:lit={lit.rows.has(e.row.id)} data-row={e.row.id}>
+      <li class:lit={lit.rows.has(e.row.id)} data-row={e.row.id} data-slot={e.row.id}>
         <button type="button" class="open" aria-haspopup="dialog" onclick={() => (open = { row: e.row.id, fresh: false })}>
           <i class="bar g{e.color}" aria-hidden="true"></i>
           {#if e.day !== ''}<span class="time num" class:sub={e.time === null}>{timeLabel(e)}</span>{/if}
@@ -132,12 +136,15 @@
     </button>
   {/each}
 </div>
-{#each shown as [d, items] (d)}
-  <h3 class="num">{dateLabel(d)}</h3>
-  {@render list(items)}
-{:else}
-  <p class="sub none">{day === null ? '이 달에는 없어요' : '이날에는 없어요'}</p>
-{/each}
+<!-- 날을 고르거나 달을 넘기거나 행이 바뀌면 줄이 옛 자리에서 오고 간다 -->
+<div class="days" bind:this={listEl}>
+  {#each shown as [d, items] (d)}
+    <h3 class="num" data-slot="day {d}">{dateLabel(d)}</h3>
+    {@render list(items)}
+  {:else}
+    <p class="sub none">{day === null ? '이 달에는 없어요' : '이날에는 없어요'}</p>
+  {/each}
+</div>
 {#if day !== null && date}
   <div class="add"><Button small variant="ghost" icon="plus" onclick={add}>행 추가</Button></div>
 {/if}
@@ -166,6 +173,7 @@
   .no { display: grid; place-items: center; min-width: 24px; height: 24px; }
   .now .no { border-radius: 50%; background: var(--acc); color: var(--on); font-weight: 600; }
   .out { color: var(--sub); }
+  .grid button { transition: background-color var(--t-fast) var(--ease); }
   .grid .on { background: var(--sel); }
   .dots { display: flex; align-items: center; gap: 3px; height: 8px; }
   .dots i { width: 7px; height: 7px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(20, 21, 22, 0.16); }
