@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { rise } from '../lib/motion';
+  import { leave, rise } from '../lib/motion';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
@@ -118,7 +118,7 @@
 
 <div class="dock" data-bottom>
   {#if panel}
-    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} in:rise out:rise>
+    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} in:rise out:leave>
       {#if panel === 'ai'}
         <AskPanel onclose={closePanel} />
       {:else if panel === 'search'}

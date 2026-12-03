@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
-  import { rise } from '../lib/motion';
+  import { leave, rise } from '../lib/motion';
 
   interface Props {
     label: string;
@@ -107,7 +107,7 @@
   style:max-height="{room}px"
   onclickcapture={follow}
   in:rise|global
-  out:rise|global
+  out:leave|global
 >
   {@render children()}
 </div>
