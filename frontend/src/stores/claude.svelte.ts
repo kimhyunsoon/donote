@@ -1,4 +1,5 @@
 import { ApiError, api } from '../lib/api';
+import { toast } from './toast.svelte';
 
 /** off 는 이 서버가 요청을 처리하지 않게 둔 것 */
 export type ClaudeState = 'ready' | 'login' | 'unreachable' | 'off';
@@ -13,19 +14,19 @@ const WARNINGS: Partial<Record<ClaudeState, string>> = {
   unreachable: '지금은 Claude 에 연결할 수 없어요',
 };
 
-// Claude 를 쓸 수 있는지. 쓸 수 없으면 닫을 때까지 토스트로 알리고, 닫은 것은 새로 고치면 잊는다
+// Claude 를 쓸 수 있는지. 쓸 수 없으면 AI 버튼에 표시하고 요청하는 곳을 숨긴다
 class Claude {
   /** 아직 모르면 null */
   state = $state<ClaudeState | null>(null);
   /** 마지막 확인이 서버에 닿지 못했다 */
   failed = $state(false);
-  #closed = $state(false);
   #at = 0;
   #seq = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  /** 토스트의 문구. 띄우지 않으면 빈 글 */
-  readonly warning = $derived(this.#closed || this.state === null ? '' : (WARNINGS[this.state] ?? ''));
+  /** 쓸 수 없는 까닭. 쓸 수 있거나 아직 모르면 빈 글 */
+  readonly warning = $derived(this.state === null ? '' : (WARNINGS[this.state] ?? ''));
+  readonly blocked = $derived(this.warning !== '');
 
   async check(): Promise<void> {
     const seq = ++this.#seq;
@@ -33,8 +34,6 @@ class Claude {
     try {
       const { state } = await api<{ state: ClaudeState }>('/api/claude');
       if (seq !== this.#seq) return;
-      // 다시 쓸 수 있게 되면 다음에 쓸 수 없을 때 또 알린다
-      if (!(state in WARNINGS)) this.#closed = false;
       this.state = state;
       this.failed = false;
     } catch (e) {
@@ -61,11 +60,12 @@ class Claude {
     this.#seq += 1;
     this.state = null;
     this.failed = false;
-    this.#closed = false;
   }
 
-  close(): void {
-    this.#closed = true;
+  /** 쓸 수 없으면 까닭을 잠깐 알리고 true */
+  explain(): boolean {
+    if (this.blocked) toast.show(this.warning, 6000);
+    return this.blocked;
   }
 }
 

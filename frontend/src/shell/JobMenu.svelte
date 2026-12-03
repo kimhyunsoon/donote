@@ -6,6 +6,7 @@
   import { tick } from 'svelte';
   import { retryable, type Job } from '../lib/job';
   import type { MenuItem } from '../lib/menu';
+  import { claude } from '../stores/claude.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
@@ -22,8 +23,8 @@
   let open = $state(false);
 
   const items = $derived<MenuItem[]>([
-    { id: 'follow', label: '이어서 요청', icon: 'chats' },
-    ...(retryable(job) ? [{ id: 'retry', label: '다시 하기', icon: 'arrow-clockwise' as const }] : []),
+    ...(claude.blocked ? [] : [{ id: 'follow', label: '이어서 요청', icon: 'chats' as const }]),
+    ...(!claude.blocked && retryable(job) ? [{ id: 'retry', label: '다시 하기', icon: 'arrow-clockwise' as const }] : []),
     ...(revert && job.status === 'done' && job.changed ? [{ id: 'revert', label: '되돌리기', icon: 'arrow-counter-clockwise' as const }] : []),
     { id: 'remove', label: '지우기', icon: 'trash', danger: true },
   ]);

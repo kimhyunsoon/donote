@@ -13,6 +13,7 @@
   import { flip, touch } from '../lib/motion';
   import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import { pickFiles } from '../lib/upload';
+  import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
   import { emoji } from '../stores/emoji.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
@@ -587,7 +588,7 @@
 
   async function askAi(id: string): Promise<void> {
     const b = editor.get(id);
-    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone') return;
+    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone' || claude.explain()) return;
     slash = null;
     const sent = requests.sendBlock(editor, id);
     void go({ id, at: 0 });
@@ -735,7 +736,7 @@
   /** 그 종류의 블럭에만 있는 메뉴. 모바일은 글이 있는 텍스트 블럭의 요청도 여기서 한다 */
   function fileItems(id: string, ids: readonly string[]): MenuItem[] {
     const top = editor.get(id);
-    const ask = !viewport.desktop && ids.length === 1 && top?.t === 'text' && !isBlank(top) && !requests.busy(id) && !editor.conflicts.has(id);
+    const ask = !viewport.desktop && !claude.blocked && ids.length === 1 && top?.t === 'text' && !isBlank(top) && !requests.busy(id) && !editor.conflicts.has(id);
     return [...(ask ? [{ id: 'ask', label: 'AI 에게 요청', icon: 'sparkle' } as const] : []), ...kindItems(id, ids)];
   }
 

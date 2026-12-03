@@ -10,11 +10,11 @@
   import AskPanel from '../shell/AskPanel.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import PageMenu from '../shell/PageMenu.svelte';
+  import { claude } from '../stores/claude.svelte';
   import { newPage } from '../stores/new-page';
   import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
-  import { toast } from '../stores/toast.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Logo from '../ui/Logo.svelte';
@@ -33,9 +33,6 @@
   let tree = $state(false);
   let panel = $state<Panel | null>(null);
 
-  $effect(() => {
-    if (panel !== null || tree || sheets.count > 0) return toast.cover();
-  });
   /** 열린 창을 닫는다. 창이 바뀌면 새 창의 것이 된다 */
   let shut: () => void = () => {};
 
@@ -55,6 +52,7 @@
     else {
       panel = id;
       if (id === 'notices') notices.show();
+      if (id === 'ai') claude.explain();
     }
   }
 
@@ -96,7 +94,7 @@
 
   <div class="bottom" data-bottom>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
-    <div class="dock"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
   </div>
 </div>
 

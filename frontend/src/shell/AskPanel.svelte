@@ -6,6 +6,7 @@
   import { duration, easing, flip, rise, unfold } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
+  import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
@@ -147,28 +148,31 @@
       <div class="changes"><ChangesView job={j} /></div>
     </div>
   {:else}
-    <div class="box">
-      {#if ask.follow}
-        <div class="follow" transition:unfold>
-          <span class="grow"><span class="sub">이어서</span> {ask.follow.prompt}</span>
-          <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
-        </div>
-      {/if}
-      <div class="text"><AskBox focus placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
-      <div class="foot">
+    <!-- Claude 를 쓸 수 없으면 지난 요청만 보인다 -->
+    {#if !claude.blocked}
+      <div class="box">
         {#if ask.follow}
-          <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
-        {:else}
-          {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Emoji of={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
-          {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
+          <div class="follow" transition:unfold>
+            <span class="grow"><span class="sub">이어서</span> {ask.follow.prompt}</span>
+            <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
+          </div>
         {/if}
-        <span class="grow"></span>
-        <span class="key">Ctrl Enter</span>
-        <Button variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
+        <div class="text"><AskBox focus placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
+        <div class="foot">
+          {#if ask.follow}
+            <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
+          {:else}
+            {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Emoji of={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
+            {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
+          {/if}
+          <span class="grow"></span>
+          <span class="key">Ctrl Enter</span>
+          <Button variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
+        </div>
       </div>
-    </div>
+    {/if}
 
-    <div class="cap">{place === null ? '지난 요청' : '이 페이지의 지난 요청'}</div>
+    <div class="cap" class:top={claude.blocked}>{place === null ? '지난 요청' : '이 페이지의 지난 요청'}</div>
     {#if error}
       <p class="sub none">{error}</p>
     {:else if list && rows.length === 0}
@@ -208,6 +212,7 @@
   .follow { display: flex; align-items: center; gap: 8px; margin: -4px 0 8px; font-size: var(--fs-small); }
   .follow .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cap { padding: 18px 0 8px; }
+  .cap.top { padding-top: 0; }
   .row { display: flex; align-items: center; gap: 10px; min-height: 66px; padding: 10px 0; border-top: 1px solid var(--line); }
   .title { font-weight: 500; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
   .note { display: flex; gap: 10px; font-size: var(--fs-small); }

@@ -7,7 +7,8 @@
     answer: string;
     /** 답변이 가리키는 페이지 */
     pages?: readonly { label: string; href: string; emoji: string | null }[];
-    onfollow: () => void;
+    /** 없으면 이어서 요청할 수 없다 */
+    onfollow?: () => void;
     onclose: () => void;
   }
   let { question, answer, pages = [], onfollow, onclose }: Props = $props();
@@ -32,7 +33,7 @@
       {#each pages as p (p.href)}<a class="chip" href={p.href}><Emoji of={p.emoji} size={16} />{p.label}</a>{/each}
     </div>
   {/if}
-  <div class="foot"><Button onclick={onfollow}>이어서 요청</Button></div>
+  {#if onfollow}<div class="foot"><Button onclick={onfollow}>이어서 요청</Button></div>{/if}
 </section>
 
 <style>

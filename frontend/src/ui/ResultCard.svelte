@@ -7,7 +7,8 @@
     /** 덧붙일 말 */
     note?: string;
     bad?: boolean;
-    action: string;
+    /** 없으면 버튼을 두지 않는다 */
+    action?: string;
     /** 누른 일을 하는 중 */
     busy?: boolean;
     onaction: () => void;
@@ -21,7 +22,7 @@
     <p class="text" class:danger={bad}>{message}</p>
     {#if note}<p class="note">{note}</p>{/if}
   </div>
-  <Button small disabled={busy} onclick={onaction}>{action}</Button>
+  {#if action}<Button small disabled={busy} onclick={onaction}>{action}</Button>{/if}
   <Button small variant="ghost" icon="x" aria-label="닫기" onclick={onclose} />
 </div>
 

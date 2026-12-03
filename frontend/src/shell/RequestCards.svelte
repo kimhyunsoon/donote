@@ -4,6 +4,7 @@
   import { duration, fade, leave, rise } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
+  import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
   import { href } from '../stores/route.svelte';
@@ -78,13 +79,13 @@
           question={j.prompt}
           answer={j.reply ?? ''}
           pages={j.refs.map((p) => ({ label: titleOf(p), href: href({ name: 'page', id: p.id }), emoji: iconOf(p) }))}
-          onfollow={() => follow(j)}
+          onfollow={claude.blocked ? undefined : () => follow(j)}
           onclose={() => requests.dismiss(j.id)}
         />
       {:else if j.status === 'done'}
         <ResultCard message={j.reply || '문서를 고쳤어요'} note={keptNote(j)} action="되돌리기" busy={reverting === j.id} onaction={() => void revert(j)} onclose={() => requests.dismiss(j.id)} />
       {:else}
-        <ResultCard message={j.error ?? '요청을 끝내지 못했어요'} note={j.prompt} bad action="다시 하기" onaction={() => void requests.retry(j)} onclose={() => requests.dismiss(j.id)} />
+        <ResultCard message={j.error ?? '요청을 끝내지 못했어요'} note={j.prompt} bad action={claude.blocked ? undefined : '다시 하기'} onaction={() => void requests.retry(j)} onclose={() => requests.dismiss(j.id)} />
       {/if}
       </div>{/key}
     </div>

@@ -9,6 +9,7 @@
   import Pieces from '../parts/Pieces.svelte';
   import UploadRow from '../parts/UploadRow.svelte';
   import type { Conflict } from '../lib/merge';
+  import { claude } from '../stores/claude.svelte';
   import type { Caret, Editor } from '../stores/editor.svelte';
   import { lit } from '../stores/lit.svelte';
   import { requests } from '../stores/requests.svelte';
@@ -99,7 +100,7 @@
   const asking = $derived(requests.busy(block.id));
   const writable = $derived(isWritten(block) && !asking);
   // 모바일은 블럭 메뉴에서 요청한다
-  const askable = $derived(viewport.desktop && current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
+  const askable = $derived(viewport.desktop && !claude.blocked && current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
 
   // 글이 돌아오면 이어서 쓸 수 있게 한다
   let was = false;

@@ -8,12 +8,12 @@
   import PageMenu from '../shell/PageMenu.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import SettingsModal from '../shell/SettingsModal.svelte';
+  import { claude } from '../stores/claude.svelte';
   import { newPage } from '../stores/new-page';
   import { notices } from '../stores/notices.svelte';
   import { pages } from '../stores/pages.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { router } from '../stores/route.svelte';
-  import { toast } from '../stores/toast.svelte';
   import AskPanel from '../shell/AskPanel.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
@@ -24,9 +24,6 @@
 
   let panel = $state<'search' | 'notices' | 'ai' | null>(null);
 
-  $effect(() => {
-    if (panel !== null) return toast.cover();
-  });
   let settings = $state(false);
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
 
@@ -37,8 +34,10 @@
   const shown = $derived(view.name === 'page' && pages.page !== null && pages.editor !== null);
 
   function pick(id: DockId): void {
-    if (id === 'search' || id === 'notices' || id === 'ai') panel = panel === id ? null : id;
-    else if (id === 'new') {
+    if (id === 'search' || id === 'notices' || id === 'ai') {
+      panel = panel === id ? null : id;
+      if (panel === 'ai') claude.explain();
+    } else if (id === 'new') {
       panel = null;
       void newPage();
     }
@@ -128,7 +127,7 @@
       {/if}
     </div>
   {/if}
-  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} onpick={pick} />
+  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} alert={claude.blocked} onpick={pick} />
 </div>
 
 {#if settings}<SettingsModal onclosed={() => (settings = false)} />{/if}
