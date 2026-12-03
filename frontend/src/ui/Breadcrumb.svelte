@@ -143,6 +143,11 @@
     box-shadow: var(--shadow);
   }
   .pill ol { min-width: 0; }
+  /* 띠 안의 누르는 칸은 띠 가장자리에 닿지 않는 작은 둥근 강조로 보인다 */
+  .pill button.here, .pill .fold { position: relative; min-height: 32px; border-radius: 16px; }
+  .pill button.here { padding: 0 8px; margin: 0 -8px; }
+  .pill .first button.here { margin-left: -4px; }
+  .pill button.here::before, .pill .fold::before { content: ''; position: absolute; inset: -6px 0; }
   ol { display: flex; margin: 0; padding: 0; list-style: none; font-size: var(--fs-menu); white-space: nowrap; }
   li { display: flex; align-items: center; flex: 0 1 auto; min-width: 2.2em; }
   .first { flex-shrink: 0; min-width: 0; }
