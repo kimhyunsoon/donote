@@ -125,15 +125,17 @@
   @media (max-width: 1279.98px) {
     .open { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'outer side' 'inner side'; row-gap: 20px; }
   }
-  .label { margin-bottom: 14px; }
+  /* 섹션 이름은 최근 방문과 같은 모양이다 */
+  .label { margin-bottom: 10px; font-size: var(--fs-small); font-weight: 500; }
   a { display: flex; align-items: center; min-width: 0; }
   a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .outer a { gap: 16px; min-height: 64px; margin: 0 -16px; padding: 0 16px; border-radius: var(--r2); font-size: 22px; }
+  /* 고른 줄의 바탕이 섹션 이름과 최근 방문 카드의 왼쪽 끝에 맞는다 */
+  .outer a { gap: 16px; min-height: 64px; padding: 0 16px; border-radius: var(--r2); font-size: 22px; }
   .outer .on { background: var(--sel); font-size: 24px; font-weight: 600; }
   @media (hover: hover) {
     a:hover { transition: background-color var(--t-fast) var(--ease); }
   }
-  .inner a { gap: 14px; min-height: 52px; margin: 0 -12px; padding: 0 12px; border-radius: var(--r2); font-size: 17px; }
+  .inner a { gap: 14px; min-height: 52px; padding: 0 12px; border-radius: var(--r2); font-size: 17px; }
   .inner .on { background: var(--sel); }
   .side { position: relative; }
   .card { position: sticky; top: 24px; min-height: 520px; padding: 32px; }
