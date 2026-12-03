@@ -1,5 +1,6 @@
 import { ApiError, api } from '../lib/api';
-import { titleOf, type PageName, type PageNode } from '../lib/page';
+import { isBlank } from '../lib/blocks';
+import { titleOf, type Page, type PageName, type PageNode } from '../lib/page';
 import { confirm } from './confirm.svelte';
 import { library } from './library.svelte';
 import { pages } from './pages.svelte';
@@ -82,10 +83,22 @@ class PageActions {
     return count(this.node(id)?.children ?? []);
   }
 
-  ask(id: string, name: string): Promise<boolean> {
+  /** 이름도 내용도 안쪽 페이지도 없는 페이지는 묻지 않는다 */
+  async ask(id: string, name: string): Promise<boolean> {
     const n = this.inside(id);
+    if (n === 0 && (await this.#empty(id))) return true;
     const detail = n > 0 ? `${name} 과 안쪽 페이지 ${n}개가 함께 지워져요.` : `${name} 의 내용이 모두 지워져요.`;
-    return confirm.ask({ title: '이 페이지를 지울까요', detail, action: '지우기', danger: true });
+    return confirm.ask({ title: '이 페이지를 지울까요?', detail, action: '지우기', danger: true });
+  }
+
+  async #empty(id: string): Promise<boolean> {
+    const e = pages.editorOf(id);
+    try {
+      const page = e ? { title: e.title, blocks: e.blocks } : await api<Page>(`/api/pages/${encodeURIComponent(id)}`);
+      return page.title.trim() === '' && page.blocks !== null && page.blocks.every((b) => isBlank(b));
+    } catch {
+      return false;
+    }
   }
 
   /** 묻고 지운다. 보던 페이지가 함께 지워지면 그 위로 간다 */
