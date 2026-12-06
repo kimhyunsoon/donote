@@ -1,23 +1,21 @@
 import type { TransitionConfig } from 'svelte/transition';
 import { layer, within } from './layer';
 
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-
 type Length = '--t-fast' | '--t' | '--t-slow' | '--t-lit';
 
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
-/** tokens.css 의 길이(ms). 움직임을 줄여도 그대로다 */
+/** tokens.css 의 길이(ms) */
 export function length(name: Length): number {
   const v = token(name);
   return parseFloat(v) * (v.endsWith('ms') ? 1 : 1000) || 0;
 }
 
-/** tokens.css 의 길이(ms). 움직임을 줄인 화면에서는 0 */
+/** 움직임의 길이(ms). 기기에서 움직임을 줄여도 앱의 움직임은 그대로 둔다 */
 export function duration(name: '--t-fast' | '--t' | '--t-slow'): number {
-  return still.matches ? 0 : length(name);
+  return length(name);
 }
 
 /** tokens.css 의 속도 곡선 */

@@ -59,14 +59,12 @@ function caretRect(el: HTMLElement): DOMRect {
   return el.getBoundingClientRect();
 }
 
-const still = matchMedia('(prefers-reduced-motion: reduce)');
-
 /** 스크롤 칸 안의 글 칸이 bottom 위에 보이게 그 칸을 스크롤한다 */
 function reveal(el: HTMLElement, lower: number, bottom: number, smooth = false): void {
   const box = el.closest<HTMLElement>('[data-scroll]');
   if (!box) return;
   const over = lower - (bottom - MARGIN);
-  if (over > 0) box.scrollBy({ top: over, behavior: smooth && !still.matches ? 'smooth' : 'instant' });
+  if (over > 0) box.scrollBy({ top: over, behavior: smooth ? 'smooth' : 'instant' });
 }
 
 /** 손가락으로 끌었을 때 스크롤될 칸이 있는지 */

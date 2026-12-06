@@ -125,10 +125,6 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 @keyframes land { from { opacity: 0.2; transform: translateY(6px); } }
 @keyframes lit { 0% { opacity: 0; } 8%, 55% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes litbg { 8%, 55% { background: var(--lit); } }
-@media (prefers-reduced-motion: reduce) {
-  [data-block].lit::after { animation: none; }
-  tr.lit > td, li.lit { animation: none; background: var(--lit); }
-}
 
 /* 떠 있는 창과 팝업의 층 (lib/layer.ts). 화면 자판이 떠 있으면 보이는 영역에 맞춰 줄어든다 */
 .layer { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100%); z-index: 120; pointer-events: none; }
