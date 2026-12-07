@@ -94,7 +94,8 @@
 .tb .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tb tfoot td { border-bottom: 0; font-weight: 600; }
 .tb tr.on { background: var(--sel); }
-.tbwrap { overflow-x: auto; }
+/* 가로로만 스크롤한다. 세로 손짓은 페이지가 받는다 */
+.tbwrap { overflow-x: auto; overflow-y: hidden; }
 
 /* 캘린더 보기 */
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--line); font-size: var(--fs-tiny); font-variant-numeric: tabular-nums; }
