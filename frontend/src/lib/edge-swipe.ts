@@ -1,6 +1,6 @@
 // 가장자리 좌우 스와이프로 뒤로, 앞으로 가기 (iOS 홈 화면 앱에는 기본 동작이 없다)
 // 화면 안쪽에서 시작하는 스와이프는 목록과 표의 스크롤이 쓰므로 무시한다
-const EDGE = 28;
+const EDGE = 20;
 const DISTANCE = 70;
 
 export function edgeSwipe(): () => void {
@@ -11,8 +11,8 @@ export function edgeSwipe(): () => void {
   const onStart = (e: TouchEvent): void => {
     const t = e.touches[0];
     edge = null;
-    // 손잡이는 길게 눌러 끄는 자리이고, 시트 안은 쪽을 넘기는 자리다
-    if (!t || (e.target as Element).closest?.('.grip, .rowgrip, [data-swipe]')) return;
+    // 블럭과 사진 크기의 손잡이는 끄는 자리이고, 시트 안은 쪽을 넘기는 자리다
+    if (!t || (e.target as Element).closest?.('.grip, .rowgrip, .pull, [data-swipe]')) return;
     startX = t.clientX;
     startY = t.clientY;
     edge = startX <= EDGE ? 'left' : startX >= window.innerWidth - EDGE ? 'right' : null;

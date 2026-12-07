@@ -123,7 +123,7 @@
   :root { --side: 232px; }
 }
 @media (max-width: 1023.98px) {
-  :root { --gutter: 22px; --fs-title: 29px; --fs-h1: 24px; --fs-h2: 20px; --indent: 24px; }
+  :root { --gutter: 26px; --fs-title: 29px; --fs-h1: 24px; --fs-h2: 20px; --indent: 24px; }
 }
 @media (pointer: coarse) {
   :root { --tap: 44px; }
