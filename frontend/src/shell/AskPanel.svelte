@@ -183,10 +183,35 @@
 </script>
 
 <div class="ask" bind:this={root} role="presentation" {onkeydown}>
+  <!-- Claude 를 쓸 수 없으면 지난 요청만 보인다 -->
+  {#if !claude.blocked}
+    <div class="box">
+      {#if ask.follow}
+        <div class="follow" transition:unfold>
+          <span class="grow"><span class="sub">이어서</span> {ask.follow.prompt}</span>
+          <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
+        </div>
+      {/if}
+      <div class="text"><AskBox {focus} placeholder="Claude에게 요청 ('/'로 파일과 페이지 넣기)" onsend={() => void send()} onescape={onclose} /></div>
+      <div class="foot">
+        {#if ask.follow}
+          <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
+        {:else}
+          {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Emoji of={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
+          {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
+        {/if}
+        <span class="grow"></span>
+        <span class="key">Ctrl Enter</span>
+        <Button variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
+      </div>
+    </div>
+  {/if}
+
+  <!-- 답변과 변경은 쓰는 칸 아래, 지난 요청 자리에 보인다 -->
   {#if shown}
     {@const j = shown}
     <!-- 안의 것이 바뀌어도 키를 받는다 -->
-    <div class="view" tabindex="-1" {@attach (el) => el.focus({ preventScroll: true })} in:rise>
+    <div class="view" class:top={claude.blocked} tabindex="-1" {@attach (el) => el.focus({ preventScroll: true })} in:rise>
       <div class="head">
         <Button small variant="ghost" icon="caret-left" aria-label="지난 요청으로" onclick={back} />
         <p class="grow title">{j.prompt}</p>
@@ -196,30 +221,6 @@
       <div class="changes"><ChangesView job={j} /></div>
     </div>
   {:else}
-    <!-- Claude 를 쓸 수 없으면 지난 요청만 보인다 -->
-    {#if !claude.blocked}
-      <div class="box">
-        {#if ask.follow}
-          <div class="follow" transition:unfold>
-            <span class="grow"><span class="sub">이어서</span> {ask.follow.prompt}</span>
-            <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
-          </div>
-        {/if}
-        <div class="text"><AskBox {focus} placeholder="Claude에게 요청 ('/'로 파일과 페이지 넣기)" onsend={() => void send()} onescape={onclose} /></div>
-        <div class="foot">
-          {#if ask.follow}
-            <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>
-          {:else}
-            {#key place}<span class="chip small" in:rise={{ by: 4 }}>{#if page}<Emoji of={iconOf(page)} size={16} /><span class="name">{titleOf(page)}</span>{:else}모든 페이지{/if}</span>{/key}
-            {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
-          {/if}
-          <span class="grow"></span>
-          <span class="key">Ctrl Enter</span>
-          <Button variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
-        </div>
-      </div>
-    {/if}
-
     <div class="cap" class:top={claude.blocked}>{place === null ? '지난 요청' : '이 페이지의 지난 요청'}</div>
     <!-- 지난 요청이 길어도 쓰는 칸은 제자리에 있고 이 목록만 스크롤된다 -->
     <div class="list">
@@ -258,7 +259,8 @@
   .ask { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
   .box, .cap, .head { flex-shrink: 0; }
   .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-  .view { display: flex; flex-direction: column; min-height: 0; }
+  .view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; padding-top: 18px; }
+  .view.top { padding-top: 0; }
   .box { border: 1.5px solid var(--ink); border-radius: 12px; padding: 14px 16px; }
   .text { min-height: 52px; max-height: 30vh; overflow-y: auto; font-size: var(--fs-body); }
   .text :global(.line) { min-height: 52px; }
