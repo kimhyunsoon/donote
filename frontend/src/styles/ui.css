@@ -87,7 +87,7 @@
 
 /* 표 블럭 */
 .tb .pop { font-size: var(--fs); font-weight: 400; color: var(--ink); text-align: left; white-space: normal; cursor: default; }
-.tb { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }
+.tb { width: 100%; border-collapse: collapse; border: 1px solid var(--line); font-size: var(--fs-menu); }
 .tb th { font-weight: 500; color: var(--sub); text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: var(--fs-small); }
 .tb td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 /* 열 사이 세로선 */
