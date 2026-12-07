@@ -224,8 +224,8 @@
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
-  .body.snug { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  .body.snug { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   /* 화면 자판 위에서는 아래 안전 영역이 없다 */
-  :global(html.kb) .body.snug { padding-bottom: 5px; }
+  :global(html.kb) .body.snug { padding-bottom: 12px; }
   .body.fill { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 </style>
