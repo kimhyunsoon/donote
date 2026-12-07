@@ -41,7 +41,12 @@
   import ChangesView from './ChangesView.svelte';
   import JobMenu, { type JobAction } from './JobMenu.svelte';
 
-  let { onclose }: { onclose: () => void } = $props();
+  interface Props {
+    onclose: () => void;
+    /** 열리자마자 쓰는 칸에 초점을 둔다 */
+    focus?: boolean;
+  }
+  let { onclose, focus = true }: Props = $props();
 
   let list = $state.raw<Job[] | null>(null);
   let more = $state(false);
@@ -198,7 +203,7 @@
             <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
           </div>
         {/if}
-        <div class="text"><AskBox focus placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
+        <div class="text"><AskBox {focus} placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
         <div class="foot">
           {#if ask.follow}
             <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>

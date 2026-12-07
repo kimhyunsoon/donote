@@ -157,12 +157,12 @@
   {#key panel}
   <Sheet bind:this={sheet} title={LABELS[panel]} fill={panel === 'ai'} onclosing={() => (leaving = true)} onclosed={closed}>
     {#if panel === 'search'}
-      <SearchPanel onpick={() => {}} />
+      <SearchPanel focus={false} onpick={() => {}} />
     {:else if panel === 'notices'}
       <NoticeList notices={notices.list} onopen={pickNotice} onreadall={() => void notices.read()} />
     {:else}
       <!-- 쓰는 칸은 제자리에 두고 지난 요청만 시트 높이 안에서 스크롤한다 -->
-      <div class="ask"><AskPanel onclose={shut} /></div>
+      <div class="ask"><AskPanel focus={false} onclose={shut} /></div>
     {/if}
   </Sheet>
   {/key}

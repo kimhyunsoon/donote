@@ -7,8 +7,13 @@
   import Emoji from '../ui/Emoji.svelte';
   import TextField from '../ui/TextField.svelte';
 
-  /** 결과를 골랐을 때 */
-  let { onpick }: { onpick: () => void } = $props();
+  interface Props {
+    /** 결과를 골랐을 때 */
+    onpick: () => void;
+    /** 열리자마자 찾는 칸에 초점을 둔다 */
+    focus?: boolean;
+  }
+  let { onpick, focus = true }: Props = $props();
 
   let input: HTMLInputElement | undefined = $state();
   let wanted = $state(0);
@@ -18,7 +23,7 @@
   const active = $derived(Math.min(wanted, hits.length - 1));
 
   // 시트는 자기 자리를 옮긴 뒤라야 초점을 잃지 않는다
-  onMount(() => void tick().then(() => input?.focus()));
+  onMount(() => void (focus && tick().then(() => input?.focus())));
 
   async function onkeydown(e: KeyboardEvent): Promise<void> {
     if (e.isComposing) return;

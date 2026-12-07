@@ -36,9 +36,11 @@
 
   const items = $derived(slash ? filterItems(REQUEST_ITEMS, slash.query) : []);
 
+  // 이어 쓰기를 고르면 그때마다 초점을 둔다. 연 뒤에 고른 것만 본다
+  const seen = untrack(() => ask.wanted);
   $effect(() => {
     const n = ask.wanted;
-    if (n > 0 || focus) untrack(() => void tick().then(() => line?.focus(-1)));
+    if (n > seen || focus) untrack(() => void tick().then(() => line?.focus(-1)));
   });
 
   function textNow(): string {
