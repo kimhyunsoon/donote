@@ -118,6 +118,7 @@ fn compares_without_changing() {
             files: 1,
             file_bytes: PNG.len(),
             doc_bytes: plan.counts.doc_bytes,
+            moves: 0,
         }
     );
     assert_eq!(plan.order, vec!["p_top".to_string(), "p_keep".to_string()]);
@@ -274,4 +275,80 @@ fn writes_only_into_the_given_data_dir() {
     import::apply(&data, &db, &plan).unwrap();
     assert!(data.join("files/fnew").exists());
     assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+}
+
+/// p_top 의 끝에 지금 있는 p_keep 의 자리를 두고 moves.json 에 적는다
+fn with_move(out: &Path) {
+    let top = out.join("docs/pages/p_top.jsonl");
+    let text = fs::read_to_string(&top).unwrap()
+        + &line(json!({"id": "b_6", "t": "page", "page": "p_keep"}));
+    fs::write(&top, text).unwrap();
+    fs::write(
+        out.join("moves.json"),
+        json!({"p_keep": "p_top"}).to_string(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn moves_existing_page_under_new_parent() {
+    let (data, out) = (data_dir(), out_dir());
+    with_move(&out);
+    let db = import::open_db(&data).unwrap();
+    db.execute(
+        "INSERT INTO page_order (id, list) VALUES (1, '[\"p_keep\"]')",
+        [],
+    )
+    .unwrap();
+    let plan = import::prepare(&data, &out, &db).unwrap();
+    assert_eq!(plan.counts.moves, 1);
+    assert_eq!(plan.counts.pages, 2);
+    assert_eq!(plan.order, vec!["p_top".to_string()]);
+    let commit = import::apply(&data, &db, &plan).unwrap().unwrap();
+    let tree = Repo::open(data.join("docs"))
+        .unwrap()
+        .read(&commit)
+        .unwrap();
+    let keep = String::from_utf8(tree["/pages/p_keep.jsonl"].clone().unwrap()).unwrap();
+    let mut lines = keep.lines();
+    let head: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
+    assert_eq!(head["parent"], "p_top");
+    assert_eq!(head["title"], "남길 것");
+    assert!(lines.next().unwrap().contains("b_keep"));
+    let list: String = db
+        .query_row("SELECT list FROM page_order WHERE id = 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(list, r#"["p_top"]"#);
+}
+
+#[test]
+fn refuses_moves_of_unknown_pages_or_parents() {
+    let (data, out) = (data_dir(), out_dir());
+    fs::write(
+        out.join("moves.json"),
+        json!({"p_sub": "p_top", "p_keep": "p_none"}).to_string(),
+    )
+    .unwrap();
+    let errors = prepare(&data, &out).err().unwrap();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("p_sub") && e.contains("지금 있는 페이지가 아니에요"))
+    );
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains("p_none") && e.contains("없는 페이지"))
+    );
+}
+
+#[test]
+fn refuses_move_without_place_in_parent() {
+    let (data, out) = (data_dir(), out_dir());
+    fs::write(
+        out.join("moves.json"),
+        json!({"p_keep": "p_top"}).to_string(),
+    )
+    .unwrap();
+    assert!(prepare(&data, &out).is_err());
 }

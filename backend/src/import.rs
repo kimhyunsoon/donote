@@ -6,6 +6,7 @@
 //!   files.json                                          [{"id", "name"}]
 //!   files/<id>                                          파일 내용
 //!   order.json                                          맨 위 페이지 순서 ["p_..."] (없어도 된다)
+//!   moves.json                                          지금 있는 페이지의 새 부모 {"p_있던": "p_부모"} (없어도 된다)
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,7 @@ pub struct Counts {
     pub files: usize,
     pub file_bytes: usize,
     pub doc_bytes: usize,
+    pub moves: usize,
 }
 
 pub struct Plan {
@@ -111,6 +113,7 @@ pub fn prepare(data: &Path, out: &Path, db: &Connection) -> Result<Plan, Errors>
         }
     }
     let new_files = read_files(out, db, &mut errors);
+    let moved = read_moves(out, &all, &new_docs, &mut errors);
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -135,6 +138,8 @@ pub fn prepare(data: &Path, out: &Path, db: &Connection) -> Result<Plan, Errors>
     }
     known_files.extend(new_files.iter().map(|f| f.id.clone()));
     all.extend(new_docs.iter().map(|(p, b)| (p.clone(), b.clone())));
+    let moves = moved.len();
+    all.extend(moved);
     let docs = check::check(
         &all,
         None,
@@ -166,6 +171,7 @@ pub fn prepare(data: &Path, out: &Path, db: &Connection) -> Result<Plan, Errors>
             None => {}
         }
     }
+    counts.moves = moves;
     counts.files = new_files.len();
     counts.file_bytes = new_files.iter().map(|f| f.size).sum();
     Ok(Plan {
@@ -274,6 +280,41 @@ fn read_files(out: &Path, db: &Connection, errors: &mut Errors) -> Vec<NewFile> 
         });
     }
     found
+}
+
+/// moves.json 에 적은 지금 페이지마다 머리의 parent 를 바꾼 문서. 자리(부모의 page 블럭)는 넣을 문서가 정하고 검사기가 맞는지 본다
+fn read_moves(out: &Path, now: &Files, new_docs: &Files, errors: &mut Errors) -> Files {
+    let mut moved = Files::new();
+    let Ok(b) = fs::read(out.join("moves.json")) else {
+        return moved;
+    };
+    let Ok(list) = serde_json::from_slice::<BTreeMap<String, String>>(&b) else {
+        errors.push("moves.json 은 {페이지 id: 부모 페이지 id} 여야 해요".into());
+        return moved;
+    };
+    let page_path = |id: &str| format!("/{}/{id}.jsonl", Kind::Page.folder());
+    for (id, parent) in list {
+        let path = page_path(&id);
+        let Some(text) = now.get(&path) else {
+            errors.push(format!("moves.json: {id} 는 지금 있는 페이지가 아니에요"));
+            continue;
+        };
+        let to = page_path(&parent);
+        if !now.contains_key(&to) && !new_docs.contains_key(&to) {
+            errors.push(format!("moves.json: {parent} 는 없는 페이지예요"));
+            continue;
+        }
+        let text = String::from_utf8_lossy(text);
+        let (head, rest) = text.split_once('\n').unwrap_or((&text, ""));
+        let Ok(Value::Object(mut head)) = serde_json::from_str::<Value>(head) else {
+            errors.push(format!("{path}: 머리를 읽지 못했어요"));
+            continue;
+        };
+        head.insert("parent".into(), Value::String(parent));
+        let line = Value::Object(head).to_string();
+        moved.insert(path, format!("{line}\n{rest}").into_bytes());
+    }
+    moved
 }
 
 /// order.json 에 적은 순서와 맨 위 페이지 전체. 적은 것 가운데 맨 위가 아닌 페이지는 오류다
@@ -407,5 +448,6 @@ pub fn describe(c: &Counts) -> BTreeMap<&'static str, usize> {
         ("파일", c.files),
         ("파일 바이트", c.file_bytes),
         ("문서 바이트", c.doc_bytes),
+        ("옮긴 페이지", c.moves),
     ])
 }

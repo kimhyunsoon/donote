@@ -43,7 +43,7 @@ cargo run --bin donote-convert -- <데이터 폴더>           # 견준 결과�
 cargo run --bin donote-convert -- <데이터 폴더> --apply   # 커밋한다
 ```
 
-다른 곳에서 준비한 문서와 파일은 `donote-import` 로 넣는다(`backend/src/import.rs`). 준비한 폴더에는 `docs/pages`, `docs/tables` 의 문서, `files.json`(`[{id, name}]`)과 `files/<id>`, 맨 위 순서 `order.json` 을 둔다. 지금 문서와 합쳐 검사기를 지나야 하고, 이미 있는 문서 경로나 파일 id, 빈 파일, 20MB 넘는 파일, 커밋을 기다리는 편집이 있으면 그만둔다. 백엔드를 끈 채로 돌린다. 넣을 때는 파일과 `files` 줄을 먼저 쓰고 커밋하며, 커밋이 실패하면 쓴 것을 지운다. 맨 위 순서는 `order.json` 다음에 원래 순서를 붙인다. 운영에서는 백엔드 이미지의 `/app/donote-import` 를 쓴다.
+다른 곳에서 준비한 문서와 파일은 `donote-import` 로 넣는다(`backend/src/import.rs`). 준비한 폴더에는 `docs/pages`, `docs/tables` 의 문서, `files.json`(`[{id, name}]`)과 `files/<id>`, 맨 위 순서 `order.json`, 지금 있는 페이지를 넣을 페이지 아래로 옮기는 `moves.json`(`{페이지 id: 새 부모 id}`, 자리는 넣을 부모의 page 블럭)을 둔다. 지금 문서와 합쳐 검사기를 지나야 하고, 이미 있는 문서 경로나 파일 id, 빈 파일, 20MB 넘는 파일, 커밋을 기다리는 편집이 있으면 그만둔다. 백엔드를 끈 채로 돌린다. 넣을 때는 파일과 `files` 줄을 먼저 쓰고 커밋하며, 커밋이 실패하면 쓴 것을 지운다. 맨 위 순서는 `order.json` 다음에 원래 순서를 붙인다. 운영에서는 백엔드 이미지의 `/app/donote-import` 를 쓴다.
 
 ```sh
 cd backend
