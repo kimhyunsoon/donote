@@ -126,7 +126,7 @@
       {:else if opensInline(file)}
         <a class="act" href={fileUrl(block.file)} target="_blank" rel="noopener noreferrer" draggable="false">열기</a>
       {/if}
-      <a class="act" href={saveUrl(block.file)} download={file.name} draggable="false" onpointerdown={() => prepare(block.file, file.name)} onclick={(e) => saveClick(e, block.file)}>받기</a>
+      <a class="act" href={saveUrl(block.file)} download={file.name} draggable="false" onpointerdown={() => prepare(block.file, file.name)} onclick={(e) => saveClick(e, block.file, file.name)}>받기</a>
     </div>
   {/if}
 {/snippet}

@@ -336,7 +336,7 @@
       <span class="num dim">{index + 1} / {photos.length}</span>
       <span class="grow"></span>
       {#if scale > 1}<span class="num dim">확대 {Math.round(scale * 100)}%</span>{/if}
-      <a href={saveUrl(photo.file)} download={photo.meta.name} draggable="false" onclick={(e) => photo && saveClick(e, photo.file)}>받기</a>
+      <a href={saveUrl(photo.file)} download={photo.meta.name} draggable="false" onclick={(e) => photo && saveClick(e, photo.file, photo.meta.name)}>받기</a>
       <button type="button" onclick={close}>닫기</button>
     </header>
     <div class="mid">

@@ -953,7 +953,6 @@
   }
 
   function onclick(e: MouseEvent): void {
-    if (onfileclick(e)) return;
     const grip = (e.target as Element).closest?.('.grip');
     const id = grip?.closest<HTMLElement>('[data-block]')?.dataset.block;
     if (!id) return;
@@ -993,7 +992,7 @@
     if (id) open = { what: 'block', id, ids: [id], held: press };
   }
 
-  /** 사진도 PDF 도 아닌 파일은 누르면 받지 않고 메뉴를 띄운다 */
+  /** 사진도 PDF 도 아닌 파일은 누르면 받지 않고 메뉴를 띄운다. 파일 칸의 받기보다 먼저 받는다 */
   function onfileclick(e: MouseEvent): boolean {
     if (viewport.desktop || e.button !== 0) return false;
     const t = e.target as Element;
@@ -1078,7 +1077,7 @@
   {/if}
   <!-- 손잡이의 누름을 한곳에서 받는다. 키보드는 손잡이 버튼이 맡는다 -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onkeydown={pickKey} use:hold={{ find: heldAt, onhold }}>
+  <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onclickcapture={(e) => onfileclick(e) && e.stopPropagation()} onkeydown={pickKey} use:hold={{ find: heldAt, onhold }}>
     {#each editor.blocks as b, i (b.id)}
       {#if !hidden.has(b.id)}
       {@const depth = marks[i]?.depth ?? 0}

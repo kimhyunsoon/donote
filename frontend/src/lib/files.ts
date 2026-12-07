@@ -1,3 +1,5 @@
+import { toast } from '../stores/toast.svelte';
+
 export interface FileMeta {
   name: string;
   mime: string;
@@ -58,44 +60,69 @@ export function thumbWidth(f: FileMeta): number | undefined {
 
 /** 미리 읽은 파일. 오래된 것부터 버린다 */
 const kept = new Map<string, File>();
-const reading = new Set<string>();
+const reading = new Map<string, Promise<File | null>>();
 const KEEP = 6;
 
 function installed(): boolean {
   return matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
-/** 받기를 누를 수 있게 되면 부른다. 설치 앱이 아니면 아무것도 하지 않는다 */
-export function prepare(id: string, name: string): void {
-  if (!installed() || typeof navigator.canShare !== 'function' || kept.has(id) || reading.has(id)) return;
-  reading.add(id);
-  void fetch(fileUrl(id))
+function load(id: string, name: string): Promise<File | null> {
+  const got = kept.get(id);
+  if (got) return Promise.resolve(got);
+  const now = reading.get(id);
+  if (now) return now;
+  const next = fetch(fileUrl(id))
     .then((r) => (r.ok ? r.blob() : null))
     .then((b) => {
-      if (!b) return;
-      kept.set(id, new File([b], name, { type: b.type }));
+      if (!b) return null;
+      const file = new File([b], name, { type: b.type });
+      kept.set(id, file);
       for (const old of [...kept.keys()].slice(0, -KEEP)) kept.delete(old);
+      return file;
     })
-    .catch(() => undefined)
+    .catch(() => null)
     .finally(() => reading.delete(id));
+  reading.set(id, next);
+  return next;
 }
 
-/** 미리 읽어 둔 파일이 있으면 공유 시트로 넘기고 true */
-function share(id: string): boolean {
-  const file = kept.get(id);
-  if (!file || !navigator.canShare?.({ files: [file] })) return false;
-  // 고르지 않고 닫아도 거절로 끝난다
-  navigator.share({ files: [file] }).catch(() => undefined);
-  return true;
+/** 받기를 누를 수 있게 되면 부른다. 설치 앱이 아니면 아무것도 하지 않는다 */
+export function prepare(id: string, name: string): void {
+  if (installed() && typeof navigator.canShare === 'function') void load(id, name);
 }
 
-/** 받기 링크를 눌렀다. 공유 시트로 넘겼으면 링크로 받지 않는다 */
-export function saveClick(e: MouseEvent, id: string): void {
-  if (share(id)) e.preventDefault();
+/** 설치 앱의 받기. 어떤 경우에도 받은 파일을 여는 화면으로 가지 않는다 */
+async function share(id: string, name: string): Promise<void> {
+  if (typeof navigator.canShare !== 'function') {
+    toast.show('이 기기에서는 파일을 받을 수 없어요');
+    return;
+  }
+  const file = await load(id, name);
+  if (!file || !navigator.canShare({ files: [file] })) {
+    toast.show('파일을 받지 못했어요');
+    return;
+  }
+  try {
+    await navigator.share({ files: [file] });
+  } catch (e) {
+    // 읽는 사이 누른 때가 지나 거절되면 다시 누를 때는 읽어 둔 것으로 바로 열린다. 고르지 않고 닫은 것은 그대로 둔다
+    if (e instanceof DOMException && e.name === 'NotAllowedError') toast.show('한 번 더 눌러 주세요');
+  }
+}
+
+/** 받기 링크를 눌렀다. 설치 앱은 링크로 받지 않고 공유 시트로 넘긴다 */
+export function saveClick(e: MouseEvent, id: string, name: string): void {
+  if (!installed()) return;
+  e.preventDefault();
+  void share(id, name);
 }
 
 export function saveFile(id: string, name: string): void {
-  if (share(id)) return;
+  if (installed()) {
+    void share(id, name);
+    return;
+  }
   const a = document.createElement('a');
   a.href = saveUrl(id);
   a.download = name;
