@@ -1152,7 +1152,7 @@
   {@const ids = open.ids}
   {@const held = open.held}
   {#key held}
-    <Popover label="블럭 메뉴" anchor={rows[id]?.element() as HTMLElement} point={held.point} loose width={280} onclose={() => (open = null)}>
+    <Popover label="블럭 메뉴" anchor={rows[id]?.element() as HTMLElement} point={held.point} loose mark={held.el} width={280} onclose={() => (open = null)}>
       <BlockMenu focus own={[...heldItems(id, held.what), ...fileItems(id, ids)]} onpick={(what) => pickHeld(id, held.what, what) || pickBlock(id, ids, what)} onclose={() => (open = null)} />
     </Popover>
   {/key}

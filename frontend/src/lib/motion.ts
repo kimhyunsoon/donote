@@ -1,7 +1,7 @@
 import type { TransitionConfig } from 'svelte/transition';
 import { layer, within } from './layer';
 
-type Length = '--t-fast' | '--t' | '--t-slow' | '--t-lit';
+type Length = '--t-fast' | '--t' | '--t-slow' | '--t-lit' | '--t-pop' | '--t-pop-out' | '--t-sheet';
 
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -14,12 +14,12 @@ export function length(name: Length): number {
 }
 
 /** 움직임의 길이(ms). 기기에서 움직임을 줄여도 앱의 움직임은 그대로 둔다 */
-export function duration(name: '--t-fast' | '--t' | '--t-slow'): number {
+export function duration(name: Exclude<Length, '--t-lit'>): number {
   return length(name);
 }
 
 /** tokens.css 의 속도 곡선 */
-export function easing(name: '--ease' | '--ease-in'): string {
+export function easing(name: '--ease' | '--ease-in' | '--ease-pop' | '--ease-pop-out' | '--ease-sheet'): string {
   return token(name) || 'ease';
 }
 
@@ -89,22 +89,27 @@ function ghost(el: HTMLElement, at: Box, host: HTMLElement | null): HTMLElement 
   return copy;
 }
 
+/** 닫힐 때 가는 모습. pop 은 붙은 자리 쪽으로 작아지고, toast 는 아래로 내려가며, fade 는 제자리에서 옅어진다 */
+type Leave = 'pop' | 'toast' | 'fade';
+
 /**
- * 메뉴와 창이 닫힐 때. out:leave|global 로 쓴다.
+ * 메뉴와 창이 닫힐 때. out:leave|global 로 쓴다. 나타날 때(ui.css 의 pop-in, toast-in)의 길을 거꾸로 간다.
  * 닫히는 동안 부품을 살려 두면 초점이 늦게 돌아와 그사이 친 키를 잃는다. 그래서 실제 칸은 바로 지우고 복사본만 사라지게 한다
  */
-export function leave(node: Element, { by = 8, dim = false, scale = 0.97 }: { by?: number; dim?: boolean; scale?: number } = {}): TransitionConfig {
-  const ms = duration('--t');
+export function leave(node: Element, { kind = 'pop', dim = false }: { kind?: Leave; dim?: boolean } = {}): TransitionConfig {
+  const ms = duration('--t-pop-out');
   const el = node as HTMLElement;
   if (ms === 0 || !el.isConnected) return { duration: 0 };
   const shade = dim ? document.body.appendChild(document.createElement('div')) : null;
   if (shade) shade.className = 'trace shade';
   const copy = ghost(el, el.getBoundingClientRect(), null);
-  // 나타날 때와 같은 곡선으로 사라져야 닫힘이 굼떠 보이지 않는다
-  const how = { duration: ms, easing: easing('--ease'), fill: 'forwards' as const };
-  shade?.animate([{ opacity: 1 }, { opacity: 0 }], how);
+  const end = kind === 'pop' ? `scale(${token('--pop-scale') || 0.9})` : kind === 'toast' ? 'translateY(16px) scale(0.96)' : 'none';
+  // 누르자마자 옅어지기 시작해야 닫힘이 굼뜨지 않다. 투명도는 고르게, 크기는 점점 빠르게 줄어든다
+  const fade = { duration: ms, easing: 'linear', fill: 'forwards' as const };
+  shade?.animate([{ opacity: 1 }, { opacity: 0 }], fade);
+  copy.animate([{ transform: 'none' }, { transform: end }], { duration: ms, easing: easing('--ease-pop-out'), fill: 'forwards' });
   void copy
-    .animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateY(${by}px) scale(${scale})` }], how)
+    .animate([{ opacity: 1 }, { opacity: 0 }], fade)
     .finished.catch(() => undefined)
     .finally(() => {
       copy.remove();

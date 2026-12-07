@@ -1,6 +1,8 @@
 <script module lang="ts">
   /** 열린 순서. 겹쳐 열리면 나중 것부터 닫힌다 */
   const stack: HTMLElement[] = [];
+  /** 꾹 누른 범위마다 그것을 칠해 둔 팝업의 수. 메뉴에서 이어 연 팝업도 같은 범위를 칠한다 */
+  const marks = new Map<HTMLElement, number>();
 </script>
 
 <script lang="ts">
@@ -22,10 +24,12 @@
     focus?: boolean;
     /** 꾹 눌러 연 메뉴. 붙은 칸을 눌러도 닫히고, 닫는 누름은 그 자리의 것을 열지 않는다 */
     loose?: boolean;
+    /** 꾹 누른 범위. 팝업이 닫히면 칠한 것을 지운다 */
+    mark?: HTMLElement;
     onclose: () => void;
     children: Snippet;
   }
-  let { label, anchor, point, width = 300, align = 'start', focus = true, loose = false, onclose, children }: Props = $props();
+  let { label, anchor, point, width = 300, align = 'start', focus = true, loose = false, mark, onclose, children }: Props = $props();
 
   const GAP = 6;
   const EDGE = 12;
@@ -37,6 +41,8 @@
   let left = $state(0);
   let top = $state(0);
   let height = $state(0);
+  /** 커지고 작아지는 기준. 붙은 자리 쪽이다 */
+  let origin = $state('50% 0');
   /** 위에 붙는지. 열 때 한 번 정하고 바꾸지 않는다 */
   let up: boolean | null = null;
 
@@ -100,6 +106,7 @@
     const at = within(host.el, x, y);
     left = at.left;
     top = at.top;
+    origin = `${Math.round(Math.min(w, Math.max(0, a.left + a.width / 2 - x)))}px ${up ? '100%' : '0'}`;
   }
 
   // 놓인 칸이 스크롤되면 팝업은 글과 함께 움직이고, 붙은 자리가 화면 밖으로 나가면 닫는다. 다른 스크롤은 자리를 따라간다
@@ -122,6 +129,11 @@
     if (!root) return;
     const el = root;
     stack.push(el);
+    const marked = mark;
+    if (marked) {
+      marks.set(marked, (marks.get(marked) ?? 0) + 1);
+      marked.classList.add('pressed');
+    }
     // 안의 입력 칸이 초점을 받았으면 자판은 남는다. 글 칸 밖에 초점이 있거나 이 팝업이 초점을 가져가면 자판은 곧 내려간다
     const now = document.activeElement;
     const stays = typing(now) && (el.contains(now) || !focus);
@@ -136,6 +148,15 @@
     vv?.addEventListener('resize', place);
     if (focus && !root.contains(document.activeElement)) root.focus({ preventScroll: true });
     return () => {
+      if (marked) {
+        marks.set(marked, (marks.get(marked) ?? 1) - 1);
+        // 이어 여는 팝업은 이 뒤에 붙으므로 그때까지 기다린다
+        queueMicrotask(() => {
+          if ((marks.get(marked) ?? 0) > 0) return;
+          marks.delete(marked);
+          marked.classList.remove('pressed');
+        });
+      }
       stack.splice(stack.indexOf(el), 1);
       watch.disconnect();
       vv?.removeEventListener('resize', place);
@@ -209,11 +230,11 @@
   style:top="{top}px"
   style:width="{width}px"
   style:max-height="{height}px"
+  style:transform-origin={origin}
 >
   {@render children()}
 </div>
 
 <style>
-  .pop { position: absolute; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; outline: none; animation: in var(--t) var(--ease); }
-  @keyframes in { from { opacity: 0; transform: translateY(4px); } }
+  .pop { position: absolute; z-index: 60; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; outline: none; animation: pop-in var(--t-pop) var(--ease-pop); }
 </style>

@@ -14,6 +14,9 @@ interface Options<T> {
   onhold: (press: Press<T>) => void;
 }
 
+/** 누른 범위를 칠하기 시작할 때. 바로 칠하면 스크롤을 시작할 때마다 깜박인다 */
+const SHOW = HOLD - 250;
+
 /** 안쪽에서 먼저 맡은 누름은 바깥이 다시 맡지 않는다 */
 const claimed = new WeakSet<Event>();
 
@@ -47,13 +50,19 @@ export function pointIn(el: HTMLElement, x: number, y: number): () => DOMRect {
 export function hold<T>(node: HTMLElement, options: Options<T>): { update: (o: Options<T>) => void; destroy: () => void } {
   let opts = options;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let shown: ReturnType<typeof setTimeout> | undefined;
   let start: { id: number; x: number; y: number } | null = null;
+  /** 칠하고 있는 범위 */
+  let marked: HTMLElement | null = null;
   /** 손가락으로 눌러 맡은 것. 기기의 메뉴를 막는 데 쓴다 */
   let touched = false;
 
   function stop(): void {
     clearTimeout(timer);
+    clearTimeout(shown);
     timer = undefined;
+    marked?.classList.remove('pressing');
+    marked = null;
     start = null;
     window.removeEventListener('scroll', stop, true);
   }
@@ -71,9 +80,15 @@ export function hold<T>(node: HTMLElement, options: Options<T>): { update: (o: O
     start = { id: e.pointerId, x: e.clientX, y: e.clientY };
     const { x, y } = start;
     window.addEventListener('scroll', stop, true);
+    shown = setTimeout(() => {
+      marked = got.el;
+      marked.classList.add('pressing');
+    }, SHOW);
     timer = setTimeout(() => {
       stop();
       if (!got.el.isConnected) return;
+      // 메뉴가 떠 있는 동안 칠한 채 둔다. 지우는 것은 메뉴(Popover 의 mark)다
+      got.el.classList.add('pressed');
       navigator.vibrate?.(10);
       swallowClick();
       opts.onhold({ what: got.what, el: got.el, point: pointIn(got.el, x, y) });

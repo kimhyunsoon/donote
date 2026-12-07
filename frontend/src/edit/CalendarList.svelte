@@ -183,7 +183,7 @@
 {#if held?.el.isConnected}
   {@const row = held.what}
   {#key held}
-    <Popover label="행 메뉴" anchor={held.el} point={held.point} loose width={220} onclose={() => (held = null)}>
+    <Popover label="행 메뉴" anchor={held.el} point={held.point} loose mark={held.el} width={220} onclose={() => (held = null)}>
       <Menu
         label="행 메뉴"
         focus

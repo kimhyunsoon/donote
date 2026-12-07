@@ -2,7 +2,7 @@
   import { onMount, tick, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
   import { layer, toLayer } from '../lib/layer';
-  import { glide, leave, rise, settledTop } from '../lib/motion';
+  import { glide, leave, settledTop } from '../lib/motion';
 
   interface Props {
     label: string;
@@ -119,7 +119,6 @@
   style:bottom="{lift}px"
   style:max-height="{room}px"
   onclickcapture={follow}
-  in:rise|global
   out:leave|global
 >
   {@render children()}
@@ -136,6 +135,9 @@
     padding: 16px;
     overflow-y: auto;
     overscroll-behavior: contain;
+    /* 아래 막대에서 열리므로 아래 가운데에서 커진다 */
+    transform-origin: 50% 100%;
+    animation: pop-in var(--t-pop) var(--ease-pop);
   }
   .narrow { padding: 6px; }
   .catch { position: absolute; inset: 0; z-index: 59; cursor: default; }

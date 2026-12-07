@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { leave, rise } from '../lib/motion';
+  import { leave } from '../lib/motion';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
@@ -116,7 +116,7 @@
 
 <div class="dock" data-bottom>
   {#if panel}
-    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} in:rise out:leave>
+    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} out:leave>
       {#if panel === 'ai'}
         <AskPanel onclose={closePanel} />
       {:else if panel === 'search'}
@@ -144,7 +144,7 @@
   main { padding-bottom: 140px; }
   .dock { position: fixed; left: var(--side); right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
-  .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; }
+  .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; transform-origin: 50% 100%; animation: pop-in var(--t-pop) var(--ease-pop); }
   .panel.narrow { width: 420px; padding: 10px; }
   .float { position: fixed; right: 28px; bottom: 28px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: 380px; pointer-events: none; }
   .float > :global(*) { pointer-events: auto; }

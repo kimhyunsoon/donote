@@ -37,12 +37,12 @@
   // 여는 것과 닫는 것은 같은 길이로 움직이고, 여는 도중에 닫으면 그 자리에서 돌아간다
   function slide(open: boolean): Promise<unknown> {
     if (!panel || !overlay) return Promise.resolve();
-    const ms = duration('--t-slow');
+    const ms = duration('--t-sheet');
     const at = getComputedStyle(panel).transform;
     for (const a of [...panel.getAnimations(), ...overlay.getAnimations()]) if (a.id === 'sheet') a.cancel();
-    const how = { id: 'sheet', duration: ms, easing: easing('--ease'), fill: 'forwards' as const };
+    const how = { id: 'sheet', duration: ms, easing: easing('--ease-sheet'), fill: 'forwards' as const };
     const fade = overlay.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: getComputedStyle(overlay).opacity }, { opacity: 0 }], how);
-    const move = panel.animate(open ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: at }, { transform: 'translateY(105%)' }], how);
+    const move = panel.animate(open ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: at }, { transform: 'translateY(100%)' }], how);
     return Promise.all([fade.finished, move.finished]);
   }
 
@@ -167,7 +167,7 @@
     flex-direction: column;
     background: var(--raise);
     border-radius: 18px 18px 0 0;
-    transition: transform var(--t) var(--ease);
+    transition: transform var(--t-sheet) var(--ease-sheet);
   }
   .panel.held { transition: none; }
   .drag { touch-action: none; flex-shrink: 0; }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { flip } from 'svelte/animate';
   import { isActive, keptNote, noteOf, type Job } from '../lib/job';
-  import { duration, fade, leave, rise } from '../lib/motion';
+  import { duration, fade, leave } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
   import { claude } from '../stores/claude.svelte';
@@ -67,7 +67,7 @@
   onfocusout={() => (over = false)}
 >
   {#each list as j (j.id)}
-    <div animate:flip={{ duration: duration('--t') }} in:rise out:leave={{ by: 10 }}>
+    <div class="card" animate:flip={{ duration: duration('--t') }} out:leave={{ kind: 'toast' }}>
       <!-- 진행이 결과로 바뀌면 새 카드가 옅게 나타난다 -->
       {#key phaseOf(j)}<div in:fade>
       {#if isActive(j)}
@@ -97,4 +97,5 @@
   .going { padding: 0; }
   .going :global(.box) { border: 0; border-radius: var(--r2); background: none; }
   .prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-menu); }
+  .card { animation: toast-in var(--t-pop) var(--ease-pop); }
 </style>

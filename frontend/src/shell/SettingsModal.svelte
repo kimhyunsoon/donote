@@ -59,10 +59,9 @@
   .head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 18px 18px 6px 32px; background: var(--raise); }
   h2 { font-size: var(--fs-h2); }
   .close { display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r); color: var(--sub); }
-  .pane { padding: 0 12px 28px; animation: in var(--t) var(--ease); }
+  .pane { padding: 0 12px 28px; }
   .pane :global(.frame) { padding: 0 20px; border: 0; background: none; }
   .pane > :global(section) { padding-left: 20px; padding-right: 20px; }
-  @keyframes in { from { opacity: 0; } }
   @media (hover: hover) {
     .parts button:hover:not(.on), .close:hover { background: var(--sel); color: var(--ink); }
   }

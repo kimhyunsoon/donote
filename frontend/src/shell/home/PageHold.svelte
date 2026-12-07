@@ -56,7 +56,7 @@
 </script>
 
 {#if step === 'menu'}
-  <Popover label="페이지 메뉴" anchor={press.el} point={press.point} loose width={240} {onclose}>
+  <Popover label="페이지 메뉴" anchor={press.el} point={press.point} loose mark={press.el} width={240} {onclose}>
     <Menu
       label="페이지 메뉴"
       focus
@@ -72,15 +72,15 @@
     />
   </Popover>
 {:else if step === 'move'}
-  <PagePicker label="넣을 페이지" anchor={press.el} point={press.point} loose without={[id]} onpick={(to) => void send(to)} {onclose} />
+  <PagePicker label="넣을 페이지" anchor={press.el} point={press.point} loose mark={press.el} without={[id]} onpick={(to) => void send(to)} {onclose} />
 {:else if step === 'name'}
-  <Popover label="이름 바꾸기" anchor={press.el} point={press.point} loose width={300} {onclose}>
+  <Popover label="이름 바꾸기" anchor={press.el} point={press.point} loose mark={press.el} width={300} {onclose}>
     <form class="pad" onsubmit={save}>
       <TextField label="페이지 이름" placeholder="제목 없음" maxlength={200} enterkeyhint="done" bind:el={input} bind:value={draft} />
     </form>
   </Popover>
 {:else if step === 'icon' && node}
-  <Popover label="페이지 아이콘" anchor={press.el} point={press.point} loose width={400} {onclose}>
+  <Popover label="페이지 아이콘" anchor={press.el} point={press.point} loose mark={press.el} width={400} {onclose}>
     <div class="pad"><IconPicker value={emojiOf(node.icon) ?? undefined} onpick={(i) => void pageActions.setIcon(id, i)} /></div>
   </Popover>
 {/if}

@@ -137,3 +137,13 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 /* 닫힌 사진 뷰어의 사진이 썸네일로 돌아가는 동안 남는 모습 (ui/Viewer.svelte) */
 .flying { position: fixed; z-index: 150; transform-origin: 0 0; pointer-events: none; }
 .flying.shade { inset: 0; background: var(--view); }
+
+/* 떠 있는 창이 나타날 때. 투명도는 앞쪽에서 짧게 끝나고 크기는 끝까지 자란다. transform-origin 은 창마다 붙은 자리로 둔다 */
+@keyframes pop-in { from { opacity: 0; transform: scale(var(--pop-scale)); } 45% { opacity: 1; } }
+/* 토스트는 아래에서 올라온다 */
+@keyframes toast-in { from { opacity: 0; transform: translateY(16px) scale(0.96); } 45% { opacity: 1; } }
+
+/* 꾹 누르는 동안 그 범위가 엷게 칠해지며 줄어들고, 메뉴가 떠 있는 동안 칠한 채 남는다 */
+.pressing, .pressed { background-color: var(--sel); box-shadow: 0 0 0 4px var(--sel); border-radius: var(--r); }
+.pressing { transform: scale(var(--press)); transition: transform var(--t-hold) var(--ease-pop), background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+.pressed { transition: transform var(--t-pop) var(--ease-pop); }
