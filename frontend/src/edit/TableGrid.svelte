@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { COLUMN_TYPES, type ColumnType } from '../lib/columns';
+  import { hold, type Press } from '../lib/hold';
   import type { MenuItem } from '../lib/menu';
   import { fade, flip, settledTop } from '../lib/motion';
   import { labelOf, money, own, sumOf, type CellValue, type Column, type Row, type Table } from '../lib/page';
@@ -54,7 +55,7 @@
   let inside = $state(false);
   /** 손잡이가 놓인 높이 */
   let gripTop = $state(0);
-  let open = $state.raw<{ what: 'row'; row: string } | { what: 'col' | 'add' | 'filter' | 'kinds'; col: string } | null>(null);
+  let open = $state.raw<{ what: 'row'; row: string; held?: Press<string> } | { what: 'col' | 'add' | 'filter' | 'kinds'; col: string } | null>(null);
   let drop = $state.raw<{ row: string; y: number } | null>(null);
   let dropX = $state<number | null>(null);
   let dragged = false;
@@ -283,6 +284,18 @@
     open = { what: 'row', row };
   }
 
+  /** 고치지 않는 칸을 꾹 누르면 그 행의 메뉴를 누른 자리에 띄운다 */
+  function heldAt(t: Element): { what: string; el: HTMLElement } | null {
+    const cell = t.closest<HTMLElement>('tbody [data-row] > *');
+    const row = cell?.parentElement?.dataset.row;
+    if (!cell || !row || cell.classList.contains('editing') || t.closest('.pop, button, input')) return null;
+    return { what: row, el: cell };
+  }
+
+  function onhold(press: Press<string>): void {
+    open = { what: 'row', row: press.what, held: press };
+  }
+
   function ongrip(e: PointerEvent): void {
     const row = shownRow;
     if (e.button !== 0 || !body || !wrap || row === null) return;
@@ -423,7 +436,7 @@
   }}
 >
   <div class="tbwrap">
-    <table class="tb" role="grid" aria-rowcount={rows.length}>
+    <table class="tb" role="grid" aria-rowcount={rows.length} use:hold={{ find: heldAt, onhold }}>
       <thead bind:this={head}>
         <tr>
           {#each table.cols as c (c.id)}
@@ -508,7 +521,15 @@
   {#if dropX !== null}<div class="dropcol" style:left="{dropX}px"></div>{/if}
 </div>
 
-{#if open?.what === 'row' && grip}
+{#if open?.what === 'row' && open.held?.el.isConnected}
+  {@const row = open.row}
+  {@const held = open.held}
+  {#key held}
+    <Popover label="행 메뉴" anchor={held.el} point={held.point} width={260} onclose={() => (open = null)}>
+      <Menu label="행 메뉴" focus items={rowItems(row)} onpick={(what) => pickRow(row, what)} onclose={() => (open = null)} />
+    </Popover>
+  {/key}
+{:else if open?.what === 'row' && grip}
   {@const row = open.row}
   <Popover label="행 메뉴" anchor={grip} width={260} onclose={() => (open = null)}>
     <Menu label="행 메뉴" focus items={rowItems(row)} onpick={(what) => pickRow(row, what)} onclose={() => (open = null)} />
@@ -587,5 +608,9 @@
   @media (max-width: 1023.98px) {
     .rowgrip { left: -20px; }
     .rowgrip::after { inset: -12px -8px; }
+  }
+  /* 고치지 않는 칸은 꾹 누르면 행 메뉴가 뜬다. 기기의 메뉴와 글 고르기는 띄우지 않는다 */
+  @media (hover: none) {
+    tbody :global(.cell:not(.editing)) { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   }
 </style>
