@@ -54,7 +54,8 @@
   }
 </script>
 
-<div class="card-rows">
+<!-- 시트는 블럭 밖에 뜨므로 뷰어가 사진의 자리를 알 수 있게 블럭을 적는다 -->
+<div class="card-rows" data-photos={block}>
   {#each table.cols as c (c.id)}
     <div class="field">
       <span class="label sub"><Icon name={COLUMN_TYPES[c.t].icon} size={17} /><span class="one">{labelOf(c)}</span></span>

@@ -52,12 +52,13 @@ class Viewer {
 
   /** 문서 안의 사진을 눌렀다. 문서의 사진이 아니면 false */
   from(el: HTMLElement): boolean {
-    const row = el.closest<HTMLElement>('[data-block]');
+    const row = el.closest<HTMLElement>('[data-block], [data-photos]');
+    const block = row?.dataset.block ?? row?.dataset.photos;
     const file = el.dataset.file;
-    if (!row || file === undefined) return false;
+    if (!row || block === undefined || file === undefined) return false;
     const cell = el.closest<HTMLElement>('[data-cell]');
     const same = [...(cell ?? row).querySelectorAll<HTMLElement>('[data-file]')].filter((x) => x.dataset.file === file);
-    const place = cell ? `${row.dataset.block} ${cell.dataset.cell}` : row.dataset.block;
+    const place = cell ? `${block} ${cell.dataset.cell}` : block;
     return this.open(`${place}:${file}:${same.indexOf(el)}`);
   }
 
