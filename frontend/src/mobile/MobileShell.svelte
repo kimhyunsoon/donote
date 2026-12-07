@@ -15,20 +15,23 @@
   import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
-  import { duration, fade } from '../lib/motion';
-  import { cubicOut } from 'svelte/easing';
-  import type { TransitionConfig } from 'svelte/transition';
+  import { fade } from '../lib/motion';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
-  import Float from './Float.svelte';
+  import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
   import TreeSheet from './TreeSheet.svelte';
 
   /** 본문에서 글을 쓰는 중이라 아래 막대를 숨긴다 */
   let writing = $state(false);
+  /** 아래 막대를 숨긴 동안. 글을 쓰기 시작하면 바로 숨고, 다 쓴 뒤에는 자판이 내려간 다음에 나타난다 */
+  let away = $state(false);
+  let showing: ReturnType<typeof setTimeout> | undefined;
+  /** 자판이 다 내려가고 나서 막대가 나타나기까지(ms). 내려가는 자판 위에 막대가 잠깐 보이지 않게 한다 */
+  const SETTLE = 200;
   const touch = matchMedia('(pointer: coarse)');
 
   // 초점이 다른 칸으로 옮겨 가는 사이에 막대가 깜빡이지 않게 옮겨 간 뒤에 본다
@@ -36,6 +39,10 @@
     requestAnimationFrame(() => {
       const el = document.activeElement;
       writing = typing(el) && !!el.closest('main') && (touch.matches || keyboardUp());
+      clearTimeout(showing);
+      if (writing) away = true;
+      // 자판이 내려가면 보이는 영역이 다시 커지며 여기로 다시 온다
+      else if (away && !keyboardUp()) showing = setTimeout(() => (away = false), SETTLE);
     });
   }
 
@@ -65,8 +72,14 @@
   let tree = $state(false);
   let panel = $state<Panel | null>(null);
 
-  /** 열린 창을 닫는다. 창이 바뀌면 새 창의 것이 된다 */
-  let shut: () => void = () => {};
+  let sheet: Sheet | undefined = $state();
+  /** 시트가 닫히기 시작했다. 아래 막대의 강조는 다 닫히기를 기다리지 않고 끈다 */
+  let leaving = $state(false);
+
+  /** 열린 창을 닫는다 */
+  function shut(): void {
+    sheet?.close();
+  }
 
   const view = $derived(router.current);
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
@@ -79,8 +92,11 @@
     if (panel !== null) {
       if (id !== panel) after = id;
       shut();
-    } else if (id === 'tree') tree = true;
-    else if (id !== 'new') {
+    } else if (id === 'tree') {
+      leaving = false;
+      tree = true;
+    } else if (id !== 'new') {
+      leaving = false;
       panel = id;
       if (id === 'notices') notices.show();
     }
@@ -89,15 +105,6 @@
   function pickNotice(n: Notice): void {
     picked = n;
     shut();
-  }
-
-  // 창과 같은 길이로 짙어지고, 창이 줄어드는 동안 고르게 옅어진다
-  function dim(_: Element): TransitionConfig {
-    return { duration: duration('--t-pop'), easing: cubicOut, css: (t) => `opacity:${t}` };
-  }
-
-  function undim(_: Element): TransitionConfig {
-    return { duration: duration('--t-pop-out'), css: (t) => `opacity:${t}` };
   }
 
   function closed(): void {
@@ -131,13 +138,9 @@
     {/if}
   </main>
 
-  {#if panel}
-    <!-- 검색, AI, 알림 창이 떠 있으면 시트처럼 뒤를 어둡게 한다. 아래 막대는 그 위에 밝게 남는다 -->
-    <div class="shade" in:dim out:undim></div>
-  {/if}
-  <div class="bottom" class:away={writing} data-bottom inert={writing}>
+  <div class="bottom" class:away data-bottom inert={away}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
-    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
   </div>
   {#if writing}
     <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->
@@ -148,19 +151,20 @@
 </div>
 
 {#if tree}
-  <TreeSheet onclosed={() => (tree = false)} />
+  <TreeSheet onclosing={() => (leaving = true)} onclosed={() => (tree = false)} />
 {/if}
 {#if panel}
   {#key panel}
-  <Float onopen={(close) => (shut = close)} label={LABELS[panel]} narrow={panel === 'notices'} fill={panel === 'ai'} onclosed={closed}>
+  <Sheet bind:this={sheet} title={LABELS[panel]} fill={panel === 'ai'} onclosing={() => (leaving = true)} onclosed={closed}>
     {#if panel === 'search'}
       <SearchPanel onpick={() => {}} />
     {:else if panel === 'notices'}
       <NoticeList notices={notices.list} onopen={pickNotice} onreadall={() => void notices.read()} />
     {:else}
-      <AskPanel onclose={() => shut()} />
+      <!-- 쓰는 칸은 제자리에 두고 지난 요청만 시트 높이 안에서 스크롤한다 -->
+      <div class="ask"><AskPanel onclose={shut} /></div>
     {/if}
-  </Float>
+  </Sheet>
   {/key}
 {/if}
 
@@ -204,15 +208,20 @@
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */
   .bottom > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
-  .shade { position: absolute; inset: 0; z-index: 35; background: var(--dim); pointer-events: none; }
-  .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; transition: opacity var(--t) var(--ease), transform var(--t) var(--ease); }
+  .ask { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; transition: opacity var(--t-pop) var(--ease-pop), transform var(--t-pop) var(--ease-pop); }
   /* 화면 자판 위에서는 아래 안전 영역이 없다 */
   :global(html.kb) .bottom { padding-bottom: 8px; }
+  /* iOS 는 자판이 오르면 쓰는 줄을 자판 위 영역의 가운데로 옮긴다. 마지막 줄도 미리 그 자리까지 스크롤할 수 있게 끝에 빈 곳을 둔다 */
+  :global(html.held) main { padding-bottom: 75lvh; }
   :global(html.kb) .done { bottom: 8px; }
   .done { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(14px, env(safe-area-inset-bottom)); z-index: 41; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); box-shadow: var(--shadow); color: var(--ink); }
   .done:active { transform: scale(var(--press)); }
   /* 본문에서 글을 쓰는 동안은 옅게 내려 숨긴다 */
-  .bottom.away { opacity: 0; transform: translateY(16px); }
+  /* 숨을 때는 떠 있는 창이 닫히듯 짧게, 나타날 때는 열리듯 아래에서 올라온다 */
+  .bottom.away { opacity: 0; transform: translateY(16px); transition-duration: var(--t-pop-out); transition-timing-function: var(--ease-pop-out); }
+  /* 숨는 동안 자판이 올라 틀이 줄어도 막대는 화면 바닥에서 내려가며 옅어진다 */
+  .bottom.away { position: fixed; }
   .bottom.away > :global(*) { pointer-events: none; }
   .bottom > :global(*) { pointer-events: auto; }
   .dock { display: flex; justify-content: center; pointer-events: none; }

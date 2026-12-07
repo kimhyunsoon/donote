@@ -133,10 +133,19 @@ export function trackVisualViewport(): () => void {
     const el = e.target as Element;
     if (!webkit || up || keyboard === 0 || !typing(el)) return;
     const box = caretRect(el);
-    const lower = performance.now() - tap.at < 800 ? Math.min(box.bottom, tap.y + 32) : box.bottom;
-    reveal(el, lower, layer().getBoundingClientRect().bottom - keyboard);
-    // 자판이 오르는 동안에도 문서를 밀지 못하게 미리 묶는다. 자판이 오르지 않으면(바깥 자판) 푼다
+    const tapped = performance.now() - tap.at < 800;
+    const lower = tapped ? Math.min(box.bottom, tap.y + 32) : box.bottom;
+    const area = layer().getBoundingClientRect();
+    // 자판이 오르는 동안에도 문서를 밀지 못하게 미리 묶는다. 묶는 동안 본문 끝에 빈 곳이 생겨 마지막 줄도 올릴 수 있다
     hold(vv.height - keyboard);
+    reveal(el, lower, area.bottom - keyboard);
+    // 자판이 오르면 iOS 는 쓰는 줄을 자판 위 영역의 가운데로 옮겼다가, 묶어 둔 문서 높이에 막혀 돌아온다.
+    // 미리 그 가운데까지 스크롤해 두면 옮길 거리가 없다
+    const middle = tapped ? tap.y : (box.top + box.bottom) / 2;
+    const center = area.top + (area.height - keyboard) / 2;
+    const scroller = el.closest<HTMLElement>('[data-scroll]');
+    if (scroller && middle > center) scroller.scrollBy({ top: middle - center, behavior: 'instant' });
+    // 자판이 오르지 않으면(바깥 자판) 푼다
     clearTimeout(rising);
     rising = setTimeout(() => {
       rising = undefined;

@@ -7,7 +7,7 @@
   import Segmented from '../ui/Segmented.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { onclosed }: { onclosed: () => void } = $props();
+  let { onclosing, onclosed }: { onclosing?: () => void; onclosed: () => void } = $props();
 
   const NAMES: Record<TreeSheet, string> = { tree: '페이지', settings: '설정' };
   /** 이만큼 밀면 다음 쪽으로 넘어간다(쪽 폭의 비율) */
@@ -103,7 +103,7 @@
   const slow = duration('--t-slow') > 0;
 </script>
 
-<Sheet bind:this={sheet} title={NAMES[prefs.sheet]} fill onclosed={closed}>
+<Sheet bind:this={sheet} title={NAMES[prefs.sheet]} fill {onclosing} onclosed={closed}>
   {#snippet head()}
     <div class="switch">
       <Segmented label="페이지와 설정" options={[{ value: 'tree', label: NAMES.tree }, { value: 'settings', label: NAMES.settings }]} value={prefs.sheet} onchange={(v) => prefs.setSheet(v)} />

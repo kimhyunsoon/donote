@@ -8,13 +8,15 @@
     title: string;
     /** 제목 자리에 대신 보이는 것 */
     head?: Snippet;
+    /** 닫히기 시작할 때 한 번 */
+    onclosing?: () => void;
     /** 닫힘 애니메이션까지 끝난 뒤 한 번 */
     onclosed: () => void;
     /** 본문이 스스로 굴러간다. 시트는 본문의 높이를 화면 안으로 줄이기만 한다 */
     fill?: boolean;
     children: Snippet;
   }
-  let { title, head, onclosed, fill = false, children }: Props = $props();
+  let { title, head, onclosing, onclosed, fill = false, children }: Props = $props();
 
   let closing = $state(false);
   let dragY = $state(0);
@@ -50,7 +52,9 @@
     // 출발점은 잰 높이로 둔다. 오르는 동안 안의 내용이 늘어도 출발점이 따라 바뀌어 뒤로 튀지 않는다
     tall = panel.offsetHeight;
     const below = `translateY(${tall}px)`;
-    const move = panel.animate(open ? [{ transform: below }, { transform: 'none' }] : [{ transform: at }, { transform: below }], how);
+    // 닫을 때는 화면 맨 아래 밖까지 내려간다. 자판이 함께 내려가 화면이 길어져도 다 숨은 뒤에 사라진다
+    const gone = `translateY(${Math.max(tall, screen.height - (settledTop(panel) - (window.visualViewport?.offsetTop ?? 0)))}px)`;
+    const move = panel.animate(open ? [{ transform: below }, { transform: 'none' }] : [{ transform: at }, { transform: gone }], how);
     rising = open ? move : null;
     return Promise.all([fade.finished, move.finished]);
   }
@@ -67,9 +71,19 @@
     // 쓰던 글 칸은 시트 뒤에서 막히므로 미리 놓는다. 그러면 자판이 시트가 오르는 동안 내려간다
     const active = document.activeElement;
     if (active instanceof HTMLElement && !overlay?.contains(active)) active.blur();
-    void slide(true);
+    // 다 열린 뒤에는 연 움직임을 풀어야 손잡이를 끄는 자리가 보인다
+    void slide(true).then(() => {
+      if (closing) return;
+      for (const a of [...(panel?.getAnimations() ?? []), ...(shade?.getAnimations() ?? [])]) if (a.id === 'sheet') a.cancel();
+    });
     modal = pushModal(() => {
       closing = true;
+      onclosing?.();
+      // 시트와 자판은 함께 내려간다. 자판이 내려가며 보이는 영역이 커져도 시트가 따라 튀지 않게 틀의 높이를 지금대로 둔다.
+      // 위 끝은 보이는 영역을 계속 따른다(크롬은 자판을 내리며 옮겨 둔 보이는 영역을 되돌린다)
+      if (overlay) overlay.style.height = `${overlay.getBoundingClientRect().height}px`;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && overlay?.contains(active)) active.blur();
       void slide(false).finally(finish);
     });
     const vv = window.visualViewport;
@@ -118,21 +132,31 @@
     close();
   }
 
-  // 머리 부분을 아래로 끌면 닫힌다. 버튼 위에서는 끌기를 시작하지 않는다
+  /** 이만큼 끌거나 이보다 빠르게(px/ms) 내리면 닫힌다 */
+  const FAR = 90;
+  const FLICK = 0.5;
+  /** 빠르기를 재는 마지막 자리와 때 */
+  let last = { y: 0, at: 0, speed: 0 };
+
+  // 머리 부분을 아래로 끌면 손가락을 따라 내려가고, 놓으면 닫히거나 돌아온다. 버튼 위에서는 끌기를 시작하지 않는다
   function down(e: PointerEvent): void {
-    if ((e.target as HTMLElement).closest('button')) return;
+    if ((e.target as HTMLElement).closest('button') || closing) return;
     from = e.clientY;
+    last = { y: e.clientY, at: e.timeStamp, speed: 0 };
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
 
   function move(e: PointerEvent): void {
-    if (from >= 0) dragY = Math.max(0, e.clientY - from);
+    if (from < 0) return;
+    dragY = Math.max(0, e.clientY - from);
+    const dt = e.timeStamp - last.at;
+    if (dt > 0) last = { y: e.clientY, at: e.timeStamp, speed: (e.clientY - last.y) / dt };
   }
 
   function up(): void {
     if (from < 0) return;
     from = -1;
-    if (dragY > 90) close();
+    if (dragY > FAR || (dragY > 10 && last.speed > FLICK)) close();
     else dragY = 0;
   }
 </script>
@@ -176,11 +200,12 @@
     justify-content: center;
   }
   .overlay.closing { pointer-events: none; }
-  .dim { position: fixed; inset: 0; background: var(--dim); }
+  /* 화면 자판 둘레로 비치는 뒤도 어둡게 하도록 보이는 영역이 아니라 화면 전체를 덮는다 */
+  .dim { position: fixed; left: 0; right: 0; top: 0; height: 100lvh; background: var(--dim); }
   .panel {
     position: relative;
     width: 100%;
-    max-height: 85%;
+    max-height: 80%;
     display: flex;
     flex-direction: column;
     background: var(--raise);
@@ -188,6 +213,8 @@
     transition: transform var(--t-sheet) var(--ease-sheet);
   }
   .panel.held { transition: none; }
+  /* 화면 자판 둘레로 시트 아래가 비치지 않게 시트 바탕을 화면 아래까지 잇는다 */
+  .panel::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 100lvh; background: var(--raise); pointer-events: none; }
   .drag { touch-action: none; flex-shrink: 0; }
   .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
   .head { display: flex; align-items: center; justify-content: space-between; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }

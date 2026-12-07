@@ -50,7 +50,7 @@
 
 <style>
   nav { display: inline-flex; align-items: center; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 30px; background: var(--raise); box-shadow: var(--shadow); }
-  button { position: relative; display: grid; place-items: center; width: 48px; height: 44px; border-radius: 22px; color: var(--ink); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  button { position: relative; display: grid; place-items: center; width: 48px; height: 44px; border-radius: 22px; color: var(--ink); transition: background-color var(--t) var(--ease), color var(--t) var(--ease), transform var(--t-fast) var(--ease); }
   button:active { transform: scale(var(--press)); }
   .on { background: var(--acc); color: var(--on); }
   .badge { position: absolute; top: 3px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--ond); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--raise); animation: pop var(--t) var(--ease); }
