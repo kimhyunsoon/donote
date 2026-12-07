@@ -74,7 +74,7 @@
   {#if show('screen')}
     {@render head('screen')}
     <SettingRow label="화면">
-      <Segmented label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
+      <Segmented round label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
     </SettingRow>
   {/if}
   {#if show('notify')}
