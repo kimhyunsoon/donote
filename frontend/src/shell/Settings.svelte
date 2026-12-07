@@ -28,7 +28,6 @@
   const NOTES: Partial<Record<typeof push.state, string>> = {
     blocked: '브라우저에서 알림이 막혀 있어요',
     unsupported: '이 브라우저에서는 받을 수 없어요',
-    install: '홈 화면에 설치한 앱에서 켤 수 있어요',
     server: '지금은 알림을 보낼 수 없어요',
   };
 
@@ -53,7 +52,7 @@
     const retry = () => void claude.check();
     if (claude.state === null) return claude.failed ? { text: FAILED, onretry: retry } : { text: CHECKING };
     if (claude.state === 'ready') return { text: '연결됐어요' };
-    if (claude.state === 'off') return { text: '요청을 처리하지 않아요' };
+    if (claude.state === 'off') return { text: '요청을 처리하지 못해요' };
     if (claude.state === 'login') return { text: '다시 로그인이 필요해요', bad: true };
     return { text: '지금은 연결할 수 없어요', bad: true, onretry: retry };
   });
