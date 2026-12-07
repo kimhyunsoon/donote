@@ -5,6 +5,7 @@
   import { dateLabel } from '../lib/dates';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { claude } from '../stores/claude.svelte';
+  import { confirm } from '../stores/confirm.svelte';
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
   import { toast } from '../stores/toast.svelte';
@@ -77,6 +78,7 @@
   }
 
   async function leave(): Promise<void> {
+    if (!(await confirm.ask({ title: '로그아웃할까요?', action: '로그아웃' }))) return;
     try {
       if (!(await logout())) toast.show('아직 저장하지 못한 글이 있어 로그아웃하지 않았어요');
     } catch (e) {

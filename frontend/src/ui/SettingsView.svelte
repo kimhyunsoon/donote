@@ -69,7 +69,7 @@
     <SettingRow label="이름"><NameField {name} onsave={onrename} /></SettingRow>
   {/if}
   {#if show('account') && grouped}
-    <button type="button" class="out" onclick={onlogout}>로그아웃</button>
+    <div class="out"><Button small onclick={onlogout}>로그아웃</Button></div>
   {/if}
   {#if show('screen')}
     {@render head('screen')}
@@ -87,20 +87,17 @@
     <SettingRow label="마지막 백업">{@render status(backup)}</SettingRow>
   {/if}
   {#if show('account') && !grouped}
-    <button type="button" class="out" onclick={onlogout}>로그아웃</button>
+    <div class="out"><Button small onclick={onlogout}>로그아웃</Button></div>
   {/if}
 </div>
 
 <style>
   .frame { padding: 8px 20px; }
   .note { font-size: var(--fs-small); }
-  .out { width: 100%; min-height: 54px; border-top: 1px solid var(--line); text-align: left; }
+  .out { display: flex; justify-content: flex-end; padding: 12px 0 4px; }
   .group { display: flex; align-items: center; gap: 8px; padding: 20px 0 2px; color: var(--sub); font-size: var(--fs-small); font-weight: 600; }
   .frame.grouped { padding: 0; border: 0; }
   .grouped > .group:first-child { padding-top: 6px; }
-  @media (hover: hover) {
-    .out:hover { text-decoration: underline; text-underline-offset: 4px; }
-  }
   @media (max-width: 1023.98px) {
     .frame { padding: 8px 16px; }
   }
