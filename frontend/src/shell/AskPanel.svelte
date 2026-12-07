@@ -34,6 +34,7 @@
   import { confirm } from '../stores/confirm.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
+  import { viewport } from '../stores/viewport.svelte';
   import Bar from '../ui/Bar.svelte';
   import Button from '../ui/Button.svelte';
   import Emoji from '../ui/Emoji.svelte';
@@ -201,8 +202,8 @@
           {#if pages.page}<Button small variant="ghost" onclick={() => (ask.everywhere = !ask.everywhere)}>{ask.everywhere ? '이 페이지로' : '모든 페이지로'}</Button>{/if}
         {/if}
         <span class="grow"></span>
-        <span class="key">Ctrl Enter</span>
-        <Button variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
+        {#if viewport.desktop}<span class="key">Ctrl Enter</span>{/if}
+        <Button tiny variant="primary" disabled={!ask.ready} onclick={() => void send()}>{ask.sending ? '보내는 중' : ask.uploading ? '올리는 중' : '보내기'}</Button>
       </div>
     </div>
   {/if}
@@ -215,7 +216,7 @@
       <div class="head">
         <Button small variant="ghost" icon="caret-left" aria-label="지난 요청으로" onclick={back} />
         <p class="grow title">{j.prompt}</p>
-        {#if j.status === 'done' && j.changed}<Button disabled={busy === j.id} onclick={() => void revert(j)}>되돌리기</Button>{/if}
+        {#if j.status === 'done' && j.changed}<Button tiny disabled={busy === j.id} onclick={() => void revert(j)}>되돌리기</Button>{/if}
         <JobMenu job={j} revert={false} onpick={(what) => act(j, what)} />
       </div>
       <div class="changes"><ChangesView job={j} /></div>
@@ -238,10 +239,10 @@
               {#if isActive(j)}<div class="bar"><Bar value={null} label="처리 중" /></div>{/if}
             </div>
             {#if isActive(j)}
-              <Button disabled={requests.stopping(j.id)} onclick={() => void requests.cancel(j.id)}>취소</Button>
+              <Button tiny disabled={requests.stopping(j.id)} onclick={() => void requests.cancel(j.id)}>취소</Button>
             {:else}
               {#if j.status === 'done' || j.status === 'reverted'}
-                <Button data-changes={j.id} onclick={() => (shown = j)}>{j.changed ? '변경 보기' : '답변 보기'}</Button>
+                <Button tiny data-changes={j.id} onclick={() => (shown = j)}>{j.changed ? '변경 보기' : '답변 보기'}</Button>
               {/if}
               <JobMenu job={j} revert={busy !== j.id} onpick={(what) => act(j, what)} />
             {/if}

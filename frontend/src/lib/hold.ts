@@ -47,6 +47,12 @@ export function pointIn(el: HTMLElement, x: number, y: number): () => DOMRect {
   };
 }
 
+/** 초점이 있는 글 칸 안인지 */
+function writing(t: HTMLElement): boolean {
+  const at = document.activeElement;
+  return at instanceof HTMLElement && at.isContentEditable && at.contains(t);
+}
+
 export function hold<T>(node: HTMLElement, options: Options<T>): { update: (o: Options<T>) => void; destroy: () => void } {
   let opts = options;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +78,7 @@ export function hold<T>(node: HTMLElement, options: Options<T>): { update: (o: O
     if (!touched || !e.isPrimary || claimed.has(e)) return;
     const t = e.target as Element;
     // 쓰고 있는 글 칸 안의 꾹 누르기는 글 고르기다
-    if (t instanceof HTMLElement && t.isContentEditable) return;
+    if (t instanceof HTMLElement && t.isContentEditable && writing(t)) return;
     const got = opts.find(t);
     if (!got) return;
     claimed.add(e);
@@ -104,7 +110,8 @@ export function hold<T>(node: HTMLElement, options: Options<T>): { update: (o: O
   }
 
   function menu(e: MouseEvent): void {
-    if (touched && opts.find(e.target as Element)) e.preventDefault();
+    const t = e.target as Element;
+    if (touched && !(t instanceof HTMLElement && t.isContentEditable && writing(t)) && opts.find(t)) e.preventDefault();
   }
 
   node.addEventListener('pointerdown', down);

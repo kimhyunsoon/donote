@@ -7,15 +7,17 @@
   interface Props extends HTMLButtonAttributes {
     variant?: 'line' | 'primary' | 'danger' | 'ghost';
     small?: boolean;
+    /** 단축키 표시만 한 크기. 누르는 범위는 둘레까지 넓다 */
+    tiny?: boolean;
     icon?: IconName;
     children?: Snippet;
     el?: HTMLButtonElement;
   }
-  let { variant = 'line', small = false, icon, children, el = $bindable(), ...rest }: Props = $props();
+  let { variant = 'line', small = false, tiny = false, icon, children, el = $bindable(), ...rest }: Props = $props();
 </script>
 
-<button bind:this={el} type="button" {...rest} class={variant} class:small class:square={!children}>
-  {#if icon}<Icon name={icon} size={small ? 17 : 20} />{/if}{@render children?.()}
+<button bind:this={el} type="button" {...rest} class={variant} class:small class:tiny class:square={!children}>
+  {#if icon}<Icon name={icon} size={tiny ? 14 : small ? 17 : 20} />{/if}{@render children?.()}
 </button>
 
 <style>
@@ -35,6 +37,8 @@
   }
   button:active:enabled { transform: scale(var(--press)); }
   .small { min-height: max(32px, calc(var(--tap) - 8px)); padding: 0 12px; font-size: var(--fs-small); }
+  .tiny { position: relative; min-height: 0; padding: 1px 6px; gap: 4px; border-radius: 4px; font-size: var(--fs-tiny); }
+  .tiny::after { content: ''; position: absolute; inset: -9px -4px; }
   .square { width: var(--tap); padding: 0; }
   .small.square { width: max(32px, calc(var(--tap) - 8px)); }
   .primary { background: var(--acc); border-color: transparent; color: var(--on); font-weight: 600; }

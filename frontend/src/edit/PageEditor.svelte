@@ -1045,6 +1045,8 @@
     }
     if (b.t === 'page' || b.t === 'pageref') return { what: { page: b.page }, el: row };
     if (b.t === 'file') return { what: {}, el: row };
+    // 코드는 띠와 둘레, 쓰고 있지 않은 글 어디를 눌러도 된다
+    if (b.t === 'code') return { what: {}, el: row };
     return null;
   }
 
@@ -1285,7 +1287,7 @@
   .pad { padding: 6px; }
   /* 꾹 누르면 앱의 메뉴가 뜨는 자리. 기기의 링크와 이미지 메뉴는 띄우지 않는다 */
   @media (hover: none) {
-    .body :global(.atom), .body :global(.blk.file), .body :global(.blk.page), .body :global(.blk.pageref) { -webkit-touch-callout: none; }
+    .body :global(.atom), .body :global(.blk.file), .body :global(.blk.page), .body :global(.blk.pageref), .body :global(.blk.code .codebox) { -webkit-touch-callout: none; }
     .body :global(.blk.file), .body :global(.blk.page), .body :global(.blk.pageref) { -webkit-user-select: none; user-select: none; }
   }
 </style>
