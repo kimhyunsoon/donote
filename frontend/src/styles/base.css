@@ -29,4 +29,8 @@ button:disabled { cursor: default; }
 input, textarea { font: inherit; font-size: 16px; color: inherit; }
 input::placeholder, textarea::placeholder { color: var(--sub); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* 손가락으로 쓰는 기기에서는 초점 둘레를 그리지 않는다. 창이 열리며 옮긴 초점이 눌린 것처럼 보이지 않게 한다 */
+@media (pointer: coarse) {
+  :focus-visible { outline: none; }
+}
 dialog { color: inherit; }

@@ -261,6 +261,9 @@
   .blk.still:not(.picked):focus-visible::before { content: ''; position: absolute; inset: 0 -8px; border: 1px solid var(--focus); border-radius: var(--r); pointer-events: none; }
   /* 사진은 둘레의 선으로 보인다 */
   .blk.thumbed:not(.picked):focus-visible::before { content: none; }
+  @media (pointer: coarse) {
+    .blk.still:not(.picked):focus-visible::before { content: none; }
+  }
   .blk:focus-within { z-index: 1; }
   .h1 { margin-top: 26px; }
   .h2 { margin-top: 16px; }
