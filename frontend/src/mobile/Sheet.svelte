@@ -14,9 +14,11 @@
     onclosed: () => void;
     /** 본문이 스스로 굴러간다. 시트는 본문의 높이를 화면 안으로 줄이기만 한다 */
     fill?: boolean;
+    /** 아래 여백을 좁게 둔다 */
+    snug?: boolean;
     children: Snippet;
   }
-  let { title, head, onclosing, onclosed, fill = false, children }: Props = $props();
+  let { title, head, onclosing, onclosed, fill = false, snug = false, children }: Props = $props();
 
   let closing = $state(false);
   let dragY = $state(0);
@@ -180,7 +182,7 @@
       <!-- 닫기는 손잡이를 끌어 내리거나 뒤를 누른다. 제목은 읽는 이에게만 알린다 -->
       {#if head}<div class="head">{@render head()}</div>{/if}
     </div>
-    <div class="body" class:fill onclickcapture={follow} role="presentation">{@render children()}</div>
+    <div class="body" class:fill class:snug onclickcapture={follow} role="presentation">{@render children()}</div>
   </div>
 </div>
 
@@ -222,5 +224,8 @@
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   }
+  .body.snug { padding-bottom: max(5px, env(safe-area-inset-bottom)); }
+  /* 화면 자판 위에서는 아래 안전 영역이 없다 */
+  :global(html.kb) .body.snug { padding-bottom: 5px; }
   .body.fill { display: flex; flex-direction: column; min-height: 0; overflow: hidden; padding: 0; }
 </style>

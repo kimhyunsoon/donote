@@ -155,7 +155,7 @@
 {/if}
 {#if panel}
   {#key panel}
-  <Sheet bind:this={sheet} title={LABELS[panel]} fill={panel === 'ai'} onclosing={() => (leaving = true)} onclosed={closed}>
+  <Sheet bind:this={sheet} title={LABELS[panel]} fill={panel === 'ai'} snug={panel === 'search'} onclosing={() => (leaving = true)} onclosed={closed}>
     {#if panel === 'search'}
       <SearchPanel focus={false} onpick={() => {}} />
     {:else if panel === 'notices'}
