@@ -4,11 +4,14 @@
   import { addMonths, dateLabel, dayNum, monthGrid, monthLabel, monthOf, sameMonth, today, WEEKDAYS } from '../lib/dates';
   import { kindOf, labelOf, money, own, type Row, type Table } from '../lib/page';
   import { follow } from '../lib/follow.svelte';
+  import { hold, type Press } from '../lib/hold';
   import { dateColOf, type TableLook } from '../lib/table-view';
   import Sheet from '../mobile/Sheet.svelte';
   import type { Editor } from '../stores/editor.svelte';
   import { lit } from '../stores/lit.svelte';
   import Button from '../ui/Button.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import Popover from '../ui/Popover.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import Tag from '../ui/Tag.svelte';
   import RowCard from './RowCard.svelte';
@@ -84,13 +87,28 @@
     doomed = null;
   }
 
+  // 줄을 꾹 누르면 그 행의 메뉴가 누른 자리에 뜬다
+  let held = $state.raw<Press<string> | null>(null);
+
+  function heldAt(t: Element): { what: string; el: HTMLElement } | null {
+    const li = t.closest<HTMLElement>('li[data-row]');
+    if (!li?.dataset.row || t.closest('.check')) return null;
+    return { what: li.dataset.row, el: li };
+  }
+
+  function pickHeld(row: string, what: string): void {
+    held = null;
+    if (what === 'edit') open = { row, fresh: false };
+    else if (what === 'remove') editor.removeRow(id, row);
+  }
+
   function timeLabel(e: Entry): string {
     return e.day === '' ? '' : (e.time ?? '하루');
   }
 </script>
 
 {#snippet list(entries: readonly Entry[])}
-  <ul>
+  <ul use:hold={{ find: heldAt, onhold: (p) => (held = p) }}>
     {#each entries as e (e.row.id)}
       {@const v = amount ? own(e.row, amount.id) : undefined}
       <li class:lit={lit.rows.has(e.row.id)} data-row={e.row.id} data-slot={e.row.id}>
@@ -162,6 +180,24 @@
   {@render list(all.undated)}
 {/if}
 
+{#if held?.el.isConnected}
+  {@const row = held.what}
+  {#key held}
+    <Popover label="행 메뉴" anchor={held.el} point={held.point} width={220} onclose={() => (held = null)}>
+      <Menu
+        label="행 메뉴"
+        focus
+        items={[
+          { id: 'edit', label: '고치기', icon: 'pencil-simple' },
+          { id: 'remove', label: '행 지우기', icon: 'trash', danger: true },
+        ]}
+        onpick={(what) => pickHeld(row, what)}
+        onclose={() => (held = null)}
+      />
+    </Popover>
+  {/key}
+{/if}
+
 <!-- 행이 사라져도 시트는 스스로 닫혀야 히스토리 칸이 남지 않는다 -->
 {#if open}
   <Sheet bind:this={sheet} title={(opened && nameOfRow(table, opened, editor.page)) || '이름 없음'} onclosed={closed}>
@@ -196,6 +232,7 @@
   li:last-child { border-bottom: 0; }
   .open { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 52px; padding: 8px 6px 8px 0; text-align: left; border-radius: var(--rc); transition: background-color var(--t-fast) var(--ease); }
   .open:active { background: var(--sel); }
+  .open { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   .bar { align-self: stretch; width: 4px; flex-shrink: 0; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(20, 21, 22, 0.08); }
   .time { flex-shrink: 0; min-width: 3em; font-size: var(--fs-small); }
   .main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
