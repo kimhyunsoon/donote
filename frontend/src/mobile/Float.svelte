@@ -29,11 +29,15 @@
   let closing = false;
   /** 화면에서 본 마지막 위쪽 끝. 자판이 오르내려 자리가 갑자기 바뀌면 여기서 옮겨 간다 */
   let was: number | null = null;
+  /** 아래 막대의 마지막 위쪽 끝. 창과 함께 옮겨 가야 창이 막대를 덮지 않는다 */
+  let dockWas: number | null = null;
 
   // 떠 있는 층 안의 자리로 센다. 층은 보이는 영역과 같은 자리에 있다
   function place(): void {
     const box = layer().getBoundingClientRect();
-    const dock = document.querySelector('[data-bottom]:not(.away) .dock')?.getBoundingClientRect().top ?? box.bottom;
+    // 막대가 옮겨 가는 중이어도 다 옮겨 간 뒤의 자리로 잰다
+    const bar = document.querySelector('[data-bottom]:not(.away) .dock');
+    const dock = bar ? settledTop(bar) : box.bottom;
     const edge = Math.min(box.bottom, dock);
     lift = box.bottom - edge + GAP;
     room = Math.max(160, edge - box.top - GAP - TOP);
@@ -42,6 +46,11 @@
       const now = settledTop(root);
       if (was !== null) glide(root, was - now);
       was = now;
+      const bar = document.querySelector<HTMLElement>('[data-bottom]:not(.away) .dock');
+      if (!bar) return;
+      const at = settledTop(bar);
+      if (dockWas !== null) glide(bar, dockWas - at);
+      dockWas = at;
     });
   }
 
