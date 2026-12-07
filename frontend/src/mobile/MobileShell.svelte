@@ -12,11 +12,12 @@
   import SearchPanel from '../shell/SearchPanel.svelte';
   import PageMenu from '../shell/PageMenu.svelte';
   import { claude } from '../stores/claude.svelte';
-  import { newPage } from '../stores/new-page';
   import { pages } from '../stores/pages.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
-  import { fade } from '../lib/motion';
+  import { duration, fade } from '../lib/motion';
+  import { cubicOut } from 'svelte/easing';
+  import type { TransitionConfig } from 'svelte/transition';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Icon from '../ui/Icon.svelte';
@@ -78,9 +79,8 @@
     if (panel !== null) {
       if (id !== panel) after = id;
       shut();
-    } else if (id === 'new') void newPage();
-    else if (id === 'tree') tree = true;
-    else {
+    } else if (id === 'tree') tree = true;
+    else if (id !== 'new') {
       panel = id;
       if (id === 'notices') notices.show();
     }
@@ -89,6 +89,15 @@
   function pickNotice(n: Notice): void {
     picked = n;
     shut();
+  }
+
+  // 창과 같은 길이로 짙어지고, 창이 줄어드는 동안 고르게 옅어진다
+  function dim(_: Element): TransitionConfig {
+    return { duration: duration('--t-pop'), easing: cubicOut, css: (t) => `opacity:${t}` };
+  }
+
+  function undim(_: Element): TransitionConfig {
+    return { duration: duration('--t-pop-out'), css: (t) => `opacity:${t}` };
   }
 
   function closed(): void {
@@ -122,9 +131,13 @@
     {/if}
   </main>
 
+  {#if panel}
+    <!-- 검색, AI, 알림 창이 떠 있으면 시트처럼 뒤를 어둡게 한다. 아래 막대는 그 위에 밝게 남는다 -->
+    <div class="shade" in:dim out:undim></div>
+  {/if}
   <div class="bottom" class:away={writing} data-bottom inert={writing}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
-    <div class="dock"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={panel ?? (tree ? 'tree' : null)} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
   </div>
   {#if writing}
     <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->
@@ -191,6 +204,7 @@
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */
   .bottom > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
+  .shade { position: absolute; inset: 0; z-index: 35; background: var(--dim); pointer-events: none; }
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; transition: opacity var(--t) var(--ease), transform var(--t) var(--ease); }
   /* 화면 자판 위에서는 아래 안전 영역이 없다 */
   :global(html.kb) .bottom { padding-bottom: 8px; }
