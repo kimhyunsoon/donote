@@ -100,10 +100,12 @@ export function leave(node: Element, { kind = 'pop', dim = false }: { kind?: Lea
   const ms = duration('--t-pop-out');
   const el = node as HTMLElement;
   if (ms === 0 || !el.isConnected) return { duration: 0 };
-  const shade = dim ? document.body.appendChild(document.createElement('div')) : null;
+  // 맨 위 층(토스트)에 있던 것은 그 층 안에 남겨야 모달 위에서 보인다.
+  // 다른 모달 위에 떠 있던 창은 맨 위 층에 새 자리를 두어 그 모달에 가리지 않게 한다
+  const lifted = !el.parentElement?.closest(':popover-open') && [...document.querySelectorAll('dialog:modal')].some((d) => d !== el) ? lift() : null;
+  const top = lifted ?? el.parentElement?.closest<HTMLElement>(':popover-open') ?? null;
+  const shade = dim ? (lifted ?? document.body).appendChild(document.createElement('div')) : null;
   if (shade) shade.className = 'trace shade';
-  // 맨 위 층(토스트)에 있던 것은 그 층 안에 남겨야 모달 위에서 보인다
-  const top = el.parentElement?.closest<HTMLElement>(':popover-open') ?? null;
   const r = el.getBoundingClientRect();
   const copy = top ? ghost(el, { ...within(top, r.left, r.top), width: r.width, height: r.height }, top) : ghost(el, r, null);
   const end = kind === 'pop' ? `scale(${token('--pop-scale') || 0.9})` : kind === 'toast' ? 'translateY(16px) scale(0.96)' : 'none';
@@ -117,8 +119,18 @@ export function leave(node: Element, { kind = 'pop', dim = false }: { kind?: Lea
     .finally(() => {
       copy.remove();
       shade?.remove();
+      lifted?.remove();
     });
   return { duration: 0 };
+}
+
+/** 화면 전체를 덮는 맨 위 층의 빈 자리 */
+function lift(): HTMLElement {
+  const box = document.body.appendChild(document.createElement('div'));
+  box.className = 'lift';
+  box.popover = 'manual';
+  box.showPopover();
+  return box;
 }
 
 /** 갑자기 바뀐 자리를 옛 자리에서 옮겨 가게 한다. dy 는 옛 자리 - 새 자리 */
