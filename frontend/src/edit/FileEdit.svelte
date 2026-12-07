@@ -167,8 +167,9 @@
     .bar, .over { display: none; }
     :global(.blk:focus-within) .thumb { outline-color: transparent; }
     .pull, :global(.blk:hover) .pull, :global(.blk:focus-within) .pull { visibility: hidden; }
-    .thumb.sizing { outline-color: var(--acc); }
-    .thumb.sizing .pull { visibility: visible; right: 0; top: auto; bottom: 0; width: 44px; height: 44px; }
-    .thumb.sizing .pull::after { right: 8px; top: auto; bottom: 8px; width: 18px; height: 18px; transform: none; border-radius: 50%; }
+    .thumb.sizing { outline-color: var(--edgeon); }
+    /* PC 와 같은 막대를 사진 오른쪽 끝에 두고, 누르는 자리만 손가락에 맞게 넓힌다 */
+    .thumb.sizing .pull { visibility: visible; right: -22px; width: 44px; }
+    .thumb.sizing .pull::after { right: 14px; }
   }
 </style>
