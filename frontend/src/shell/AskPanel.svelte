@@ -48,8 +48,10 @@
   }
   let { onclose, focus = true }: Props = $props();
 
-  let list = $state.raw<Job[] | null>(null);
-  let more = $state(false);
+  // 받아 둔 지난 요청은 처음 그릴 때부터 넣는다. 그린 뒤에 넣으면 창이 오르는 동안 줄마다 떠오른다
+  const cached = kept.get(ask.page?.id ?? null);
+  let list = $state.raw<Job[] | null>(cached?.jobs ?? null);
+  let more = $state(cached?.more ?? false);
   let error = $state('');
   let shown = $state.raw<Job | null>(null);
   let busy = $state<number | null>(null);
