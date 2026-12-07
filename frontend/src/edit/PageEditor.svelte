@@ -963,7 +963,7 @@
 
   // 꾹 누르기와 사진도 PDF 도 아닌 파일의 누름은 누른 자리에 블럭 메뉴를 띄운다
 
-  /** 꾹 누른 것. 페이지 링크면 page, 글 속 파일이면 file 과 그 조각이 있다 */
+  /** 꾹 누른 것. 페이지 링크면 page, 글 속 파일이면 file 이 있고, 글 속 조각이면 그 조각이 있다 */
   interface Held {
     page?: string;
     file?: string;
@@ -978,7 +978,7 @@
     if (atom) {
       const p = dom.atomOf(atom);
       if (typeof p !== 'object') return null;
-      if ('page' in p) return { what: { page: p.page }, el: atom };
+      if ('page' in p) return { what: { page: p.page, atom }, el: atom };
       if ('file' in p) return { what: { file: p.file, atom }, el: atom };
       return null;
     }
@@ -1035,9 +1035,21 @@
     } else if (what === 'keep' && held.file !== undefined) {
       const meta = own(editor.page.files, held.file);
       if (meta) saveFile(held.file, meta.name);
-    } else return false;
+    } else if (what === 'remove' && held.atom) cutAtom(id, held.atom);
+    else return false;
     open = null;
     return true;
+  }
+
+  /** 글 속 조각 하나만 글에서 뺀다 */
+  function cutAtom(id: string, atom: HTMLElement): void {
+    const b = editor.get(id);
+    const line = atom.parentElement?.closest<HTMLElement>('.line');
+    if (!b || !('c' in b) || !line || !atom.isConnected) return;
+    const at = dom.offsetOf(line, atom, 0) - 1;
+    // 다시 그려져 자리가 어긋났으면 손대지 않는다
+    if (JSON.stringify(slice(b.c, at, at + 1)[0]) !== JSON.stringify(dom.atomOf(atom))) return;
+    editor.write(id, splice(b.c, at, at + 1));
   }
 
   function gripOf(id: string): HTMLElement | undefined {
