@@ -258,6 +258,22 @@ pub fn sweep(now: &str) -> db::Result<usize> {
     Ok(gone)
 }
 
+/// 저장한 문서가 다시 가리키는 파일은 안 쓰게 된 때를 지운다. 살피는 사이에 다시 썼다가 뺀 파일도 날을 새로 센다
+pub fn reused(s: &Snapshot) -> db::Result<()> {
+    let rows = db::all(
+        &db::conn(),
+        "SELECT id FROM files WHERE unused_at IS NOT NULL",
+        &[],
+    )?;
+    for id in rows.iter().filter_map(|r| db::text(r, "id")) {
+        if s.uses_file(id) {
+            let sql = "UPDATE files SET unused_at = NULL WHERE id = ?";
+            db::run(&db::conn(), sql, params![id])?;
+        }
+    }
+    Ok(())
+}
+
 /// 켜 있는 동안 안 쓰는 파일을 살핀다
 pub fn start() {
     tokio::spawn(async {

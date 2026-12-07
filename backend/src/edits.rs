@@ -8,7 +8,7 @@ use crate::docs::library::Snapshot;
 use crate::docs::notice;
 use crate::docs::repo::{Author, Error as Git};
 use crate::notices::mentions::{self, Change};
-use crate::{pending, socket, store};
+use crate::{files, pending, socket, store};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -86,6 +86,9 @@ pub fn apply(
 /// 알리지 못해도 저장은 한 것이다
 fn tell(before: &Snapshot, after: &Snapshot, tab: Option<&str>, user: Option<i64>) {
     socket::notify(tab, &notice::between(before, after));
+    if let Err(e) = files::reused(after) {
+        tracing::error!("files: {e}");
+    }
     if let Err(e) = mentions::saved(before, after, Change::By(user)) {
         tracing::error!("mentions: {e}");
     }

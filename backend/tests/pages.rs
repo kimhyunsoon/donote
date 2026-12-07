@@ -940,6 +940,25 @@ async fn files(c: &Client, dir: &std::path::Path) {
     assert!(dir.join("files").join(id(&back)).exists());
     sweep("2100-01-16 00:00:00");
     assert!(!dir.join("files").join(id(&back)).exists());
+    // 살피는 사이에 다시 넣었다가 빼도 날을 새로 센다
+    let (_, quick) = c.upload("잠깐 쓴 것.gif", b"GIF89a\x01\0\x01\0").await;
+    sweep("2100-02-01 00:00:00");
+    let block = json!({ "id": "b_quick", "t": "file", "file": quick["id"], "as": "file" });
+    c.ok(
+        "p_box",
+        json!([{ "op": "insert", "after": null, "block": block }]),
+    )
+    .await;
+    let rev = c.rev("p_box", "b_quick").await;
+    c.ok(
+        "p_box",
+        json!([{ "op": "remove", "id": "b_quick", "rev": rev }]),
+    )
+    .await;
+    sweep("2100-02-08 00:00:00");
+    assert!(dir.join("files").join(id(&quick)).exists());
+    sweep("2100-02-15 00:00:00");
+    assert!(!dir.join("files").join(id(&quick)).exists());
     // 쓰는 파일은 그대로 둔다
     assert!(dir.join("files").join(id(&png)).exists());
 }

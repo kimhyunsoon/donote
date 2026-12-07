@@ -64,6 +64,9 @@ impl Writer {
         if done.is_some() {
             let after = repo().snapshot()?;
             socket::notify(None, &notice::between(&before, &after));
+            if let Err(e) = files::reused(&after) {
+                tracing::error!("files: {e}");
+            }
             if let Err(e) = mentions::saved(&before, &after, change) {
                 tracing::error!("mentions: {e}");
             }
