@@ -42,5 +42,7 @@ ENV NODE_ENV=production
 WORKDIR /app
 # 스키마(schema.sql)는 바이너리에 들어 있어 런타임에 읽는 파일이 없다
 COPY --from=builder /app/target/release/donote-backend /app/donote-backend
+# 다른 곳에서 준비한 문서를 넣을 때 백엔드를 끄고 이 이미지로 돌린다
+COPY --from=builder /app/target/release/donote-import /app/donote-import
 EXPOSE 4446
 ENTRYPOINT ["/app/donote-backend"]
