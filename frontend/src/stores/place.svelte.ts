@@ -24,6 +24,8 @@ class Places {
   /** 돌아가는 중인 페이지. 열리지 않으면 조용히 홈으로 간다 */
   #back: string | null = null;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** 잠시 열지 못해 홈으로 왔다. 그 홈은 적은 자리를 지우지 않는다 */
+  #keep = false;
 
   /** 로그인한 뒤 한 번 */
   restore(): void {
@@ -39,7 +41,9 @@ class Places {
     if (this.#back === null || pages.id !== this.#back) return;
     if (pages.state === 'missing' || pages.state === 'error') {
       this.#back = null;
-      save(KEY, null);
+      // 잠시 열지 못한 것이면 다음에 켤 때 다시 간다
+      if (pages.state === 'missing') save(KEY, null);
+      else this.#keep = true;
       router.replace({ name: 'home' });
     } else if (pages.state === 'ready') {
       this.#back = null;
@@ -50,9 +54,16 @@ class Places {
   /** 다른 곳으로 옮겨 갔다. 아직 앞 페이지의 블럭이 그려져 있으므로 블럭은 나중에 적는다 */
   moved(): void {
     clearTimeout(this.#timer);
+    // 돌아가기 전의 홈은 지나가는 자리라 적은 것을 지우지 않는다
+    if (cold && !this.#tried) return;
     const view = router.current;
-    if (view.name === 'home') save(KEY, null);
-    else if (view.name === 'page' && view.id !== this.#back) save(KEY, { page: view.id, block: null });
+    // 돌아가는 페이지가 열리기 전에 다른 곳으로 갔다
+    if (view.name !== 'page' || view.id !== this.#back) this.#back = null;
+    const keep = this.#keep;
+    this.#keep = false;
+    if (view.name === 'home') {
+      if (!keep) save(KEY, null);
+    } else if (view.name === 'page' && this.#back === null) save(KEY, { page: view.id, block: null });
   }
 
   /** 지금 보는 페이지와 블럭을 적는다. 쓰는 블럭이 있으면 그것, 없으면 화면 위에 보이는 블럭이다 */
