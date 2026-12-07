@@ -1,28 +1,41 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { hold, type Press } from '../../lib/hold';
   import { iconOf, titleOf } from '../../lib/page';
   import { library } from '../../stores/library.svelte';
   import { pages } from '../../stores/pages.svelte';
   import { href } from '../../stores/route.svelte';
   import { visits } from '../../stores/visits.svelte';
   import Emoji from '../../ui/Emoji.svelte';
+  import PageHold from './PageHold.svelte';
 
   // 비운 채 떠난 새 페이지가 지워진 뒤에 읽는다
   onMount(() => void pages.settled().then(() => visits.load()));
 
   // 이름과 아이콘은 지금 트리의 것을 쓴다
+  let held = $state.raw<Press<string> | null>(null);
+
+  function heldAt(t: Element): { what: string; el: HTMLElement } | null {
+    const a = t.closest<HTMLElement>('a[data-page]');
+    return a?.dataset.page ? { what: a.dataset.page, el: a } : null;
+  }
+
   const list = $derived(library.state === 'ready' ? visits.list.flatMap((p) => library.trail(p.id).slice(-1)).filter((n) => !n.broken) : []);
 </script>
 
 {#if list.length > 0}
   <section aria-label="최근 방문">
     <h2 class="sub">최근 방문</h2>
-    <ul>
+    <ul use:hold={{ find: heldAt, onhold: (p) => (held = p) }}>
       {#each list as p (p.id)}
-        <li><a href={href({ name: 'page', id: p.id })}><Emoji of={iconOf(p)} size={22} /><span>{titleOf(p)}</span></a></li>
+        <li><a href={href({ name: 'page', id: p.id })} data-page={p.id}><Emoji of={iconOf(p)} size={22} /><span>{titleOf(p)}</span></a></li>
       {/each}
     </ul>
   </section>
+{/if}
+
+{#if held}
+  {#key held}<PageHold press={held} onclose={() => (held = null)} />{/key}
 {/if}
 
 <style>
@@ -41,5 +54,9 @@
     section { margin-bottom: 18px; }
     ul { gap: 8px; }
     a { width: 128px; height: 84px; padding: 12px; }
+  }
+  /* 꾹 누르면 페이지 메뉴가 뜬다. 기기의 링크 메뉴와 글 고르기는 띄우지 않는다 */
+  @media (hover: none) {
+    a { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   }
 </style>

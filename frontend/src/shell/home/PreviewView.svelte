@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import PagePicker from '../../edit/PagePicker.svelte';
   import { dateLabel } from '../../lib/dates';
+  import { hold, type Press } from '../../lib/hold';
   import { flip } from '../../lib/motion';
   import { iconOf, own, titleOf, type PageName, type PageNode } from '../../lib/page';
   import { home } from '../../stores/home.svelte';
@@ -14,6 +15,7 @@
   import Emoji from '../../ui/Emoji.svelte';
   import Menu from '../../ui/Menu.svelte';
   import Popover from '../../ui/Popover.svelte';
+  import PageHold from './PageHold.svelte';
   import Preview from './Preview.svelte';
 
   let width = $state(0);
@@ -36,6 +38,14 @@
   let dragging = $state<string | null>(null);
   let target = $state.raw<{ id: string; where: 'before' | 'after' | 'in' } | null>(null);
   let moved = false;
+  let pressed = $state.raw<Press<string> | null>(null);
+
+  function heldAt(t: Element): { what: string; el: HTMLElement } | null {
+    const card = t.closest<HTMLElement>('[data-card]');
+    const id = card?.dataset.card;
+    if (!card || !id || t.closest('.more') || library.tree.nodes.find((n) => n.id === id)?.broken !== false) return null;
+    return { what: id, el: card };
+  }
 
   // 순서가 바뀌면 카드가 옛 자리에서 옮겨 간다
   let play: (() => void) | null = null;
@@ -185,6 +195,7 @@
   onpointercancel={cancel}
   onlostpointercapture={() => dragging && cancel()}
   {onclickcapture}
+  use:hold={{ find: heldAt, onhold: (p) => (pressed = p) }}
 >
   {#each columns as nodes, i (i)}
     <div class="col">
@@ -213,6 +224,10 @@
     </div>
   {/each}
 </div>
+
+{#if pressed}
+  {#key pressed}<PageHold press={pressed} onclose={() => (pressed = null)} />{/key}
+{/if}
 
 {#if open?.what === 'menu'}
   {@const o = open}
@@ -261,5 +276,9 @@
     .grid, .col { gap: 14px; }
     .card { padding: 14px 16px; }
     .more { top: 6px; right: 6px; }
+  }
+  /* 꾹 누르면 페이지 메뉴가 뜬다. 기기의 링크 메뉴와 글 고르기는 띄우지 않는다 */
+  @media (hover: none) {
+    .card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
   }
 </style>
