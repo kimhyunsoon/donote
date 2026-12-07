@@ -852,6 +852,16 @@ fn search_finds_file_names() {
 }
 
 #[test]
+fn matching_lists_every_page_without_limit() {
+    let s = snapshot();
+    let all = s.matching("제주", &Default::default());
+    assert_eq!(all, ["p_trip", "p_work"]);
+    assert!(s.matching("  ", &Default::default()).is_empty());
+    let names = HashMap::from([("f1".to_string(), "자작나무 도면.png".to_string())]);
+    assert_eq!(s.matching("도면", &names), ["p_work"]);
+}
+
+#[test]
 fn snapshot_answers_the_screens() {
     let s = snapshot();
     let tree = s.tree(&[]);

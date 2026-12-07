@@ -2,12 +2,13 @@
   import { tick, untrack } from 'svelte';
   import { emojiOf } from '../../icons/emoji';
   import { HOLD, rollBy, WOBBLE } from '../../edit/drag';
-  import { flip, unfold } from '../../lib/motion';
+  import { duration, flip, unfold } from '../../lib/motion';
   import { iconOf, titleOf, type PageNode } from '../../lib/page';
   import { createPage } from '../../stores/new-page';
   import { library } from '../../stores/library.svelte';
   import { pageActions } from '../../stores/page-actions.svelte';
   import { prefs } from '../../stores/prefs.svelte';
+  import { treeFilter } from '../../stores/tree-filter.svelte';
   import { href, router } from '../../stores/route.svelte';
   import Icon from '../../ui/Icon.svelte';
   import Emoji from '../../ui/Emoji.svelte';
@@ -20,8 +21,34 @@
     drag?: boolean;
     /** 다른 곳으로 옮겨 갈 수 있는 일은 이것을 거쳐 한다 */
     away?: (run: () => void) => void;
+    /** 트리 찾기(treeFilter)로 거른다 */
+    filtered?: boolean;
   }
-  let { drag = false, away = (run) => run() }: Props = $props();
+  let { drag: dragProp = false, away = (run) => run(), filtered = false }: Props = $props();
+
+  /** 거르는 중이면 찾은 페이지와 그 조상만 보인다. 펼친 상태는 저장하지 않고 모두 펼쳐 보인다 */
+  const filtering = $derived(filtered && treeFilter.active);
+  const shown = $derived.by(() => {
+    const ids = filtering ? treeFilter.ids : null;
+    if (!ids) return null;
+    const out = new Set<string>();
+    for (const id of ids) for (const p of library.trail(id)) out.add(p.id);
+    return out;
+  });
+  // 거르는 동안은 자리를 옮기지 않는다
+  const drag = $derived(dragProp && !filtering);
+
+  // 거르는 동안 문서가 바뀌면 다시 찾는다
+  $effect(() => {
+    void library.tree;
+    if (filtered) untrack(() => treeFilter.refresh());
+  });
+
+  function visible(nodes: readonly PageNode[]): readonly PageNode[] {
+    const s = shown;
+    if (!filtering) return nodes;
+    return s ? nodes.filter((n) => s.has(n.id)) : [];
+  }
 
   interface Row {
     node: PageNode;
@@ -37,6 +64,8 @@
   const STEP = 16;
   /** 이만큼 움직여야 끌기로 본다 */
   const SLOP = 4;
+  /** 끄는 동안 접힌 페이지 위에 이만큼(ms) 머물면 펼친다 */
+  const LINGER = 600;
 
   let list: HTMLElement | undefined = $state();
   let renaming = $state<string | null>(null);
@@ -50,6 +79,9 @@
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
   let at = { x: 0, y: 0 };
+  /** 끄는 동안 머문 접힌 페이지를 펼칠 때까지 */
+  let linger: ReturnType<typeof setTimeout> | undefined;
+  let lingerOn: string | null = null;
 
   const view = $derived(router.current);
   const here = $derived(view.name === 'page' ? view.id : null);
@@ -66,7 +98,7 @@
     return out;
   });
 
-  // 연 페이지까지 한 번 펼친다. 그 뒤에 접은 것은 그대로 둔다
+  // 연 페이지까지 한 번 펼치고, 전에 저절로 펼친 것 가운데 이 경로에 없는 것은 접는다. 그 뒤에 접은 것은 그대로 둔다
   let unfoldedFor: string | null = null;
   $effect(() => {
     const id = here;
@@ -76,9 +108,27 @@
       const path = library.trail(id);
       if (path.length === 0) return;
       unfoldedFor = id;
-      for (const p of path.slice(0, -1)) if (!prefs.unfolded.has(p.id)) prefs.setUnfolded(p.id, true);
+      prefs.followPath(path.slice(0, -1).map((p) => p.id));
+      reveal(id);
     });
   });
+
+  // 펼치는 움직임이 끝난 뒤에 연 페이지의 줄이 보이게 트리를 스크롤한다
+  let revealing: ReturnType<typeof setTimeout> | undefined;
+  function reveal(id: string): void {
+    clearTimeout(revealing);
+    revealing = setTimeout(() => {
+      const el = list?.querySelector<HTMLElement>(`[data-node="${id}"]`);
+      const scroller = list ? scrollerOf(list) : null;
+      // 닫힌 시트 안처럼 보이지 않는 트리는 건드리지 않는다
+      if (!el || !scroller || el.getClientRects().length === 0 || scroller.clientHeight === 0) return;
+      const r = el.getBoundingClientRect();
+      const box = scroller.getBoundingClientRect();
+      if (r.top < box.top) scroller.scrollBy({ top: r.top - box.top, behavior: 'smooth' });
+      else if (r.bottom > box.bottom) scroller.scrollBy({ top: r.bottom - box.bottom, behavior: 'smooth' });
+    }, drawn ? duration('--t') + 20 : 0);
+  }
+  $effect(() => () => clearTimeout(revealing));
 
   // 처음 그릴 때는 움직이지 않는다
   let drawn = false;
@@ -86,6 +136,7 @@
     if (library.state === 'ready') untrack(() => void tick().then(() => (drawn = true)));
   });
 
+  /** 하위 페이지 묶음이 한 번에 펴지고 접힌다 */
   function fold(node: Element): ReturnType<typeof unfold> {
     return drawn ? unfold(node) : { duration: 0 };
   }
@@ -188,7 +239,7 @@
   function begin(id: string): void {
     dragging = id;
     open = null;
-    target = aim(at.x, at.y);
+    retarget();
     if (!held?.touch) return;
     navigator.vibrate?.(10);
     // 터치로 끄는 동안 목록이 굴러가지 않게 하고, 위아래 끝에서는 직접 굴린다
@@ -206,7 +257,7 @@
     const by = rollBy(at.y, scroller);
     if (by === 0 || !scroller) return;
     scroller.scrollBy(0, by);
-    target = aim(at.x, at.y);
+    retarget();
   }
 
   function scrollerOf(el: HTMLElement): HTMLElement | null {
@@ -228,7 +279,25 @@
       begin(held.id);
       list?.setPointerCapture(e.pointerId);
     }
-    target = aim(e.clientX, e.clientY);
+    retarget();
+  }
+
+  /** 끄는 자리를 다시 잰다. 접힌 페이지 안에 넣으려고 머물면 펼친다 */
+  function retarget(): void {
+    target = aim(at.x, at.y);
+    const t = target;
+    const row = t?.where === 'in' ? rows.find((r) => r.node.id === t.id) : undefined;
+    const id = row && row.node.children.length > 0 && !prefs.unfolded.has(row.node.id) ? row.node.id : null;
+    if (id === lingerOn) return;
+    clearTimeout(linger);
+    lingerOn = id;
+    if (id === null) return;
+    linger = setTimeout(() => {
+      lingerOn = null;
+      if (!dragging) return;
+      prefs.setUnfolded(id, true);
+      void tick().then(() => dragging && retarget());
+    }, LINGER);
   }
 
   function aim(x: number, y: number): typeof target {
@@ -264,6 +333,8 @@
 
   function end(): void {
     clearTimeout(timer);
+    clearTimeout(linger);
+    lingerOn = null;
     cancelAnimationFrame(frame);
     window.removeEventListener('touchmove', still);
     held = null;
@@ -324,23 +395,11 @@
   }
 </script>
 
-<svelte:window {onkeydown} />
 
-<!-- svelte-ignore a11y_no_static_element_interactions -->
-<div
-  class="tree"
-  class:dragging={dragging !== null}
-  bind:this={list}
-  onpointermove={move}
-  onpointerup={up}
-  onpointercancel={cancel}
-  onlostpointercapture={() => dragging && !held?.touch && cancel()}
-  oncontextmenu={(e) => held?.touch && e.preventDefault()}
-  {onclickcapture}
->
-  {#each rows as r (r.node.id)}
-    {@const n = r.node}
-    {@const unfolded = prefs.unfolded.has(n.id)}
+{#snippet branch(nodes: readonly PageNode[], depth: number)}
+  {#each nodes as n (n.id)}
+    {@const kids = visible(n.children)}
+    {@const unfolded = filtering ? kids.length > 0 : prefs.unfolded.has(n.id)}
     <div
       class="row"
       data-node={n.id}
@@ -349,12 +408,14 @@
       class:lifted={n.id === dragging && held?.touch === true}
       class:into={target?.id === n.id && target.where === 'in'}
       class:on={open?.id === n.id || renaming === n.id}
-      style:padding-left="{4 + r.depth * STEP}px"
+      class:context={filtering && !treeFilter.ids?.has(n.id)}
+      style:padding-left="{4 + depth * STEP}px"
       onpointerdown={(e) => down(e, n)}
       role="presentation"
-      transition:fold
     >
-      {#if n.children.length > 0}
+      {#if filtering}
+        <span class="fold" class:unfolded aria-hidden="true">{#if kids.length > 0}<Icon name="caret-right" size={14} />{/if}</span>
+      {:else if n.children.length > 0}
         <button type="button" class="fold" class:unfolded tabindex="-1" aria-label={unfolded ? `${nameOf(n)} 접기` : `${nameOf(n)} 펼치기`} aria-expanded={unfolded} onclick={() => toggle(n)}><Icon name="caret-right" size={14} /></button>
       {:else}
         <span class="fold" aria-hidden="true"></span>
@@ -372,9 +433,30 @@
         </span>
       {/if}
     </div>
-  {:else}
-    {#if library.state === 'ready'}<p class="empty">아직 페이지가 없어요.</p>{/if}
+    {#if kids.length > 0 && unfolded}
+      <div class="kids" transition:fold>{@render branch(kids, depth + 1)}</div>
+    {/if}
   {/each}
+{/snippet}
+
+<svelte:window {onkeydown} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="tree"
+  class:dragging={dragging !== null}
+  bind:this={list}
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={cancel}
+  onlostpointercapture={() => dragging && !held?.touch && cancel()}
+  oncontextmenu={(e) => held?.touch && e.preventDefault()}
+  {onclickcapture}
+>
+  {@render branch(visible(library.tree.nodes), 0)}
+  {#if filtering}
+    {#if treeFilter.ids && shown?.size === 0}<p class="empty">{treeFilter.failed ? '찾지 못했어요. 잠시 뒤 다시 해 보세요.' : '맞는 페이지가 없어요.'}</p>{/if}
+  {:else if library.tree.nodes.length === 0 && library.state === 'ready'}<p class="empty">아직 페이지가 없어요.</p>{/if}
   {#if target && target.where !== 'in'}<div class="line" style:top="{target.top}px" style:left="{target.left}px"></div>{/if}
 </div>
 
@@ -403,12 +485,15 @@
 {/if}
 
 <style>
-  .tree { position: relative; display: flex; flex-direction: column; gap: 1px; }
+  .tree, .kids { display: flex; flex-direction: column; gap: 1px; }
+  .tree { position: relative; }
   .dragging { cursor: grabbing; user-select: none; -webkit-user-select: none; }
   .row { position: relative; display: flex; align-items: center; gap: 2px; min-height: 34px; padding-right: 4px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
   .here { background: var(--sel); }
   .here .name { color: var(--ink); font-weight: 600; }
   .held { opacity: 0.4; }
+  /* 찾은 페이지의 자리를 알리려고 보이는 조상 */
+  .context .name, .context .face { opacity: 0.55; }
   .lifted { opacity: 0.7; background: var(--raise); box-shadow: var(--shadow); transform: translateY(-2px); transition: transform var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease); }
   .into { background: var(--sel); box-shadow: inset 0 0 0 1.5px var(--acc); }
   .fold, .face, .tools button { display: grid; place-items: center; flex-shrink: 0; border-radius: var(--rc); color: var(--sub); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }

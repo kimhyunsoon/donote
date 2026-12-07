@@ -20,6 +20,8 @@ class Prefs {
   wide = $state.raw<Set<string>>(ids('wide'));
   /** 트리에서 펼친 페이지 */
   unfolded = $state.raw<Set<string>>(ids('unfolded'));
+  /** 펼친 페이지 가운데 연 페이지를 보이려고 저절로 펼친 것. 다른 페이지로 가면 다시 접는다 */
+  autoUnfolded = $state.raw<Set<string>>(ids('unfolded-auto'));
   /** 펼친 토글 블럭. 처음 보는 토글은 접혀 있다 */
   opened = $state.raw<Set<string>>(ids('opened'));
   /** 모바일 트리 시트에서 마지막으로 본 쪽 */
@@ -35,9 +37,32 @@ class Prefs {
     save('wide', [...this.wide]);
   }
 
+  /** 사용자가 직접 펴거나 접은 것. 저절로 펼친 것이었어도 직접 한 것이 된다 */
   setUnfolded(id: string, on: boolean): void {
     this.unfolded = toggled(this.unfolded, id, on);
     save('unfolded', [...this.unfolded]);
+    if (this.autoUnfolded.has(id)) this.setAuto(toggled(this.autoUnfolded, id, false));
+  }
+
+  /** 연 페이지의 경로(path)만 펼쳐 둔다. 전에 저절로 펼친 것 가운데 경로에 없는 것은 접고, 접혀 있던 경로는 저절로 펼친 것으로 펼친다 */
+  followPath(path: readonly string[]): void {
+    const keep = new Set(path);
+    const gone = [...this.autoUnfolded].filter((id) => !keep.has(id));
+    const add = path.filter((id) => !this.unfolded.has(id));
+    if (gone.length === 0 && add.length === 0) return;
+    const unfolded = new Set(this.unfolded);
+    for (const id of gone) unfolded.delete(id);
+    for (const id of add) unfolded.add(id);
+    this.unfolded = unfolded;
+    save('unfolded', [...unfolded]);
+    const auto = new Set([...this.autoUnfolded].filter((id) => keep.has(id)));
+    for (const id of add) auto.add(id);
+    this.setAuto(auto);
+  }
+
+  private setAuto(auto: Set<string>): void {
+    this.autoUnfolded = auto;
+    save('unfolded-auto', [...auto]);
   }
 
   setOpened(id: string, on: boolean): void {

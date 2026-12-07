@@ -518,11 +518,36 @@ impl Snapshot {
 
     /// 띄어 쓴 낱말이 모두 들어 있는 페이지. 제목에서 찾은 것이 먼저다. 파일은 files(id → 이름)의 이름으로 찾는다
     pub fn search(&self, query: &str, files: &HashMap<String, String>) -> Vec<Value> {
+        let mut hits: Vec<(bool, String, &str, Value)> = self
+            .hits(query, files)
+            .into_iter()
+            .map(|h| {
+                let mut v = self.named(h.id);
+                v["snippet"] = json!(h.at.map(|i| snippet(&h.plain, i)));
+                (h.in_title, h.title.to_lowercase(), h.id, v)
+            })
+            .collect();
+        hits.sort_by_key(|(in_title, title, id, _)| (!*in_title, title.clone(), id.to_string()));
+        hits.into_iter().take(SEARCH_LIMIT).map(|h| h.3).collect()
+    }
+
+    /// 낱말이 모두 들어 있는 페이지의 id 전부. 개수를 자르지 않는다. 트리를 거를 때 쓴다
+    pub fn matching(&self, query: &str, files: &HashMap<String, String>) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .hits(query, files)
+            .into_iter()
+            .map(|h| h.id.to_string())
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    fn hits<'a>(&'a self, query: &str, files: &HashMap<String, String>) -> Vec<Hit<'a>> {
         let words: Vec<Vec<char>> = paths::nfc(query).split_whitespace().map(fold).collect();
         if words.is_empty() {
             return vec![];
         }
-        let mut hits: Vec<(bool, String, &str, Value)> = vec![];
+        let mut out = vec![];
         for d in self.docs.values() {
             let Some(page) = d.page() else { continue };
             let title = fold(&page.title);
@@ -536,13 +561,26 @@ impl Snapshot {
                 continue;
             }
             let at = words.iter().find_map(|w| find(&body, w));
-            let mut v = self.named(&d.id);
-            v["snippet"] = json!(at.map(|i| snippet(&plain, i)));
-            hits.push((in_title, page.title.to_lowercase(), &d.id, v));
+            out.push(Hit {
+                id: &d.id,
+                title: &page.title,
+                in_title,
+                plain,
+                at,
+            });
         }
-        hits.sort_by_key(|(in_title, title, id, _)| (!*in_title, title.clone(), id.to_string()));
-        hits.into_iter().take(SEARCH_LIMIT).map(|h| h.3).collect()
+        out
     }
+}
+
+/// 찾은 페이지 하나
+struct Hit<'a> {
+    id: &'a str,
+    title: &'a str,
+    in_title: bool,
+    plain: Vec<char>,
+    /// 본문에서 찾은 자리
+    at: Option<usize>,
 }
 
 /// 날짜와 상태는 화면에 다른 글자로 보인다

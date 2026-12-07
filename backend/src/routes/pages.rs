@@ -95,16 +95,22 @@ async fn page(req: Req) -> HResult {
     }
 }
 
+/// all=1 이면 개수를 자르지 않고 찾은 페이지의 id 만 준다
 async fn search(req: Req) -> HResult {
     let q = req.query_str("q").unwrap_or("").to_string();
-    let results = blocking(move || {
+    let all = req.query_str("all") == Some("1");
+    let body = blocking(move || {
         let now = pending::current()?;
         let names = crate::files::names()?;
-        Ok(json!(now.search(&q, &names)))
+        Ok(if all {
+            json!({ "ids": now.matching(&q, &names) })
+        } else {
+            json!({ "results": now.search(&q, &names) })
+        })
     })
     .await
     .map_err(internal)?;
-    Ok(Reply::ok(json!({ "results": results })))
+    Ok(Reply::ok(body))
 }
 
 /// 저장한 뒤의 페이지로 응답한다
