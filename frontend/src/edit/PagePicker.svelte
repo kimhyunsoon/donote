@@ -12,6 +12,8 @@
     anchor: HTMLElement;
     /** 있으면 칸 대신 이 자리에 붙는다 */
     point?: () => DOMRect;
+    /** 꾹 눌러 연 것. 붙은 칸을 눌러도 닫힌다 */
+    loose?: boolean;
     /** 고를 수 없는 페이지. 그 안쪽 페이지도 고를 수 없다 */
     without?: readonly string[];
     /** 고를 수 없는 페이지 하나 */
@@ -21,7 +23,7 @@
     ontop?: () => void;
     onclose: () => void;
   }
-  let { label, anchor, point, without, except, onpick, ontop, onclose }: Props = $props();
+  let { label, anchor, point, loose = false, without, except, onpick, ontop, onclose }: Props = $props();
 
   const TOP = 'top';
 
@@ -57,7 +59,7 @@
   }
 </script>
 
-<Popover {label} {anchor} {point} width={360} {onclose}>
+<Popover {label} {anchor} {point} {loose} width={360} {onclose}>
   <TextField {label} icon="magnifying-glass" bind:el={input} bind:value={query} onkeydown={(e) => menu?.handleKey(e)} />
   <div class="list"><Menu bind:this={menu} {label} {items} empty="찾는 페이지가 없어요" onpick={pick} {onclose} /></div>
 </Popover>

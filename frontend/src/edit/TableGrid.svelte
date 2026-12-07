@@ -525,7 +525,7 @@
   {@const row = open.row}
   {@const held = open.held}
   {#key held}
-    <Popover label="행 메뉴" anchor={held.el} point={held.point} width={260} onclose={() => (open = null)}>
+    <Popover label="행 메뉴" anchor={held.el} point={held.point} loose width={260} onclose={() => (open = null)}>
       <Menu label="행 메뉴" focus items={rowItems(row)} onpick={(what) => pickRow(row, what)} onclose={() => (open = null)} />
     </Popover>
   {/key}

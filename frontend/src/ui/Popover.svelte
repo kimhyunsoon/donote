@@ -20,10 +20,12 @@
     align?: 'start' | 'end';
     /** 글을 쓰는 중에 뜨면 초점을 가져가지 않는다 */
     focus?: boolean;
+    /** 꾹 눌러 연 메뉴. 붙은 칸을 눌러도 닫히고, 닫는 누름은 그 자리의 것을 열지 않는다 */
+    loose?: boolean;
     onclose: () => void;
     children: Snippet;
   }
-  let { label, anchor, point, width = 300, align = 'start', focus = true, onclose, children }: Props = $props();
+  let { label, anchor, point, width = 300, align = 'start', focus = true, loose = false, onclose, children }: Props = $props();
 
   const GAP = 6;
   const EDGE = 12;
@@ -158,12 +160,28 @@
     if (!t.isConnected) return;
     // 위에 뜬 모달을 눌렀다
     if (t.closest('dialog') && !host.el.contains(t)) return;
-    if (root?.contains(t) || anchor.contains(t)) return;
+    if (root?.contains(t) || (!loose && anchor.contains(t))) return;
     // 이 창에서 연 창을 눌렀다
     if (root && stack.slice(stack.indexOf(root)).some((p) => p.contains(t))) return;
     // 쓰던 이름은 초점이 빠질 때 정해진다
     if (root?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+    if (loose) swallow();
     onclose();
+  }
+
+  /** 닫는 누름 뒤에 오는 click 하나를 삼킨다 */
+  function swallow(): void {
+    const eat = (e: MouseEvent): void => {
+      e.preventDefault();
+      e.stopPropagation();
+      done();
+    };
+    const done = (): void => {
+      window.removeEventListener('click', eat, true);
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(done, 500);
+    window.addEventListener('click', eat, true);
   }
 
   function onkeydown(e: KeyboardEvent): void {
