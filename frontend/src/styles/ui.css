@@ -90,6 +90,10 @@
 .tb { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }
 .tb th { font-weight: 500; color: var(--sub); text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; font-size: var(--fs-small); }
 .tb td { padding: 9px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+/* 열 사이 세로선 */
+.tb th + th, .tb td + td { border-left: 1px solid var(--line); }
+/* 빈 행도 글 한 줄 높이를 지킨다(위아래 여백과 선 포함) */
+.tb tbody tr { height: calc(1.65em + 19px); }
 .tb .r { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb .n { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .tb tfoot td { border-bottom: 0; font-weight: 600; }
