@@ -6,7 +6,7 @@
 
   interface Props {
     title: string;
-    /** 제목 자리에 대신 보이는 것 */
+    /** 손잡이 밑에 두는 줄 */
     head?: Snippet;
     /** 닫히기 시작할 때 한 번 */
     onclosing?: () => void;
@@ -177,10 +177,8 @@
   >
     <div class="drag" role="presentation" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}>
       <div class="grabber"></div>
-      <div class="head">
-        {#if head}{@render head()}{:else}<h2>{title}</h2>{/if}
-        <button onclick={close}>닫기</button>
-      </div>
+      <!-- 닫기는 손잡이를 끌어 내리거나 뒤를 누른다. 제목은 읽는 이에게만 알린다 -->
+      {#if head}<div class="head">{@render head()}</div>{/if}
     </div>
     <div class="body" class:fill onclickcapture={follow} role="presentation">{@render children()}</div>
   </div>
@@ -216,10 +214,10 @@
   /* 화면 자판 둘레로 시트 아래가 비치지 않게 시트 바탕을 화면 아래까지 잇는다 */
   .panel::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 100lvh; background: var(--raise); pointer-events: none; }
   .drag { touch-action: none; flex-shrink: 0; }
-  .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 8px auto 2px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
-  .head { display: flex; align-items: center; justify-content: space-between; padding: 0 max(8px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); }
-  h2 { font-size: 1.07rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .head button { min-width: 56px; min-height: 48px; color: var(--sub); font-weight: 600; }
+  /* 손잡이만 있어도 손가락으로 잡을 만한 높이를 둔다 */
+  .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 10px auto 11px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
+  /* 가운데 두어 양옆에 끌 자리를 남긴다 */
+  .head { display: flex; align-items: center; justify-content: center; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
   .body {
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));

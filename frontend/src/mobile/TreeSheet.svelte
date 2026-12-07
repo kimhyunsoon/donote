@@ -118,7 +118,7 @@
 </Sheet>
 
 <style>
-  .switch { display: flex; align-items: center; min-width: 0; margin-left: -4px; }
+  .switch { display: flex; align-items: center; min-width: 0; }
   .view { display: flex; flex: 1 1 auto; min-height: 0; overflow: hidden; touch-action: pan-y; }
   /* 두 쪽 중 긴 쪽에 높이를 맞추고 쪽마다 따로 굴러간다 */
   .track { display: grid; flex: 1; grid-template-columns: 100% 100%; grid-template-rows: minmax(0, 1fr); min-width: 0; min-height: min(50dvh, 100%); }
