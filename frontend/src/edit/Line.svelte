@@ -87,9 +87,21 @@
 
   // iOS 는 화면 자판이 떠 있을 때 다른 글 칸을 누르면 그 칸을 보이는 영역 가운데로 옮겼다가 돌아와 화면이 흔들린다.
   // 그런 짧은 누름은 기기에 넘기지 않고 누른 자리에 직접 커서를 둔다.
-  // 조각과 링크, 꾹 누르기, 이미 쓰고 있는 칸 안의 누름(두 번 눌러 고르기)은 기기에 맡긴다
+  // 조각과 링크, 꾹 누르기, 이미 쓰고 있는 칸 안의 누름은 기기에 맡긴다.
+  // 가로챈 누름 바로 뒤에 같은 자리를 다시 누르면 기기는 두 번 누른 줄 모르므로 그 낱말을 직접 고른다
   const webkit = typeof window !== 'undefined' && 'ongesturestart' in window;
+  /** 두 번 누르기로 보는 사이(ms)와 거리(px) */
+  const TWICE = 350;
+  const NEAR = 24;
   let press: { x: number; y: number; at: number } | null = null;
+  let placed: { x: number; y: number; at: number } | null = null;
+
+  function pickWord(): void {
+    const s = getSelection();
+    if (!s?.rangeCount) return;
+    s.modify('move', 'forward', 'word');
+    s.modify('extend', 'backward', 'word');
+  }
 
   function ontouchstart(e: TouchEvent): void {
     const t = e.touches[0];
@@ -106,8 +118,16 @@
     press = null;
     const t = e.changedTouches[0];
     if (!p || !t || !el || readonly || !e.cancelable || performance.now() - p.at >= HOLD) return;
-    const was = document.activeElement;
-    if (was === el || !typing(was) || !keyboardUp()) return;
+    const last = placed;
+    placed = null;
+    if (document.activeElement === el) {
+      if (last && performance.now() - last.at < TWICE && Math.hypot(t.clientX - last.x, t.clientY - last.y) < NEAR && getSelection()?.isCollapsed) {
+        e.preventDefault();
+        pickWord();
+      }
+      return;
+    }
+    if (!typing(document.activeElement) || !keyboardUp()) return;
     if ((e.target as Element).closest?.('.atom') || linkAt(t)) return;
     const range = document.caretRangeFromPoint?.(t.clientX, t.clientY);
     const at = range?.startContainer;
@@ -118,6 +138,7 @@
     const s = getSelection();
     s?.removeAllRanges();
     s?.addRange(range);
+    placed = { x: t.clientX, y: t.clientY, at: performance.now() };
   }
 
   // 조각에 보이는 이름. 이름이 바뀌면 다시 그린다
