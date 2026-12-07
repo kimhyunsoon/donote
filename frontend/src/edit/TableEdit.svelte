@@ -93,7 +93,7 @@
 {:else}
   <div class="table">
     <div class="bar" bind:this={bar}>
-      <Segmented label="보기" options={[{ value: 'table', label: '표' }, { value: 'calendar', label: '캘린더', disabled: !dated }]} value={block.view} onchange={(v) => void show(v)} />
+      <Segmented round label="보기" options={[{ value: 'table', label: '표' }, { value: 'calendar', label: '캘린더', disabled: !dated }]} value={block.view} onchange={(v) => void show(v)} />
       <span class="grow"></span>
       {#each filterCols(table) as c (c.id)}
         {@const n = chosen(c, look).length}

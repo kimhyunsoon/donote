@@ -106,7 +106,7 @@
 <Sheet bind:this={sheet} title={NAMES[prefs.sheet]} fill {onclosing} onclosed={closed}>
   {#snippet head()}
     <div class="switch">
-      <Segmented label="페이지와 설정" options={[{ value: 'tree', label: NAMES.tree }, { value: 'settings', label: NAMES.settings }]} value={prefs.sheet} onchange={(v) => prefs.setSheet(v)} />
+      <Segmented round label="페이지와 설정" options={[{ value: 'tree', label: NAMES.tree }, { value: 'settings', label: NAMES.settings }]} value={prefs.sheet} onchange={(v) => prefs.setSheet(v)} />
     </div>
   {/snippet}
   <div class="view" data-swipe bind:this={view} use:swipe>

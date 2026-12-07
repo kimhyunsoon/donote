@@ -142,7 +142,7 @@
         <Button variant="primary">처리하기</Button><Button>취소</Button><Button variant="danger">지우기</Button><Button variant="ghost">더 보기</Button>
       </div>
       <div class="row gap">
-        <Segmented label="보기" options={[{ value: 'table', label: '표' }, { value: 'cal', label: '캘린더' }]} value={view} onchange={(v) => (view = v)} />
+        <Segmented round label="보기" options={[{ value: 'table', label: '표' }, { value: 'cal', label: '캘린더' }]} value={view} onchange={(v) => (view = v)} />
         <CheckBox label="보기 1" {checked} onchange={(v) => (checked = v)} /><CheckBox label="보기 2" checked={other} onchange={(v) => (other = v)} />
         <Toggle label="켜기" checked={on} onchange={(v) => (on = v)} />
       </div>

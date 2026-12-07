@@ -218,8 +218,8 @@
   .drag { touch-action: none; flex-shrink: 0; }
   /* 손잡이만 있어도 손가락으로 잡을 만한 높이를 둔다 */
   .grabber { width: 38px; height: 5px; border-radius: 999px; margin: 10px auto 11px; background: color-mix(in srgb, var(--sub) 45%, transparent); }
-  /* 가운데 두어 양옆에 끌 자리를 남긴다 */
-  .head { display: flex; align-items: center; justify-content: center; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
+  /* 왼쪽에 두어 오른쪽에 끌 자리를 남긴다 */
+  .head { display: flex; align-items: center; padding: 0 max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }
   .body {
     overflow-y: auto;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
