@@ -180,7 +180,7 @@
   .panel {
     position: relative;
     width: 100%;
-    max-height: 92%;
+    max-height: 85%;
     display: flex;
     flex-direction: column;
     background: var(--raise);
