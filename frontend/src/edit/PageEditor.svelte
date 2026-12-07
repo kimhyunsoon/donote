@@ -598,7 +598,7 @@
 
   async function askAi(id: string): Promise<void> {
     const b = editor.get(id);
-    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone' || claude.explain()) return;
+    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone' || claude.blocked) return;
     slash = null;
     const sent = requests.sendBlock(editor, id);
     void go({ id, at: 0 });

@@ -36,7 +36,6 @@
   function pick(id: DockId): void {
     if (id === 'search' || id === 'notices' || id === 'ai') {
       panel = panel === id ? null : id;
-      if (panel === 'ai') claude.explain();
     } else if (id === 'new') {
       panel = null;
       void newPage();

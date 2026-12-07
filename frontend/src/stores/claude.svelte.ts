@@ -1,5 +1,4 @@
 import { ApiError, api } from '../lib/api';
-import { toast } from './toast.svelte';
 
 /** off 는 이 서버가 요청을 처리하지 않게 둔 것 */
 export type ClaudeState = 'ready' | 'login' | 'unreachable' | 'off';
@@ -9,10 +8,8 @@ const EVERY = 10 * 60_000;
 /** 타이머가 조금 일찍 와도 그 차례에 확인한다 */
 const LATE = 5_000;
 
-const WARNINGS: Partial<Record<ClaudeState, string>> = {
-  login: 'Claude 를 쓸 수 없어요. 다시 로그인이 필요해요',
-  unreachable: '지금은 Claude 에 연결할 수 없어요',
-};
+/** 쓸 수 없는 상태 */
+const BLOCKED: readonly ClaudeState[] = ['login', 'unreachable'];
 
 // Claude 를 쓸 수 있는지. 쓸 수 없으면 AI 버튼에 표시하고 요청하는 곳을 숨긴다
 class Claude {
@@ -24,9 +21,8 @@ class Claude {
   #seq = 0;
   #timer: ReturnType<typeof setInterval> | undefined;
 
-  /** 쓸 수 없는 까닭. 쓸 수 있거나 아직 모르면 빈 글 */
-  readonly warning = $derived(this.state === null ? '' : (WARNINGS[this.state] ?? ''));
-  readonly blocked = $derived(this.warning !== '');
+  /** 쓸 수 없다. 아직 모르면 false */
+  readonly blocked = $derived(this.state !== null && BLOCKED.includes(this.state));
 
   async check(): Promise<void> {
     const seq = ++this.#seq;
@@ -60,12 +56,6 @@ class Claude {
     this.#seq += 1;
     this.state = null;
     this.failed = false;
-  }
-
-  /** 쓸 수 없으면 까닭을 잠깐 알리고 true */
-  explain(): boolean {
-    if (this.blocked) toast.show(this.warning, 6000);
-    return this.blocked;
   }
 }
 

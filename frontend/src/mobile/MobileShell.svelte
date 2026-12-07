@@ -75,7 +75,6 @@
     else {
       panel = id;
       if (id === 'notices') notices.show();
-      if (id === 'ai') claude.explain();
     }
   }
 
