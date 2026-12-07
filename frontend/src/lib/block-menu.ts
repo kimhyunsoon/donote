@@ -9,6 +9,7 @@ export const BLOCK_ITEMS: MenuItem[] = [
   { id: 'check', label: '체크박스', icon: 'check-square', end: 'ㅁ', words: ['checkbox', 'todo', 'to-do', 'task', '할 일'] },
   { id: 'bullet', label: '리스트', icon: 'list-bullets', end: '- 또는 1.', words: ['list', 'bullet', '목록'] },
   { id: 'toggle', label: '토글', icon: 'caret-right', end: '>', words: ['toggle', 'fold', 'collapse', '접기', '펼치기'] },
+  { id: 'code', label: '코드', icon: 'code', end: '```', words: ['code', 'snippet', '```', '코드'] },
   { id: 'remind', label: '리마인더', icon: 'bell-ringing', words: ['reminder', 'alarm', '알림'] },
   { id: 'page', label: '페이지', icon: 'file', words: ['page'] },
   { id: 'pageref', label: '페이지 참조', icon: 'link', words: ['page reference', 'pageref', 'link', 'reference'] },
@@ -23,6 +24,9 @@ export const CELL_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['remind', 'page
 export const REQUEST_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['upload', 'fileref', 'pageref'].includes(i.id)).sort(
   (a, b) => ['upload', 'fileref', 'pageref'].indexOf(a.id) - ['upload', 'fileref', 'pageref'].indexOf(b.id),
 );
+
+/** 블럭 메뉴의 '바꾸기' 에서 고르는 종류 */
+export const TURN_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['text', 'heading1', 'heading2', 'heading3', 'check', 'bullet', 'toggle', 'code'].includes(i.id));
 
 /** 블럭 손잡이의 메뉴 */
 export const BLOCK_ACTIONS: MenuItem[] = [

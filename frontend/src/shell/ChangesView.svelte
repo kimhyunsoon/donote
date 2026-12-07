@@ -5,6 +5,7 @@
   import { fade } from '../lib/motion';
   import { keptNote, type Job, type Names } from '../lib/job';
   import { labelOf, money, own, piecesOf, titleOf, type Block, type CellValue, type Column, type Page, type Row } from '../lib/page';
+  import CodeView from '../parts/CodeView.svelte';
   import Pieces from '../parts/Pieces.svelte';
 
   interface Head {
@@ -93,7 +94,9 @@
 </script>
 
 {#snippet block(b: Block)}
-  {#if 'c' in b}
+  {#if b.t === 'code'}
+    <CodeView block={b} />
+  {:else if 'c' in b}
     {#if b.t === 'remind'}<span class="num lead">{dateLabel(b.at)}</span>{/if}{#if b.t === 'check'}<span class="lead sub">{b.on ? '함' : '안 함'}</span>{/if}<Pieces {page} pieces={b.c} />
   {:else}{nameOf(b)}{/if}
 {/snippet}

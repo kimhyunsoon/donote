@@ -357,7 +357,7 @@ async fn blocks(c: &Client) {
             400,
         ),
         (
-            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "code" } }),
+            json!({ "op": "insert", "after": null, "block": { "id": "b_x", "t": "quote" } }),
             400,
         ),
         (

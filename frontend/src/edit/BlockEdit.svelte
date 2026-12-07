@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { allowsBreaks, isEmpty, isWritten, plainOf } from '../lib/blocks';
+  import { langLabel, langs, PLAIN } from '../lib/code.svelte';
   import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
   import { noteOf } from '../lib/job';
@@ -12,12 +13,16 @@
   import type { Conflict } from '../lib/merge';
   import { claude } from '../stores/claude.svelte';
   import type { Caret, Editor } from '../stores/editor.svelte';
+  import { textOf } from '../lib/pieces';
+  import CodeFrame from '../parts/CodeFrame.svelte';
   import { lit } from '../stores/lit.svelte';
   import { requests } from '../stores/requests.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import Icon from '../ui/Icon.svelte';
+  import Menu from '../ui/Menu.svelte';
+  import Popover from '../ui/Popover.svelte';
   import RequestBox from '../ui/RequestBox.svelte';
   import type { Span } from './dom';
   import Fold from '../parts/Fold.svelte';
@@ -52,7 +57,7 @@
     onenter: (at: Span) => void;
     ontyped: (at: number) => void;
     onmoved: (at: number) => void;
-    onpaste: (text: string, at: Span) => void;
+    onpaste: (text: string, at: Span, html: string) => void;
     onfiles: (got: Incoming) => void;
     onshow: (as: FileBlock['as']) => void;
     onresize: (w: number) => void;
@@ -81,13 +86,17 @@
     onfold: () => void;
     /** 빈 토글의 안쪽에 쓴다 */
     oninside: () => void;
+    /** 코드의 언어를 바꾼다. undefined 면 언어가 없다 */
+    onlang: (lang: string | undefined) => void;
+    /** 코드에서 Shift+Enter */
+    onbreak: () => void;
   }
   let {
-    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, sizing = false, onsized = () => {}, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
+    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, sizing = false, onsized = () => {}, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside, onlang, onbreak,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
-    text: '텍스트', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', toggle: '토글', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표', upload: '올리는 중인 파일',
+    text: '텍스트', code: '코드', heading: '제목', check: '체크박스', bullet: '리스트', number: '리스트', toggle: '토글', remind: '리마인더', page: '페이지', pageref: '페이지 참조', file: '파일', table: '표', upload: '올리는 중인 파일',
   };
   const TITLES = ['큰 제목', '중간 제목', '작은 제목'];
 
@@ -95,6 +104,15 @@
   let table: TableEdit | undefined = $state();
   let root: HTMLElement | undefined = $state();
   let grip: HTMLElement | undefined = $state();
+  /** 언어를 고르는 메뉴가 붙은 단추 */
+  let picker = $state<HTMLElement | null>(null);
+
+  const langItems = $derived.by(() => {
+    if (block.t !== 'code') return [];
+    const lang = block.lang;
+    const known = langs().includes(lang ?? '');
+    return [{ id: '', label: PLAIN, checked: !known }, ...langs().map((l) => ({ id: l, label: langLabel(l), checked: l === lang }))];
+  });
 
   const label = $derived(block.t === 'heading' ? (TITLES[block.level - 1] as string) : NAMES[block.t]);
   const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : block.t === 'remind' ? '알릴 내용' : label);
@@ -206,6 +224,18 @@
   ></button>
   {#if conflict}
     <ConflictChoice mine={plainOf(block) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={onresolve} />
+  {:else if block.t === 'code'}
+    <CodeFrame lang={block.lang} text={textOf(block.c)} onpick={(el) => (picker = picker === el ? null : el)}>
+      <Line bind:this={line} {page} pieces={block.c} breaks code lang={block.lang} links={false} {label} placeholder={current ? '코드' : ''} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onfocus} {onblur} {oncompose} {ontab} onbreak={onbreak} />
+    </CodeFrame>
+    {#if picker}
+      <Popover label="언어" anchor={picker} width={220} onclose={() => (picker = null)}>
+        <Menu label="언어" items={langItems} focus onpick={(id) => {
+          picker = null;
+          onlang(id === '' ? undefined : id);
+        }} onclose={() => (picker = null)} />
+      </Popover>
+    {/if}
   {:else if isWritten(block) && asking}
     <RequestBox note={job ? noteOf(job) : '보내는 중'} value={null} stopping={!job || requests.stopping(job.id)} oncancel={() => job && void requests.cancel(job.id)}><Pieces {page} pieces={block.c} /></RequestBox>
   {:else if isWritten(block)}
@@ -243,6 +273,7 @@
   .blk.still > .grip { top: 9px; }
   .blk.table > .grip { top: 22px; }
   .blk.upload > .grip { top: calc(50% - 10px); }
+  .blk.code > .grip { top: 12px; }
   /* 높은 사진에서는 위쪽에 둔다 */
   .blk.file > .grip { top: min(50% - 10px, 16px); }
   .blk.asking { padding: 5px 0; }

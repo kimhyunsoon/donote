@@ -90,6 +90,35 @@ pub fn pieces(
     out
 }
 
+/// 코드 블럭의 글. 글자 조각만 있고 줄바꿈과 탭을 쓴다
+pub fn code(v: Option<&Value>, at: &str, errors: &mut Vec<String>) -> Vec<Value> {
+    let list = match v {
+        None => return vec![],
+        Some(Value::Array(a)) => a,
+        Some(v) => {
+            errors.push(format!(
+                "{at}: 코드는 글자 조각의 목록이어야 해요. 받은 값 {}",
+                show(v)
+            ));
+            return vec![];
+        }
+    };
+    let mut joined = String::new();
+    for p in list {
+        match p {
+            Value::String(s) => match text(s, true) {
+                Ok(()) => joined.push_str(s),
+                Err(why) => errors.push(format!("{at}: {why}")),
+            },
+            p => errors.push(format!(
+                "{at}: 코드에는 글자만 쓸 수 있어요. 멘션이나 파일 같은 조각은 글자로 바꿔 주세요. 받은 값 {}",
+                show(p)
+            )),
+        }
+    }
+    of_text(&joined).as_array().cloned().unwrap_or_default()
+}
+
 fn text(s: &str, breaks: bool) -> Result<(), &'static str> {
     for c in s.chars() {
         match c {

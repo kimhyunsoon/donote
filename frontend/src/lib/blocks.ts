@@ -4,14 +4,15 @@ import { indentOf, withIndent } from './outline';
 import { lengthOf, oneLine, settled, textOf } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
-export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'toggle' | 'remind' }>;
+export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'toggle' | 'remind' | 'code' }>;
 
 /** 블럭의 종류와 종류에 딸린 값 */
 export type Shape =
   | { t: 'text' | 'bullet' | 'number' | 'toggle' }
   | { t: 'heading'; level: 1 | 2 | 3 }
   | { t: 'check'; on: boolean }
-  | { t: 'remind'; at: string };
+  | { t: 'remind'; at: string }
+  | { t: 'code'; lang?: string };
 
 const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -31,7 +32,7 @@ export function ownsDocument(b: Block): boolean {
 
 /** 줄바꿈을 저장할 수 있는 종류 */
 export function allowsBreaks(t: Block['t']): boolean {
-  return t === 'text' || t === 'bullet' || t === 'number' || t === 'toggle';
+  return t === 'text' || t === 'bullet' || t === 'number' || t === 'toggle' || t === 'code';
 }
 
 export function isEmpty(b: Written): boolean {
@@ -40,23 +41,34 @@ export function isEmpty(b: Written): boolean {
 
 /** 그 자리에 다른 것을 놓아도 잃는 것이 없는 블럭 */
 export function isBlank(b: Block | null | undefined): boolean {
-  return isWritten(b) && b.t !== 'remind' && isEmpty(b);
+  return isWritten(b) && b.t !== 'remind' && b.t !== 'code' && isEmpty(b);
 }
 
 export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = [], indent = 0): Written {
   return withIndent({ id: newId('b'), rev: '', ...shape, c } as Written, indent);
 }
 
-/** 종류를 바꾼다. 단계는 그대로다 */
-export function reshape(b: Written, shape: Shape): Written {
-  const c = allowsBreaks(shape.t) ? b.c : oneLine(b.c);
-  return withIndent({ id: b.id, rev: b.rev, ...shape, c } as Written, indentOf(b));
+/** 코드에 넣을 글. 글자가 아닌 조각은 asText 가 글자로 바꾸고 없으면 뺀다 */
+export function codeOf(c: readonly Piece[], asText: (c: readonly Piece[]) => string = lettersOf): Piece[] {
+  const text = c.every((p) => typeof p === 'string') ? c.join('') : asText(c);
+  return text === '' ? [] : [text];
+}
+
+function lettersOf(c: readonly Piece[]): string {
+  return c.filter((p) => typeof p === 'string').join('');
+}
+
+/** 종류를 바꾼다. 단계는 그대로다. 코드가 되면 조각은 asText 로 글자가 된다 */
+export function reshape(b: Written, shape: Shape, asText?: (c: readonly Piece[]) => string): Written {
+  const c = shape.t === 'code' ? codeOf(b.c, asText) : allowsBreaks(shape.t) ? b.c : oneLine(b.c);
+  const lang = shape.t === 'code' && shape.lang === undefined && b.t === 'code' ? b.lang : undefined;
+  return withIndent({ id: b.id, rev: b.rev, ...shape, ...(lang !== undefined && { lang }), c } as Written, indentOf(b));
 }
 
 /** 이어서 쓰는 블럭의 모양. 제목 다음은 텍스트다 */
 export function nextShape(b: Written): Shape {
   if (b.t === 'check') return { t: 'check', on: false };
-  return { t: b.t === 'heading' || b.t === 'remind' ? 'text' : b.t };
+  return { t: b.t === 'heading' || b.t === 'remind' || b.t === 'code' ? 'text' : b.t };
 }
 
 /** 저장하는 값만 */
@@ -65,7 +77,7 @@ export function bare(b: Block): Record<string, unknown> {
   return 'c' in rest ? { ...rest, c: settled(rest.c) } : rest;
 }
 
-const FIELDS = ['t', 'indent', 'level', 'on', 'at', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
+const FIELDS = ['t', 'indent', 'level', 'on', 'at', 'lang', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
 
 /** 글을 뺀 값 */
 export function shapeKey(b: Block): string {

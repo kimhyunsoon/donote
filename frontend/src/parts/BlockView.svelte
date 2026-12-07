@@ -6,6 +6,7 @@
   import CheckBox from '../ui/CheckBox.svelte';
   import Icon from '../ui/Icon.svelte';
   import CheckMark from './CheckMark.svelte';
+  import CodeView from './CodeView.svelte';
   import Fold from './Fold.svelte';
   import FileChip from './FileChip.svelte';
   import PageLink from './PageLink.svelte';
@@ -70,6 +71,8 @@
   </div>
 {:else if block.t === 'upload'}
   <div class="blk in{depth}"><UploadRow up={block.up} /></div>
+{:else if block.t === 'code'}
+  <div class="blk code in{depth}"><CodeView {block} /></div>
 {:else if block.t !== 'table'}
   <p class="blk text in{depth}"><Pieces {page} pieces={block.c} /></p>
 {/if}

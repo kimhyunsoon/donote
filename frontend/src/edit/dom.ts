@@ -25,6 +25,13 @@ export function render(root: HTMLElement, pieces: readonly Piece[], draw: Draw):
   addTail(root);
 }
 
+/** 코드의 글 칸. html 은 강조한 모양이고 글자는 text 와 같다 */
+export function renderCode(root: HTMLElement, text: string, html: string | null): void {
+  if (html === null) root.replaceChildren(...(text === '' ? [] : [document.createTextNode(text)]));
+  else root.innerHTML = html;
+  addTail(root);
+}
+
 export function atomOf(node: Node): Piece | undefined {
   return atoms.get(node);
 }

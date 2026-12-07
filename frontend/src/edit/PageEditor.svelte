@@ -3,7 +3,8 @@
   import { emojiOf, randomEmoji } from '../icons/emoji';
   import { ApiError } from '../lib/api';
   import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
-  import { BLOCK_ITEMS } from '../lib/block-menu';
+  import { BLOCK_ITEMS, TURN_ITEMS } from '../lib/block-menu';
+  import { isLang } from '../lib/code.svelte';
   import { fileUrl, isImage, opensInline, prepare, saveFile, type StoredFile } from '../lib/files';
   import { hold, pointIn, type Press } from '../lib/hold';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
@@ -72,7 +73,19 @@
     check: { t: 'check', on: false },
     bullet: { t: 'bullet' },
     toggle: { t: 'toggle' },
+    code: { t: 'code' },
   };
+
+  /** 빈 텍스트 블럭에 ``` 와 언어를 쓴 것 */
+  const FENCE = /^```([A-Za-z0-9+#-]{0,20})$/;
+
+  /** ``` 로 만드는 코드의 모양 */
+  function fenceShape(typed: string): Shape | null {
+    const m = FENCE.exec(typed);
+    if (!m) return null;
+    const lang = (m[1] as string).toLowerCase();
+    return isLang(lang) ? { t: 'code', lang } : { t: 'code' };
+  }
 
   let rows: Record<string, BlockEdit | undefined> = $state({});
   let title: Line | undefined = $state();
@@ -83,7 +96,7 @@
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' } | { what: 'block'; id: string; ids: readonly string[]; held?: Press<Held> } | { what: 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
+  let open = $state.raw<{ what: 'icon' } | { what: 'block'; id: string; ids: readonly string[]; held?: Press<Held>; turn?: boolean } | { what: 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
   /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
@@ -540,7 +553,8 @@
 
   function ontyped(b: Block, at: number): void {
     const now = editor.get(b.id);
-    if (!isWritten(now)) return;
+    // 코드 안에서는 메뉴와 자동 변환을 하지 않는다
+    if (!isWritten(now) || now.t === 'code') return;
     const text = textOf(now.c);
     const mark = text[at - 1];
     if ((mark === '/' || mark === '@' || mark === ':') && (at === 1 || /\s/.test(text[at - 2] ?? ''))) {
@@ -551,7 +565,9 @@
     }
     if (now.t !== 'text') return;
     const head = text.slice(0, at);
-    if (/^-\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'bullet' }));
+    const fence = at === text.length && /\s$/.test(head) ? fenceShape(head.slice(0, -1)) : null;
+    if (fence) void go(editor.convertFrom(b.id, at, fence));
+    else if (/^-\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'bullet' }));
     else if (/^1\.\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'number' }));
     else if (/^ㅁ\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'check', on: false }));
     else if (/^>\s$/.test(head)) void go(editor.convertFrom(b.id, at, { t: 'toggle' }));
@@ -747,7 +763,37 @@
   function fileItems(id: string, ids: readonly string[]): MenuItem[] {
     const top = editor.get(id);
     const ask = !viewport.desktop && !claude.blocked && ids.length === 1 && top?.t === 'text' && !isBlank(top) && !requests.busy(id) && !editor.conflicts.has(id);
-    return [...(ask ? [{ id: 'ask', label: 'AI 에게 요청', icon: 'sparkle' } as const] : []), ...kindItems(id, ids)];
+    const turn = turning(id).length > 0;
+    return [...(ask ? [{ id: 'ask', label: 'AI 에게 요청', icon: 'sparkle' } as const] : []), ...(turn ? [{ id: 'turn', label: '바꾸기', icon: 'arrows-clockwise' } as const] : []), ...kindItems(id, ids)];
+  }
+
+  /** '바꾸기' 로 종류를 바꿀 블럭. 고른 블럭이면 고른 것 모두, 아니면 그 블럭 하나다. 안쪽 블럭은 들지 않는다 */
+  function turning(id: string): string[] {
+    const ids = picked.includes(id) ? picked : [id];
+    return ids.filter((i) => {
+      const b = editor.get(i);
+      return isWritten(b) && b.t !== 'remind' && !editor.conflicts.has(i) && !locks.ids.has(i) && !requests.busy(i);
+    });
+  }
+
+  /** '바꾸기' 의 목록. 고른 블럭이 모두 같은 종류면 그 종류에 표시한다 */
+  function turnItems(id: string): MenuItem[] {
+    const kinds = new Set(turning(id).map((i) => {
+      const b = editor.get(i);
+      return b?.t === 'heading' ? `heading${b.level}` : (b?.t ?? '');
+    }));
+    const [only] = kinds;
+    return TURN_ITEMS.map((i) => ({ ...i, end: undefined, checked: kinds.size === 1 && only === i.id }));
+  }
+
+  function turn(id: string, what: string): void {
+    const shape = SHAPES[what];
+    const ids = turning(id);
+    open = null;
+    if (!shape || ids.length === 0) return;
+    if (shape.t === 'code' && ids.some((i) => editor.uploading([i]))) toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 바꿔 주세요.');
+    moving(() => editor.convertAll(ids, shape));
+    void tick().then(() => rows[id]?.focusGrip());
   }
 
   function kindItems(id: string, ids: readonly string[]): MenuItem[] {
@@ -797,9 +843,19 @@
     if (o !== null && 'at' in o && o.what !== 'when') void go({ id: o.id, at: o.at });
   }
 
-  function paste(id: string, text: string, at: dom.Span): void {
+  function paste(id: string, text: string, at: dom.Span, html: string): void {
     const got = clipboard.pasted(text);
-    void go(got ? editor.pasteBlocks(id, got.blocks, got.names) : editor.paste(id, text, at));
+    const parts = got ? null : clipboard.codeParts(text, html);
+    void go(got ? editor.pasteBlocks(id, got.blocks, got.names) : parts ? editor.pasteParts(id, parts, at) : editor.paste(id, text, at));
+  }
+
+  /** 엔터. 텍스트 블럭에 ``` 만 썼으면 코드가 된다 */
+  function enter(b: Block, at: dom.Span): void {
+    const now = editor.get(b.id);
+    const text = isWritten(now) && now.t === 'text' ? textOf(now.c) : '';
+    const fence = at.from === at.to && at.to === text.length ? fenceShape(text) : null;
+    if (fence) void go(editor.convertFrom(b.id, at.to, fence));
+    else void go(editor.enter(b.id, at, prefs.opened.has(b.id)));
   }
 
   function enterTitle(at: dom.Span): void {
@@ -837,6 +893,10 @@
   function pickBlock(id: string, ids: readonly string[], what: string): void {
     if (what === 'up' || what === 'down') {
       moving(() => editor.step(ids, what === 'up' ? -1 : 1));
+      return;
+    }
+    if (what === 'turn') {
+      if (open?.what === 'block') open = { ...open, turn: true };
       return;
     }
     open = null;
@@ -1111,10 +1171,10 @@
         onwrite={(c) => editor.write(b.id, c)}
         oncheck={() => editor.toggle(b.id)}
         onkey={(e, at) => onkey(b, e, at)}
-        onenter={(at) => void go(editor.enter(b.id, at, prefs.opened.has(b.id)))}
+        onenter={(at) => enter(b, at)}
         ontyped={(at) => ontyped(b, at)}
         onmoved={(at) => onmoved(b, at)}
-        onpaste={(text, at) => paste(b.id, text, at)}
+        onpaste={(text, at, html) => paste(b.id, text, at, html)}
         onfiles={(got) => addFiles(b.id, got)}
         onshow={(as) => editor.showAs(b.id, as)}
         onresize={(w) => editor.resize(b.id, w)}
@@ -1138,6 +1198,8 @@
         ontab={(by) => tab(group(b.id), by)}
         onfold={() => fold(b.id)}
         oninside={() => inside(b.id)}
+        onlang={(lang) => editor.setLang(b.id, lang)}
+        onbreak={() => void go(editor.codeLeave(b.id))}
       />
       {/if}
     {/each}
@@ -1158,6 +1220,12 @@
 {:else if open?.what === 'icon' && iconEl}
   <Popover label="페이지 아이콘" anchor={iconEl} width={400} onclose={() => (open = null)}>
     <div class="pad"><IconPicker value={icon} onpick={(i) => editor.setIcon(i)} /></div>
+  </Popover>
+{:else if open?.what === 'block' && open.turn && (open.held ? rows[open.id]?.element() : gripOf(open.id))}
+  {@const id = open.id}
+  {@const held = open.held}
+  <Popover label="바꾸기" anchor={(held ? rows[id]?.element() : gripOf(id)) as HTMLElement} point={held?.point} loose={held !== undefined} width={260} onclose={() => (open = null)}>
+    <Menu label="바꾸기" items={turnItems(id)} focus onpick={(what) => turn(id, what)} onclose={() => (open = null)} />
   </Popover>
 {:else if open?.what === 'block' && open.held && rows[open.id]?.element()}
   {@const id = open.id}

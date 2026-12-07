@@ -1,4 +1,5 @@
 import { newId, ownsDocument } from '../lib/blocks';
+import { isLang } from '../lib/code.svelte';
 import { settled } from '../lib/pieces';
 import { iconCode } from '../lib/icon-text';
 import { marksOf } from '../lib/outline';
@@ -40,6 +41,68 @@ export function copy(blocks: readonly Block[], names: Names): string {
   const text = blocks.map((b, i) => '  '.repeat(marks[i]?.depth ?? 0) + line(b, marks[i]?.marker ?? '')).join('\n');
   copied = { text, blocks: [...blocks], names: { pages: names.pages, files: names.files, users: names.users } };
   return text;
+}
+
+/** 붙여 넣은 글을 나눈 것. code 는 코드 블럭이 되고 text 는 줄마다 블럭이 된다 */
+export type Part = { code: string; lang?: string } | { text: string };
+
+/** 울타리를 여는 줄과 닫는 줄 */
+const OPEN = /^( *)(`{3,})\s*([^`\s]*)\s*$/;
+const CLOSE = /^ *(`{3,})\s*$/;
+
+/** 마크다운의 ``` 울타리와 HTML 의 <pre> 를 코드로 나눈다. 코드가 없으면 null */
+export function codeParts(text: string, html = ''): Part[] | null {
+  const lines = withFences(text.replace(/\r\n?/g, '\n'), html).split('\n');
+  const out: Part[] = [];
+  let words: string[] = [];
+  let code: { indent: number; fence: string; lang: string; lines: string[] } | null = null;
+  const flush = (): void => {
+    const t = words.join('\n').replace(/^\n+|\n+$/g, '');
+    if (t !== '') out.push({ text: t });
+    words = [];
+  };
+  const close = (): void => {
+    if (!code) return;
+    const lang = code.lang.toLowerCase();
+    out.push({ code: code.lines.join('\n'), ...(isLang(lang) && { lang }) });
+    code = null;
+  };
+  for (const line of lines) {
+    if (code) {
+      const end = CLOSE.exec(line);
+      if (end && (end[1] as string).length >= code.fence.length) close();
+      else code.lines.push(line.replace(new RegExp(`^ {0,${code.indent}}`), ''));
+      continue;
+    }
+    const m = OPEN.exec(line);
+    if (!m) {
+      words.push(line);
+      continue;
+    }
+    flush();
+    code = { indent: (m[1] as string).length, fence: m[2] as string, lang: m[3] as string, lines: [] };
+  }
+  close();
+  flush();
+  return out.some((p) => 'code' in p) ? out : null;
+}
+
+/** HTML 의 <pre> 에 든 글을 글자 속에서 찾아 울타리로 감싼다 */
+function withFences(text: string, html: string): string {
+  if (!/<pre[\s>]/i.test(html)) return text;
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  let out = '';
+  let rest = text;
+  for (const pre of doc.querySelectorAll('pre')) {
+    const body = (pre.textContent ?? '').replace(/\r\n?/g, '\n').replace(/\n+$/, '');
+    const at = body === '' ? -1 : rest.indexOf(body);
+    if (at < 0) continue;
+    const named = [pre, ...pre.querySelectorAll('code')].map((el) => /(?:^|\s)(?:language|lang)-([\w+#-]+)/.exec(el.className)?.[1]).find((l) => l !== undefined);
+    const before = rest.slice(0, at);
+    out += `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}\`\`\`${named ?? ''}\n${body}\n\`\`\`\n`;
+    rest = rest.slice(at + body.length).replace(/^\n/, '');
+  }
+  return out + rest;
 }
 
 /** 붙여 넣을 블럭. 하위 페이지는 참조가 되고 표는 빠진다 */

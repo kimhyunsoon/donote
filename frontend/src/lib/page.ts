@@ -19,13 +19,15 @@ export type TextBlock = Base & { t: 'text' | 'bullet' | 'number' | 'toggle'; c: 
 export type HeadingBlock = Base & { t: 'heading'; level: 1 | 2 | 3; c: Piece[] };
 export type CheckBlock = Base & { t: 'check'; on: boolean; c: Piece[] };
 export type RemindBlock = Base & { t: 'remind'; at: string; c: Piece[] };
+/** 코드. 글은 글자 조각뿐이고 lang 은 언어 이름이다 */
+export type CodeBlock = Base & { t: 'code'; lang?: string; c: Piece[] };
 export type PageBlock = Base & { t: 'page'; page: string };
 export type PageRefBlock = Base & { t: 'pageref'; page: string };
 export type FileBlock = Base & { t: 'file'; file: string; as: 'thumb' | 'file'; w?: number };
 /** 올리는 중인 파일. 화면에만 있고 저장하지 않는다 */
 export type UploadBlock = Base & { t: 'upload'; up: string };
 export type TableBlock = Base & { t: 'table'; view: 'table' | 'calendar'; table: string };
-export type Block = TextBlock | HeadingBlock | CheckBlock | RemindBlock | PageBlock | PageRefBlock | FileBlock | TableBlock | UploadBlock;
+export type Block = TextBlock | HeadingBlock | CheckBlock | RemindBlock | CodeBlock | PageBlock | PageRefBlock | FileBlock | TableBlock | UploadBlock;
 
 export interface Column {
   id: string;

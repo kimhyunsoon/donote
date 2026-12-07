@@ -92,6 +92,19 @@
 
   /* 누르는 칸의 높이 */
   --tap: 40px;
+
+  /* 코드 블럭. 고정폭 글꼴은 기기의 것을 쓴다 */
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'D2Coding', 'Noto Sans Mono', 'Liberation Mono', monospace;
+  --fs-code: 14px;
+  --code-bg: #f6f6f4;
+  --code-key: #a3307a;
+  --code-str: #2b7a3d;
+  --code-num: #b45309;
+  --code-com: #8a8f93;
+  --code-fn: #2357a5;
+  --code-type: #0f7a86;
+  --code-attr: #7a4fb5;
+  --code-meta: #8a5a12;
 }
 
 :root[data-theme='dark'] {
@@ -115,6 +128,15 @@
   --edge: transparent;
   --edgeon: #767676;
   --focus: #8a8a8a;
+  --code-bg: #303030;
+  --code-key: #f09ccf;
+  --code-str: #9fd49a;
+  --code-num: #f5b77a;
+  --code-com: #8f8f8f;
+  --code-fn: #8cbcf2;
+  --code-type: #7fd3dc;
+  --code-attr: #c6a6f2;
+  --code-meta: #e3c07a;
 
   --g1: #abdfd0;
   --g2: #b1d3f1;

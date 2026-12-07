@@ -15,12 +15,13 @@ pub const MAX_TITLE: usize = 200;
 pub const MAX_INDENT: i64 = 6;
 const WIDTHS: std::ops::RangeInclusive<i64> = 48..=4000;
 
-const TYPES: [&str; 11] = [
-    "text", "heading", "check", "bullet", "number", "toggle", "remind", "page", "pageref", "file",
-    "table",
+const TYPES: [&str; 12] = [
+    "text", "heading", "check", "bullet", "number", "toggle", "remind", "code", "page", "pageref",
+    "file", "table",
 ];
 
 static ICON: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9-]{1,40}$").unwrap());
+static LANG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z0-9+#-]{1,20}$").unwrap());
 
 pub fn is_icon(s: &str) -> bool {
     ICON.is_match(s)
@@ -251,6 +252,22 @@ pub fn block(
                 }
                 None => errors.push(format!("{at}: table 은 표 id 여야 해요")),
             }
+        }
+        "code" => {
+            known.extend(["lang", "c"]);
+            match m.get("lang").filter(|v| !v.is_null()) {
+                None => {}
+                Some(Value::String(s)) if LANG.is_match(s) => {
+                    out.insert("lang".into(), json!(s));
+                }
+                Some(_) => errors.push(format!(
+                    "{at}: lang 은 영문 소문자, 숫자, +, #, - 로 된 20자까지의 이름이거나 없어야 해요"
+                )),
+            }
+            out.insert(
+                "c".into(),
+                Value::Array(content::code(m.get("c"), at, errors)),
+            );
         }
         _ => {}
     }

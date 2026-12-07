@@ -3,6 +3,8 @@
   import type { ColumnType } from '../lib/columns';
   import { dateLabel } from '../lib/dates';
   import Line from '../edit/Line.svelte';
+  import CodeFrame from '../parts/CodeFrame.svelte';
+  import CodeView from '../parts/CodeView.svelte';
   import { COLORS, type Kind } from '../lib/kinds';
   import { filterItems } from '../lib/menu';
   import type { Piece } from '../lib/page';
@@ -78,6 +80,8 @@
   let push = $state(true);
   let ask = $state.raw<Piece[]>([]);
   let last = $state('');
+  let codeLine = $state.raw<Piece[]>(['fn main() {\n    println!("선반 {}", 2);\n}']);
+  let breaks = $state(0);
   let line = $state.raw<Piece[]>(['기본은 텍스트. ', { user: 1 }, ' 을 부를 수 있다.']);
   let enters = $state(0);
   let typed = $state('');
@@ -177,6 +181,8 @@
         <div class="blk line"><Icon name="bell-ringing" /><span class="num">{dateLabel('2026-12-01T14:00')}</span></div>
         <div class="blk line"><Emoji of="1f3dd" /><span class="pageref">제주 답사</span></div>
         <div class="blk"><span class="chip"><Icon name="file-pdf" />견적서.pdf<span class="sub">1.2MB</span></span></div>
+        <div class="blk"><CodeView block={{ id: 'b_k1', rev: '', t: 'code', lang: 'python', c: ['def area(w, h):\n    # 넓이\n    return w * h  # 아주 긴 줄은 블럭 안에서 가로로 스크롤한다. 아주 긴 줄은 블럭 안에서 가로로 스크롤한다.'] }} /></div>
+        <div class="blk"><CodeView block={{ id: 'b_k2', rev: '', t: 'code', lang: 'mermaid', c: ['graph TD\n  A --> B'] }} /></div>
       </div>
     </section>
 
@@ -196,6 +202,28 @@
       </div>
       <p class="sub">엔터 <span id="enters">{enters}</span>, 넣은 글자 <span id="typed">{typed}</span></p>
       <p class="sub" id="pieces">{JSON.stringify(line)}</p>
+    </section>
+
+    <section class="new">
+      <h2 class="lab">코드 글 칸 (Tab 은 공백 4칸, Shift+Enter 를 아래에 센다)</h2>
+      <div class="frame" id="code">
+        <CodeFrame lang="rust" text={textOf(codeLine)}>
+          <Line
+            page={{ pages: {}, files: {}, users: {} }}
+            pieces={codeLine}
+            breaks
+            code
+            lang="rust"
+            links={false}
+            label="코드"
+            onchange={(p) => (codeLine = p)}
+            onenter={() => (enters += 1)}
+            onbreak={() => (breaks += 1)}
+          />
+        </CodeFrame>
+      </div>
+      <p class="sub">Shift+Enter <span id="breaks">{breaks}</span></p>
+      <p class="sub" id="code-pieces">{JSON.stringify(codeLine)}</p>
     </section>
 
     <section>

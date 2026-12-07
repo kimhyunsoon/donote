@@ -1,6 +1,7 @@
 <script lang="ts">
   import { mount, unmount, untrack } from 'svelte';
   import { linksIn, type Link } from '../lib/links';
+  import { highlight } from '../lib/code.svelte';
   import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
   import { clean, follow, oneLine, samePieces, slice, splice, textOf } from '../lib/pieces';
@@ -31,7 +32,8 @@
     ontyped?: (at: number) => void;
     /** 글이나 커서가 바뀐 뒤. 조합 중에도 부른다 */
     onmoved?: (at: number) => void;
-    onpaste?: (text: string, at: dom.Span) => void;
+    /** 붙여 넣은 글과 같은 내용의 HTML(없으면 빈 글) */
+    onpaste?: (text: string, at: dom.Span, html: string) => void;
     /** 파일을 붙여 넣었다 */
     onfiles?: (got: Incoming) => void;
     onfocus?: () => void;
@@ -42,9 +44,15 @@
     oncompose?: (on: boolean) => void;
     /** Tab 과 Shift+Tab. 있으면 초점을 옮기지 않고, 조합 중이면 조합이 끝난 뒤에 부른다 */
     ontab?: (by: -1 | 1) => void;
+    /** 코드의 글 칸. 글자만 쓰고 Tab 은 공백을 넣고 뺀다 */
+    code?: boolean;
+    /** 코드의 언어 */
+    lang?: string;
+    /** Shift+Enter. 없으면 줄바꿈이다 */
+    onbreak?: (at: dom.Span) => void;
   }
   let {
-    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, onremind, oncompose, ontab,
+    page, pieces, breaks, links = true, label, placeholder = '', readonly = false, el = $bindable(), onchange, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onfocus, onblur, onremind, oncompose, ontab, code = false, lang, onbreak,
   }: Props = $props();
 
   let composing = false;
@@ -56,6 +64,10 @@
   let empty = $state(true);
   let found: { link: Link; range: Range }[] = [];
   let over = $state(false);
+  /** 쓰는 동안 강조를 다시 입히는 때 */
+  let repaint: ReturnType<typeof setTimeout> | undefined;
+  /** 쓰고 멈춘 뒤 강조를 다시 입히기까지(ms) */
+  const SETTLE = 400;
 
   function relink(): void {
     if (!el) return;
@@ -152,7 +164,7 @@
         if ('icon' in p) return p.icon;
         return 'up' in p ? p.up : p.remind;
       })
-      .join('\n'),
+      .join('\n') + (code ? `\n${lang ?? ''} ${highlight.has(lang)}` : ''),
   );
 
   function drop(): void {
@@ -169,12 +181,20 @@
     return host;
   }
 
+  /** 글 칸의 DOM 을 다시 그린다. 코드는 강조를 입힌다 */
+  function render(root: HTMLElement, list: readonly Piece[]): void {
+    drop();
+    if (!code) return dom.render(root, list, draw);
+    const text = textOf(list);
+    dom.renderCode(root, text, highlight.html(lang, text));
+  }
+
   function paint(): void {
     if (!el) return;
+    clearTimeout(repaint);
     const at = document.activeElement === el ? dom.selection(el) : null;
     const before = at ? textOf(dom.read(el)) : '';
-    drop();
-    dom.render(el, pieces, draw);
+    render(el, pieces);
     shown = pieces;
     names = wanted;
     empty = pieces.length === 0;
@@ -201,6 +221,7 @@
   });
 
   $effect(() => () => {
+    clearTimeout(repaint);
     drop();
     paintLinks(found.map((f) => f.range), []);
     found = [];
@@ -216,7 +237,7 @@
     }
     const by = tabbed;
     tabbed = 0;
-    if (by !== 0) ontab?.(by);
+    if (by !== 0) tab(by);
   }
 
   function compose(): void {
@@ -235,6 +256,15 @@
     if (shown && samePieces(shown, next)) return;
     shown = next;
     onchange(next);
+    if (code && highlight.has(lang)) refresh(SETTLE);
+  }
+
+  /** 쓰던 글이 저장된 글과 같으면 강조를 다시 입힌다 */
+  function refresh(after: number): void {
+    clearTimeout(repaint);
+    repaint = setTimeout(() => {
+      if (!composing && el && samePieces(pieces, dom.read(el))) paint();
+    }, after);
   }
 
   function caret(): number {
@@ -253,16 +283,52 @@
   }
 
   /** 글을 바꾸고 커서를 둔다 */
-  function replace(at: dom.Span, put: Piece[], caretAt: number): void {
+  function replace(at: dom.Span, put: Piece[], caretAt: number, caretTo = caretAt): void {
     if (!el) return;
     const next = splice(dom.read(el), at.from, at.to, put);
-    drop();
-    dom.render(el, next, draw);
+    render(el, next);
     shown = next;
     empty = next.length === 0;
     relink();
-    dom.select(el, caretAt);
+    dom.select(el, caretAt, caretTo);
     onchange(next);
+  }
+
+  /** 코드의 Tab 은 커서 자리에 공백 4칸, Shift+Tab 과 여러 줄은 고른 줄마다 앞의 공백을 넣고 뺀다 */
+  function indentCode(by: -1 | 1): void {
+    const at = el && dom.selection(el);
+    if (!el || !at || readonly) return;
+    const text = textOf(dom.read(el));
+    if (by > 0 && !text.slice(at.from, at.to).includes('\n')) {
+      replace(at, [TAB], at.from + TAB.length);
+      onmoved?.(caret());
+      return;
+    }
+    const head = text.lastIndexOf('\n', at.from - 1) + 1;
+    // 다음 줄의 맨 앞에서 끝난 선택은 그 줄을 넣지 않는다
+    const end = at.to > at.from && text[at.to - 1] === '\n' ? at.to - 1 : at.to;
+    const stop = text.indexOf('\n', end) < 0 ? text.length : text.indexOf('\n', end);
+    const lines = text.slice(head, stop).split('\n');
+    const cut = (line: string): number => (by > 0 ? 0 : Math.min(TAB.length, line.length - line.replace(/^ +/, '').length));
+    if (by < 0 && lines.every((l) => cut(l) === 0)) return;
+    const moved = (p: number): number => {
+      let out = p;
+      let start = head;
+      for (const line of lines) {
+        if (p < start) break;
+        out += by > 0 ? TAB.length : -Math.min(cut(line), p - start);
+        start += line.length + 1;
+      }
+      return out;
+    };
+    const next = lines.map((l) => (by > 0 ? TAB + l : l.slice(cut(l)))).join('\n');
+    replace({ from: head, to: stop }, [next], moved(at.from), moved(at.to));
+    onmoved?.(caret());
+  }
+
+  function tab(by: -1 | 1): void {
+    if (code) indentCode(by);
+    else ontab?.(by);
   }
 
   export function insert(at: dom.Span, put: readonly Piece[]): void {
@@ -279,6 +345,7 @@
       const at = el && dom.selection(el);
       if (busy || !at) return;
       if (t === 'insertParagraph') onenter?.(at);
+      else if (onbreak) onbreak(at);
       else if (breaks) insert(at, ['\n']);
     } else if (t.startsWith('format') || t.startsWith('history') || t === 'insertFromDrop' || t === 'insertFromPaste') {
       e.preventDefault();
@@ -292,6 +359,8 @@
     if (!busy && type.startsWith('insert')) ontyped?.(caret());
     onmoved?.(caret());
   }
+
+  const TAB = '    ';
 
   // 마지막 글자의 input 은 크롬에서 조합이 끝나기 전에, 파이어폭스에서 끝난 뒤에 온다.
   // 모바일 자판은 '/' 같은 기호도 조합으로 넣으므로 조합으로 넣은 글자도 끝난 뒤에 알린다
@@ -310,11 +379,11 @@
 
   function onkeydown(e: KeyboardEvent): void {
     const busy = composing || e.isComposing || e.keyCode === 229;
-    if (e.key === 'Tab' && ontab && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    if (e.key === 'Tab' && (ontab || code) && !e.ctrlKey && !e.altKey && !e.metaKey) {
       e.preventDefault();
       const by = e.shiftKey ? -1 : 1;
       if (busy) tabbed = by;
-      else ontab(by);
+      else tab(by);
       return;
     }
     // 사파리는 조합을 끝내는 키에 229 만 남긴다
@@ -367,7 +436,7 @@
     }
     const at = el && dom.selection(el);
     if (readonly || !at || text === '') return;
-    if (onpaste) onpaste(text, at);
+    if (onpaste) onpaste(text, at, e.clipboardData?.getData('text/html') ?? '');
     else insert(at, breaks ? [text] : oneLine([text]));
   }
 </script>
@@ -380,6 +449,7 @@
   class:empty
   class:over
   class:times={onremind !== undefined}
+  class:code
   bind:this={el}
   contenteditable={readonly ? 'false' : 'true'}
   role="textbox"
@@ -409,6 +479,7 @@
     composing = false;
     changed();
     composed();
+    if (code && highlight.has(lang)) refresh(0);
     onblur?.();
   }}
 ></div>
@@ -422,4 +493,6 @@
   }
   .line.empty::before { content: attr(data-placeholder); position: absolute; color: var(--sub); opacity: 0.75; pointer-events: none; }
   .line :global(.atom) { white-space: normal; }
+  /* 코드는 줄을 접지 않고 둘레의 칸이 가로로 스크롤한다 */
+  .line.code { white-space: pre; overflow-wrap: normal; tab-size: 4; min-width: 100%; width: max-content; }
 </style>

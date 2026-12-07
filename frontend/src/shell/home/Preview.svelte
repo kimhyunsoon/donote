@@ -1,5 +1,6 @@
 <script lang="ts">
   import CheckMark from '../../parts/CheckMark.svelte';
+  import CodeView from '../../parts/CodeView.svelte';
   import FileChip from '../../parts/FileChip.svelte';
   import PageLink from '../../parts/PageLink.svelte';
   import Pieces from '../../parts/Pieces.svelte';
@@ -52,6 +53,8 @@
       {/if}
     {:else if b.t === 'toggle'}
       <p class="clamp"><span class="num">▸</span> <Pieces page={names} pieces={b.c} /></p>
+    {:else if b.t === 'code'}
+      <div class="code"><CodeView block={b} /></div>
     {:else if b.t !== 'upload'}
       <p class="clamp"><Pieces page={names} pieces={b.c} /></p>
     {/if}
@@ -69,6 +72,8 @@
   .line { display: flex; align-items: center; gap: 10px; min-height: 32px; }
   img { display: block; width: 100%; height: 140px; margin: 8px 0; object-fit: cover; border-radius: var(--r); }
   .table { margin: 4px 0; }
+  /* 코드는 여섯 줄까지 보인다 */
+  .code { margin: 6px 0; max-height: calc(6 * 1.6 * var(--fs-code) + 34px); overflow: hidden; }
   .tr { display: flex; align-items: center; gap: 12px; min-height: 34px; border-top: 1px solid var(--line); }
   .one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .one :global(.pieces) { white-space: nowrap; }

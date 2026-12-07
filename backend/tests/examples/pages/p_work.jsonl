@@ -11,3 +11,5 @@
 {"id":"b_wa","t":"number","indent":1,"c":["벽 높이 ",{"icon":"lamp"}]}
 {"id":"b_wb","t":"toggle","c":["남은 일"]}
 {"id":"b_wc","t":"check","indent":1,"on":false,"c":["선반 달기"]}
+{"id":"b_wd","t":"code","lang":"rust","c":["fn main() {\n\tprintln!(\"선반 {}\", 2);\n}"]}
+{"id":"b_we","t":"code","indent":1,"c":[]}

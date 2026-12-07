@@ -1,15 +1,16 @@
 import { ApiError, api } from '../lib/api';
 import {
-  allowsBreaks, blank, fileBlock, isBlank, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
+  allowsBreaks, blank, codeOf, fileBlock, isBlank, isEmpty, isWritten, keyOf, landed, newId, nextShape, ownsDocument, reshape, upsOf, type Shape, type Written,
 } from '../lib/blocks';
 import { autoName, type ColumnType } from '../lib/columns';
 import { MAX_THUMB, MIN_THUMB, thumbWidth, type StoredFile } from '../lib/files';
 import type { Kind } from '../lib/kinds';
 import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type Conflict, type Op } from '../lib/merge';
 import { withIcons } from '../lib/icon-text';
+import { plain, type Part } from '../edit/clipboard';
 import { depthsOf, endOf, MAX_INDENT, withIndent } from '../lib/outline';
 import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
-import { clean, lengthOf, oneLine, slice, splice, swapRemind, tidy } from '../lib/pieces';
+import { clean, lengthOf, oneLine, slice, splice, swapRemind, textOf, tidy } from '../lib/pieces';
 import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
 import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
 import { locks } from './locks.svelte';
@@ -220,6 +221,15 @@ export class Editor {
     return this.blocks.findIndex((b) => b.id === id);
   }
 
+  /** 글 조각을 글자로. 코드에 넣을 때 쓴다 */
+  #asText = (c: readonly Piece[]): string => plain(c, this.page);
+
+  /** 이 종류에 넣을 수 있는 글. 코드는 글자만이다 */
+  #fit(t: Block['t'], c: readonly Piece[]): Piece[] {
+    if (t === 'code') return codeOf(c, this.#asText);
+    return allowsBreaks(t) ? [...c] : oneLine(c);
+  }
+
   #commit(blocks: Block[], typing = '', tables: Tables = this.tables): void {
     const now = Date.now();
     const joined = typing !== '' && this.#group.id === typing && now - this.#group.at < TYPING_GROUP;
@@ -271,7 +281,7 @@ export class Editor {
     const b = this.#written(id);
     if (!b) return;
     this.writing = id;
-    this.#commit(this.#replace(id, { ...b, c: tidy(c) } as Block), id);
+    this.#commit(this.#replace(id, { ...b, c: b.t === 'code' ? codeOf(c, this.#asText) : tidy(c) } as Block), id);
   }
 
   toggle(id: string): void {
@@ -280,16 +290,54 @@ export class Editor {
   }
 
   convert(id: string, shape: Shape): void {
-    const b = this.#written(id);
-    if (b) this.#commit(this.#replace(id, reshape(b, shape)));
+    this.convertAll([id], shape);
+  }
+
+  /** 여러 블럭의 종류를 한 번에 바꾼다. 올리는 중인 파일이 든 글은 코드가 되지 않는다 */
+  convertAll(ids: readonly string[], shape: Shape): void {
+    const turn = (b: Block): Block => {
+      const w = this.#written(b.id);
+      if (!w || !ids.includes(b.id) || (shape.t === 'code' && upsOf(w).length > 0)) return b;
+      return reshape(w, shape, this.#asText);
+    };
+    const next = this.blocks.map(turn);
+    if (next.some((b, i) => b !== this.blocks[i] && keyOf(b) !== keyOf(this.blocks[i] as Block))) this.#commit(next);
   }
 
   /** 자동 변환. 앞에 쓴 표시를 지우고 종류를 바꾼다 */
   convertFrom(id: string, mark: number, shape: Shape): Target {
     const b = this.#written(id);
-    if (!b) return null;
-    this.#commit(this.#replace(id, reshape({ ...b, c: slice(b.c, mark) } as Written, shape)));
+    if (!b || (shape.t === 'code' && upsOf(b).length > 0)) return null;
+    this.#commit(this.#replace(id, reshape({ ...b, c: slice(b.c, mark) } as Written, shape, this.#asText)));
     return { id, at: 0 };
+  }
+
+  /** 코드의 언어. undefined 면 언어가 없다 */
+  setLang(id: string, lang: string | undefined): void {
+    const b = this.#written(id);
+    if (b?.t !== 'code' || b.lang === lang) return;
+    const { lang: _, ...rest } = b;
+    this.#commit(this.#replace(id, lang === undefined ? rest : { ...rest, lang }));
+  }
+
+  /** 코드의 엔터는 줄바꿈이다. 비어 있는 마지막 줄에서는 그 줄을 지우고 아래에 텍스트 블럭을 만든다 */
+  codeEnter(id: string, at: Span): Target {
+    const b = this.#written(id);
+    if (b?.t !== 'code') return null;
+    const text = textOf(b.c);
+    if (at.from === at.to && at.to === text.length && text.endsWith('\n')) {
+      const next = blank({ t: 'text' }, [], depthsOf(this.blocks)[this.#at(id)] ?? 0);
+      this.#commit(this.#replace(id, { ...b, c: codeOf([text.slice(0, -1)]) }, next));
+      return { id: next.id, at: 0 };
+    }
+    this.#commit(this.#replace(id, { ...b, c: codeOf(splice(b.c, at.from, at.to, ['\n'])) }));
+    return { id, at: at.from + 1 };
+  }
+
+  /** 코드 바로 아래에 텍스트 블럭을 만든다 */
+  codeLeave(id: string): Target {
+    const i = this.#at(id);
+    return this.insert(id, blank({ t: 'text' }, [], depthsOf(this.blocks)[i] ?? 0));
   }
 
   /**
@@ -299,6 +347,7 @@ export class Editor {
   enter(id: string, at: Span, open = false): Target {
     const b = this.#written(id);
     if (!b) return null;
+    if (b.t === 'code') return this.codeEnter(id, at);
     const depths = depthsOf(this.blocks);
     const i = this.#at(id);
     const depth = depths[i] ?? 0;
@@ -358,6 +407,7 @@ export class Editor {
   back(id: string, hidden: ReadonlySet<string> = new Set()): Target {
     const b = this.#written(id);
     if (!b) return null;
+    if (b.t === 'code' && !isEmpty(b)) return { id, at: 0 };
     if (b.t !== 'text') {
       this.convert(id, { t: 'text' });
       return { id, at: 0 };
@@ -383,14 +433,15 @@ export class Editor {
   forward(id: string, hidden: ReadonlySet<string> = new Set()): Target {
     const b = this.#written(id);
     const next = this.blocks.slice(this.#at(id) + 1).find((x) => !hidden.has(x.id));
-    if (!b || !next || this.conflicts.has(next.id)) return null;
+    if (!b || !next || this.conflicts.has(next.id) || b.t === 'code') return null;
     if (!isWritten(next) || !this.#written(next.id)) return { id: next.id, at: 0 };
     return this.#join(b, next);
   }
 
   #join(a: Written, b: Written): Target {
     const at = lengthOf(a.c);
-    const c = tidy([...a.c, ...(allowsBreaks(a.t) ? b.c : oneLine(b.c))]);
+    if (a.t === 'code' && upsOf(b).length > 0) return { id: b.id, at: 0 };
+    const c = a.t === 'code' ? codeOf([...a.c, ...this.#fit('code', b.c)]) : tidy([...a.c, ...this.#fit(a.t, b.c)]);
     this.#commit(this.blocks.flatMap((x) => (x.id === a.id ? [{ ...a, c } as Block] : x.id === b.id ? [] : [x])));
     return { id: a.id, at };
   }
@@ -414,6 +465,26 @@ export class Editor {
     last.c = tidy([...last.c, ...right]);
     this.#commit(this.#replace(id, { ...b, c: tidy([...left, ...first]) } as Block, ...made));
     return { id: last.id, at: end };
+  }
+
+  /** 코드가 든 글을 붙여 넣는다. 커서 앞의 글은 이 블럭에 남고 뒤의 글은 마지막 블럭 다음에 온다 */
+  pasteParts(id: string, parts: readonly Part[], at: Span): Target {
+    const b = this.#written(id);
+    if (!b) return null;
+    const depth = depthsOf(this.blocks)[this.#at(id)] ?? 0;
+    const made: Block[] = parts.flatMap((p): Block[] => {
+      if ('code' in p) return [blank({ t: 'code', ...(p.lang !== undefined && { lang: p.lang }) }, codeOf([clean(p.code)]), depth)];
+      return clean(p.text)
+        .split('\n')
+        .map((line) => blank(nextShape(b), withIcons(line), depth));
+    });
+    const left = slice(b.c, 0, at.from);
+    const right = slice(b.c, at.to);
+    const keep = lengthOf(left) > 0 ? [{ ...b, c: tidy(left) } as Block] : [];
+    const tail = lengthOf(right) > 0 ? [blank(nextShape(b), right, depth)] : [];
+    this.#commit(this.#replace(id, ...keep, ...made, ...tail));
+    const last = made.at(-1);
+    return last ? { id: last.id, at: -1 } : null;
   }
 
   /** 이 블럭 다음에 넣는다. null 이면 맨 앞 */

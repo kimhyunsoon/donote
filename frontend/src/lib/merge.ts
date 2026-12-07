@@ -1,5 +1,5 @@
 import { indentOf, withIndent } from './outline';
-import { allowsBreaks, bare, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey, upsOf } from './blocks';
+import { allowsBreaks, bare, codeOf, isEmpty, isWritten, keyOf, ownsDocument, shapeKey, textKey, upsOf } from './blocks';
 import type { Block } from './page';
 import { graft, oneLine } from './pieces';
 
@@ -198,7 +198,7 @@ export function merge(
       } else if ('c' in m0 && 'c' in n) {
         const shape = shapeKey(m0) !== shapeKey(w) ? m0 : n;
         const c = myText ? m0.c : graft(m0.c, n.c);
-        one = { ...shape, id, rev: now.rev, c: allowsBreaks(shape.t) ? c : oneLine(c) } as Block;
+        one = { ...shape, id, rev: now.rev, c: shape.t === 'code' ? codeOf(c) : allowsBreaks(shape.t) ? c : oneLine(c) } as Block;
       } else one = mixFiles(w, m0, n) ?? my;
       out.set(id, withIndent(one, indent));
     }
