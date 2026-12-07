@@ -33,7 +33,7 @@
 
 <style>
   aside { position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; width: var(--side); background: var(--panel); border-right: 1px solid var(--line); }
-  .brand { display: flex; align-items: center; align-self: flex-start; min-height: 44px; margin: 18px 14px 14px; padding: 0 8px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
+  .brand { display: flex; align-items: center; align-self: flex-start; min-height: 44px; margin: 10px 14px 14px; padding: 0 8px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
   .find { padding: 0 8px 8px; }
   .pill { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .pill:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
