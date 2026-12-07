@@ -1,6 +1,8 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import { fade } from '../lib/motion';
+  import { COLUMN_TYPES } from '../lib/columns';
+  import type { MenuItem } from '../lib/menu';
   import { labelOf, own, type Row, type TableBlock } from '../lib/page';
   import { chosen, filterCols, filteredCells, frozenRows, isFiltered, shownRows } from '../lib/table-view';
   import type { Editor } from '../stores/editor.svelte';
@@ -10,6 +12,7 @@
   import TableClashes from '../parts/TableClashes.svelte';
   import Button from '../ui/Button.svelte';
   import ColumnTypeMenu from '../ui/ColumnTypeMenu.svelte';
+  import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import CalendarEdit from './CalendarEdit.svelte';
@@ -27,7 +30,7 @@
   let grid: TableGrid | undefined = $state();
   let calendar: CalendarEdit | undefined = $state();
   let bar: HTMLElement | undefined = $state();
-  let open = $state.raw<{ what: 'add' } | { what: 'filter'; col: string } | null>(null);
+  let open = $state.raw<{ what: 'add' } | { what: 'filters' } | { what: 'filter'; col: string } | null>(null);
   let anchor = $state.raw<HTMLElement | undefined>(undefined);
   /** 고치는 동안 붙들어 둔 순서 */
   let frozen = $state.raw<{ order: string[]; known: Set<string> } | null>(null);
@@ -75,10 +78,22 @@
   }
 
   function toggle(what: NonNullable<typeof open>, el: HTMLElement): void {
-    const same = open?.what === what.what && (what.what === 'add' || (open.what === 'filter' && open.col === what.col));
+    // 필터를 고르는 메뉴에서 연 열의 필터도 같은 단추의 것이다
+    const mine = (o: typeof open): string | null => (o === null ? null : o.what === 'add' ? 'add' : 'filter');
+    const same = open !== null && (what.what === 'filter' ? open.what === 'filter' && open.col === what.col : mine(open) === mine(what));
     anchor = el;
     open = same ? null : what;
   }
+
+  const cols = $derived(table ? filterCols(table) : []);
+  /** 고른 필터 값의 수 */
+  const used = $derived(cols.reduce((n, c) => n + chosen(c, look).length, 0));
+  const filterItems = $derived<MenuItem[]>(
+    cols.map((c) => {
+      const n = chosen(c, look).length;
+      return { id: c.id, label: labelOf(c), icon: COLUMN_TYPES[c.t].icon, end: n > 0 ? `${n}개` : undefined };
+    }),
+  );
 
   async function addCol(type: Parameters<Editor['addCol']>[2]): Promise<void> {
     open = null;
@@ -95,14 +110,21 @@
     <div class="bar" bind:this={bar}>
       <Segmented round label="보기" options={[{ value: 'table', label: '표' }, { value: 'calendar', label: '캘린더', disabled: !dated }]} value={block.view} onchange={(v) => void show(v)} />
       <span class="grow"></span>
-      {#each filterCols(table) as c (c.id)}
-        {@const n = chosen(c, look).length}
-        <Button variant="ghost" aria-haspopup="menu" aria-expanded={open?.what === 'filter' && open.col === c.id} onclick={(e) => toggle({ what: 'filter', col: c.id }, e.currentTarget)}
-          ><span class:used={n > 0}>{labelOf(c)} 필터{#if n > 0} <span class="num">{n}</span>{/if}</span></Button
+      {#if cols.length > 0}
+        <!-- 필터를 줄 열이 하나면 바로 그 필터를 연다 -->
+        <Button
+          variant="ghost"
+          icon="funnel"
+          aria-label={used > 0 ? `필터 ${used}개` : '필터'}
+          title="필터"
+          aria-haspopup="menu"
+          aria-expanded={open?.what === 'filters' || open?.what === 'filter'}
+          onclick={(e) => toggle(cols.length === 1 && cols[0] ? { what: 'filter', col: cols[0].id } : { what: 'filters' }, e.currentTarget)}
+          >{#if used > 0}<span class="num used">{used}</span>{/if}</Button
         >
-      {/each}
+      {/if}
       {#if block.view === 'table'}
-        <Button variant="ghost" aria-haspopup="menu" aria-expanded={open?.what === 'add'} onclick={(e) => toggle({ what: 'add' }, e.currentTarget)}>열 추가</Button>
+        <Button variant="ghost" icon="columns-plus-right" aria-label="열 추가" title="열 추가" aria-haspopup="menu" aria-expanded={open?.what === 'add'} onclick={(e) => toggle({ what: 'add' }, e.currentTarget)} />
       {/if}
     </div>
     <TableClashes {editor} table={id} />
@@ -121,6 +143,10 @@
         <Popover label="{labelOf(col)} 필터" {anchor} width={260} onclose={() => (open = null)}><FilterMenu table={id} {col} {look} onclose={() => (open = null)} /></Popover>
       {/key}
     {/if}
+  {:else if open?.what === 'filters' && anchor}
+    <Popover label="필터" {anchor} width={240} onclose={() => (open = null)}>
+      <Menu label="필터할 열" cap="필터" focus items={filterItems} onpick={(col) => (open = { what: 'filter', col })} onclose={() => (open = null)} />
+    </Popover>
   {:else if open?.what === 'add' && anchor}
     <Popover label="열 종류" {anchor} width={240} onclose={() => (open = null)}>
       <ColumnTypeMenu focus used={table.cols.map((c) => c.name)} onpick={(t) => void addCol(t)} onclose={() => (open = null)} />
@@ -132,5 +158,5 @@
   .table { padding: 10px 0 14px; }
   .none { padding: 10px 0 14px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-bottom: 10px; font-size: var(--fs); }
-  .used { color: var(--ink); font-weight: 600; }
+  .used { margin-left: -4px; color: var(--ink); font-weight: 600; }
 </style>
