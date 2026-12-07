@@ -120,7 +120,7 @@ fn compares_without_changing() {
             doc_bytes: plan.counts.doc_bytes,
         }
     );
-    assert_eq!(plan.order, vec!["p_top".to_string()]);
+    assert_eq!(plan.order, vec!["p_top".to_string(), "p_keep".to_string()]);
     assert_eq!(plan.files[0].mime, "image/png");
     assert_eq!(plan.files[0].size_wh, Some((3, 2)));
     assert_eq!(head(&data), before);

@@ -144,10 +144,11 @@ pub fn prepare(data: &Path, out: &Path, db: &Connection) -> Result<Plan, Errors>
         },
     )?;
 
-    let order = read_order(out, &docs, &mut errors);
+    let (listed, roots) = read_order(out, &docs, &mut errors);
     if !errors.is_empty() {
         return Err(errors);
     }
+    let order = merged_order(db, listed, &roots)?;
     let mut counts = Counts::default();
     for path in new_docs.keys() {
         let text = &docs[path];
@@ -275,8 +276,8 @@ fn read_files(out: &Path, db: &Connection, errors: &mut Errors) -> Vec<NewFile> 
     found
 }
 
-/// 맨 위 순서. 적은 것 가운데 맨 위가 아닌 페이지는 오류이고, 적지 않은 맨 위 페이지는 지금 순서를 지켜 끝에 붙인다
-fn read_order(out: &Path, docs: &Docs, errors: &mut Errors) -> Vec<String> {
+/// order.json 에 적은 순서와 맨 위 페이지 전체. 적은 것 가운데 맨 위가 아닌 페이지는 오류다
+fn read_order(out: &Path, docs: &Docs, errors: &mut Errors) -> (Vec<String>, Vec<String>) {
     let snap = Snapshot::new(
         None,
         docs.iter()
@@ -285,11 +286,11 @@ fn read_order(out: &Path, docs: &Docs, errors: &mut Errors) -> Vec<String> {
     );
     let roots: Vec<String> = snap.roots().into_iter().map(String::from).collect();
     let Ok(b) = fs::read(out.join("order.json")) else {
-        return roots;
+        return (vec![], roots);
     };
     let Ok(list) = serde_json::from_slice::<Vec<String>>(&b) else {
         errors.push("order.json 은 페이지 id 목록이어야 해요".into());
-        return vec![];
+        return (vec![], roots);
     };
     let mut order = vec![];
     for id in list {
@@ -299,11 +300,15 @@ fn read_order(out: &Path, docs: &Docs, errors: &mut Errors) -> Vec<String> {
             order.push(id);
         }
     }
-    order
+    (order, roots)
 }
 
-/// 맨 위 순서를 정한다. 지금 순서에 있는 다른 맨 위 페이지는 그 순서대로 뒤에 붙인다
-fn merged_order(db: &Connection, plan: &Plan, roots: &[String]) -> Result<Vec<String>, Errors> {
+/// 맨 위 순서. 적은 것 다음에 지금 순서의 다른 맨 위 페이지를, 그다음 남은 것을 이름순으로 붙인다
+fn merged_order(
+    db: &Connection,
+    listed: Vec<String>,
+    roots: &[String],
+) -> Result<Vec<String>, Errors> {
     let was: Option<String> = db
         .query_row("SELECT list FROM page_order WHERE id = 1", [], |r| r.get(0))
         .optional()
@@ -311,7 +316,7 @@ fn merged_order(db: &Connection, plan: &Plan, roots: &[String]) -> Result<Vec<St
     let was: Vec<String> = was
         .and_then(|t| serde_json::from_str(&t).ok())
         .unwrap_or_default();
-    let mut list = plan.order.clone();
+    let mut list = listed;
     for id in was.iter().chain(roots) {
         if roots.contains(id) && !list.contains(id) {
             list.push(id.clone());
@@ -350,14 +355,6 @@ pub fn apply(data: &Path, db: &Connection, plan: &Plan) -> Result<Option<String>
         undo(&written);
         return Err(e);
     }
-    let snap = Snapshot::new(
-        None,
-        plan.docs
-            .iter()
-            .map(|(p, t)| (p.clone(), Some(t.as_bytes().to_vec())))
-            .collect(),
-    );
-    let roots: Vec<String> = snap.roots().into_iter().map(String::from).collect();
     let committed = Repo::open(data.join("docs"))
         .map_err(one("문서 저장소"))
         .and_then(|repo| {
@@ -372,11 +369,10 @@ pub fn apply(data: &Path, db: &Connection, plan: &Plan) -> Result<Option<String>
             return Err(e);
         }
     };
-    let order = merged_order(db, plan, &roots)?;
     db.execute(
         "INSERT INTO page_order (id, list) VALUES (1, ?) \
          ON CONFLICT (id) DO UPDATE SET list = excluded.list",
-        params![serde_json::to_string(&order).unwrap_or_default()],
+        params![serde_json::to_string(&plan.order).unwrap_or_default()],
     )
     .map_err(one("page_order"))?;
     Ok(commit)
