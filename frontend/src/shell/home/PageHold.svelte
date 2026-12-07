@@ -44,7 +44,7 @@
 
   async function send(to: PageName): Promise<void> {
     onclose();
-    if (await pageActions.move(id, to.id)) toast.show(`${titleOf(to)} 로 옮겼어요`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
+    if (await pageActions.move(id, to.id)) toast.show(`${titleOf(to)} 로 옮겼어요.`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
   }
 
   function save(e: SubmitEvent): void {

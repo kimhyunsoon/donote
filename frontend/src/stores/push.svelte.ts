@@ -72,16 +72,16 @@ class Push {
   async enable(): Promise<string> {
     if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
       this.state = Notification.permission === 'denied' ? 'blocked' : 'off';
-      return '알림을 허용해야 켤 수 있어요';
+      return '알림을 허용해야 켤 수 있어요.';
     }
     try {
       const { key } = await api<{ key: string | null }>('/api/push');
-      if (key === null) return '지금은 알림을 보낼 수 없어요';
+      if (key === null) return '지금은 알림을 보낼 수 없어요.';
       await this.#subscribe(key);
       return '';
     } catch (e) {
       if (e instanceof ApiError) return e.message;
-      return '이 기기에서 알림을 켜지 못했어요';
+      return '이 기기에서 알림을 켜지 못했어요.';
     }
   }
 

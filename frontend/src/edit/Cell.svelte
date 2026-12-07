@@ -414,7 +414,7 @@
     e.preventDefault();
     if (got.files.length + got.folders.length > 0) {
       if (col.t === 'content') addFiles(got, lengthOf(pieces));
-      else toast.show('파일은 내용 칸에 넣을 수 있어요');
+      else toast.show('파일은 내용 칸에 넣을 수 있어요.');
     } else if (col.t === 'content' && text !== '') editor.setCell(at, [text]);
     else if (col.t === 'money' && amountOf(text) !== undefined) editor.setCell(at, amountOf(text));
   }
@@ -499,7 +499,7 @@
   {#if slash && root}
     {@const label = slash.mark === '/' ? '넣을 것' : '부를 사용자'}
     <Popover {label} anchor={root} point={() => (slash && lineEl ? dom.charRect(lineEl, slash.at) : null)} focus={false} width={280} onclose={() => (slash = null)}>
-      <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
+      <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요." onpick={pickSlash} onclose={() => (slash = null)} />
     </Popover>
   {:else if open?.what === 'ref' && root}
     <PagePicker label="참조할 페이지" anchor={root} except={editor.id} onpick={pickRef} onclose={closePicker} />

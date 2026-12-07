@@ -373,7 +373,7 @@
       {/if}
     </div>
   {:else}
-    {#if library.state === 'ready'}<p class="empty">아직 페이지가 없어요</p>{/if}
+    {#if library.state === 'ready'}<p class="empty">아직 페이지가 없어요.</p>{/if}
   {/each}
   {#if target && target.where !== 'in'}<div class="line" style:top="{target.top}px" style:left="{target.left}px"></div>{/if}
 </div>

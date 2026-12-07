@@ -37,13 +37,13 @@
   async function turn(on: boolean): Promise<void> {
     if (turning) return;
     if (!on) {
-      await push.disable().catch(() => toast.show('알림을 끄지 못했어요'));
+      await push.disable().catch(() => toast.show('알림을 끄지 못했어요.'));
       return;
     }
     turning = true;
     const why = await push.enable();
     turning = false;
-    toast.show(why === '' ? '이 기기로 알림을 보내 드려요' : why);
+    toast.show(why === '' ? '이 기기로 알림을 보내 드려요.' : why);
   }
 
   let theme = $state(currentTheme());
@@ -80,9 +80,9 @@
   async function leave(): Promise<void> {
     if (!(await confirm.ask({ title: '로그아웃할까요?', action: '로그아웃' }))) return;
     try {
-      if (!(await logout())) toast.show('아직 저장하지 못한 글이 있어 로그아웃하지 않았어요');
+      if (!(await logout())) toast.show('아직 저장하지 못한 글이 있어 로그아웃하지 않았어요.');
     } catch (e) {
-      toast.show(e instanceof ApiError ? e.message : '로그아웃하지 못했어요');
+      toast.show(e instanceof ApiError ? e.message : '로그아웃하지 못했어요.');
     }
   }
 

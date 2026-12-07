@@ -38,12 +38,12 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { ...(jsonBody && { 'Content-Type': 'application/json' }), ...(init?.method !== undefined && { 'X-Tab': TAB }) },
     });
   } catch {
-    throw new ApiError(0, '서버에 연결할 수 없어요');
+    throw new ApiError(0, '서버에 연결할 수 없어요.');
   }
   if (res.status === 401 && path !== '/api/auth/login') session.expire();
   if (!res.ok) {
     const body = await bodyOf(res);
-    throw new ApiError(res.status, '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요', String(body.error ?? ''), body);
+    throw new ApiError(res.status, '요청을 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.', String(body.error ?? ''), body);
   }
   return (await res.json()) as T;
 }

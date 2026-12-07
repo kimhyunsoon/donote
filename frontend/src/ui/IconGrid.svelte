@@ -43,7 +43,7 @@
   }
 </script>
 
-<p class="name" aria-live="polite">{shown ? emoji.label(shown) : '찾는 것이 없어요'}</p>
+<p class="name" aria-live="polite">{shown ? emoji.label(shown) : '찾는 것이 없어요.'}</p>
 <div class="grid" role="listbox" aria-label={label} bind:this={grid}>
   {#each icons as name, i (name)}
     {@const title = emoji.label(name)}

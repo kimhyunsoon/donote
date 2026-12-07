@@ -35,7 +35,7 @@ export async function createPage(parent?: string): Promise<void> {
   try {
     router.go({ name: 'page', id: (await pages.create(parent)).id });
   } catch (e) {
-    toast.show(e instanceof ApiError ? e.message : '페이지를 만들지 못했어요');
+    toast.show(e instanceof ApiError ? e.message : '페이지를 만들지 못했어요.');
   } finally {
     creating = false;
   }

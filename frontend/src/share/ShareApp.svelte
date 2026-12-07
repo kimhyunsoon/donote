@@ -57,7 +57,7 @@
       <div class="top"><Emoji of={iconOf(page)} size={56} /></div>
       <h1 class="disp">{titleOf(page)}</h1>
       {#if page.blocks === null}
-        <p class="note">형식이 맞지 않아 열 수 없는 페이지예요</p>
+        <p class="note">형식이 맞지 않아 열 수 없는 페이지예요.</p>
       {:else}
         <div class="body">
           {#each page.blocks as b, i (b.id)}
@@ -66,7 +66,7 @@
               {#if b.t === 'table'}
                 {@const table = own(page.tables, b.table)}
                 <div class="blk in{depth}">
-                  {#if !table}<p class="sub">열 수 없는 표예요</p>{:else if b.view === 'calendar'}<ShareCalendar {page} {table} />{:else}<ShareTable {page} {table} />{/if}
+                  {#if !table}<p class="sub">열 수 없는 표예요.</p>{:else if b.view === 'calendar'}<ShareCalendar {page} {table} />{:else}<ShareTable {page} {table} />{/if}
                 </div>
               {:else}
                 <BlockView {page} block={b} {depth} marker={marks[i]?.marker ?? ''} open={opened.has(b.id)} onfold={b.t === 'toggle' ? () => fold(b.id) : undefined} />
@@ -77,10 +77,10 @@
       {/if}
     </article>
   {:else if status === 'missing'}
-    <p class="note" in:fade>열 수 없는 주소예요. 공유가 꺼졌거나 페이지가 없어졌어요</p>
+    <p class="note" in:fade>열 수 없는 주소예요. 공유가 꺼졌거나 페이지가 없어졌어요.</p>
   {:else if status === 'error'}
     <div class="note" in:fade>
-      <p>페이지를 불러오지 못했어요</p>
+      <p>페이지를 불러오지 못했어요.</p>
       <Button onclick={() => void load()}>다시 시도</Button>
     </div>
   {/if}

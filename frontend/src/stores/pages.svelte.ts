@@ -141,7 +141,7 @@ class Pages {
         this.#lost(id);
         return;
       }
-      this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요';
+      this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요.';
       if (this.page === null) this.state = 'error';
     }
   }

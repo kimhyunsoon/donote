@@ -41,7 +41,7 @@
     void tick().then(() => input?.focus());
     api<{ files: StoredFile[] }>('/api/files').then(
       (r) => (files = r.files),
-      (e: unknown) => (error = e instanceof ApiError ? e.message : '파일을 불러오지 못했어요'),
+      (e: unknown) => (error = e instanceof ApiError ? e.message : '파일을 불러오지 못했어요.'),
     );
   });
 
@@ -53,7 +53,7 @@
 
 <Popover {label} {anchor} width={420} {onclose}>
   <TextField label="파일 이름" icon="magnifying-glass" bind:el={input} bind:value={query} onkeydown={(e) => menu?.handleKey(e)} />
-  <div class="list"><Menu bind:this={menu} {label} {items} empty={error || (files === null ? '불러오는 중' : files.length === 0 ? '올린 파일이 없어요' : '찾는 파일이 없어요')} onpick={pick} {onclose} /></div>
+  <div class="list"><Menu bind:this={menu} {label} {items} empty={error || (files === null ? '불러오는 중' : files.length === 0 ? '올린 파일이 없어요.' : '찾는 파일이 없어요.')} onpick={pick} {onclose} /></div>
 </Popover>
 
 <style>

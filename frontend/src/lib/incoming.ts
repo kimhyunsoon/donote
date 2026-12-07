@@ -36,9 +36,9 @@ export function sortOut(got: Incoming): { files: File[]; why: string } {
   const empty = got.files.filter((f) => f.size === 0);
   const some = (list: readonly File[]): string => (list.length === 1 ? (list[0] as File).name : `파일 ${list.length}개`);
   const why = [
-    big.length > 0 ? `${some(big)}: 20MB 까지 올릴 수 있어요` : '',
-    empty.length > 0 ? `${some(empty)}: 빈 파일은 올릴 수 없어요` : '',
-    got.folders.length > 0 ? '폴더는 올릴 수 없어요. 안의 파일을 골라 주세요' : '',
+    big.length > 0 ? `${some(big)}: 20MB 까지 올릴 수 있어요.` : '',
+    empty.length > 0 ? `${some(empty)}: 빈 파일은 올릴 수 없어요.` : '',
+    got.folders.length > 0 ? '폴더는 올릴 수 없어요. 안의 파일을 골라 주세요.' : '',
   ].filter((w) => w !== '');
   return { files: got.files.filter((f) => f.size > 0 && f.size <= MAX_FILE), why: why.join('\n') };
 }

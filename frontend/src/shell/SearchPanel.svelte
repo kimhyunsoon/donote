@@ -58,7 +58,7 @@
   {onkeydown}
 />
 {#if search.active && (search.error || search.hits?.length === 0)}
-  <p class="note">{search.error || '찾는 페이지가 없어요'}</p>
+  <p class="note">{search.error || '찾는 페이지가 없어요.'}</p>
 {:else if hits.length > 0}
   <ul bind:this={list}>
     {#each hits as h, i (h.id)}

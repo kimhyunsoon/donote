@@ -125,7 +125,7 @@
   }
 
   function told(to: PageName): void {
-    toast.show(`${titleOf(to)} 로 옮겼어요`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
+    toast.show(`${titleOf(to)} 로 옮겼어요.`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
   }
 
   async function send(id: string, to: PageName): Promise<void> {

@@ -140,7 +140,7 @@ class Requests {
     this.version += 1;
     if (!mine) return;
     if (job.status === 'cancelled') {
-      if (job.block === null) toast.show('요청을 취소했어요');
+      if (job.block === null) toast.show('요청을 취소했어요.');
     } else if (job.status !== 'reverted') this.cards = [...this.cards.filter((j) => j.id !== job.id), job].slice(-MAX_CARDS);
   }
 
@@ -164,7 +164,7 @@ class Requests {
     const { job, unread } = await api<{ job: Job; unread: string[] }>('/api/jobs', { method: 'POST', body: JSON.stringify(body) });
     this.#mine.add(job.id);
     this.#remember();
-    if (unread.length > 0) toast.show(`${unread.join(', ')} 의 내용은 볼 수 없는 종류라 이름만 보냈어요`, 7000);
+    if (unread.length > 0) toast.show(`${unread.join(', ')} 의 내용은 볼 수 없는 종류라 이름만 보냈어요.`, 7000);
     await this.told(job.id);
     return job;
   }
@@ -172,14 +172,14 @@ class Requests {
   /** 블럭에 적은 글을 요청한다. 보내지 못하면 까닭 */
   async sendBlock(editor: Editor, id: string): Promise<string> {
     if (this.busy(id)) return '';
-    if (editor.conflicts.has(id)) return '어느 글을 쓸지 먼저 골라 주세요';
-    if (editor.uploading([id])) return '올리는 중인 파일이 있어요. 다 올린 뒤 보내 주세요';
+    if (editor.conflicts.has(id)) return '어느 글을 쓸지 먼저 골라 주세요.';
+    if (editor.uploading([id])) return '올리는 중인 파일이 있어요. 다 올린 뒤 보내 주세요.';
     this.#send(id, true);
     editor.writing = null;
     try {
       await editor.flush();
       const rev = editor.savedRev(id);
-      if (rev === null) return '글을 아직 저장하지 못했어요. 잠시 뒤 다시 보내 주세요';
+      if (rev === null) return '글을 아직 저장하지 못했어요. 잠시 뒤 다시 보내 주세요.';
       await this.#create({ page: editor.id, block: id, rev });
       return '';
     } catch (e) {
@@ -211,7 +211,7 @@ class Requests {
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       this.#stop(id, false);
-      toast.show(e.code === 'too_late' ? '이미 결과를 넣고 있어서 취소하지 못했어요' : '취소하지 못했어요');
+      toast.show(e.code === 'too_late' ? '이미 결과를 넣고 있어서 취소하지 못했어요.' : '취소하지 못했어요.');
     }
     await this.told(id);
   }
@@ -237,7 +237,7 @@ class Requests {
       this.dismiss(job.id);
       if (pages.id !== null) await pages.reload(pages.id);
       if (job.block !== null && pages.editor?.get(job.block)) lit.show([job.block]);
-      toast.show('되돌렸어요');
+      toast.show('되돌렸어요.');
       return true;
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
@@ -256,7 +256,7 @@ class Requests {
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (e.status !== 404) {
-        toast.show(e.code === 'active' ? '처리 중인 요청은 취소한 뒤에 지울 수 있어요' : '지우지 못했어요. 잠시 뒤 다시 해 주세요');
+        toast.show(e.code === 'active' ? '처리 중인 요청은 취소한 뒤에 지울 수 있어요.' : '지우지 못했어요. 잠시 뒤 다시 해 주세요.');
         return false;
       }
     } finally {

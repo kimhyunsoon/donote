@@ -169,7 +169,7 @@
     <h3 class="num" data-slot="day {d}">{dateLabel(d)}</h3>
     {@render list(items)}
   {:else}
-    <p class="sub none">{day === null ? '이 달에는 없어요' : '이날에는 없어요'}</p>
+    <p class="sub none">{day === null ? '이 달에는 없어요.' : '이날에는 없어요.'}</p>
   {/each}
 </div>
 {#if day !== null && date}

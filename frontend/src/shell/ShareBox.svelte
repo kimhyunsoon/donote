@@ -24,7 +24,7 @@
     try {
       token = (await api<{ token: string | null }>(`/api/pages/${id}/share`)).token;
     } catch (e) {
-      toast.show(e instanceof ApiError ? e.message : '공유 상태를 불러오지 못했어요');
+      toast.show(e instanceof ApiError ? e.message : '공유 상태를 불러오지 못했어요.');
     }
   });
 
@@ -34,7 +34,7 @@
     try {
       token = (await api<{ token: string | null }>(`/api/pages/${id}/share`, { method: 'POST', body: JSON.stringify({ on }) })).token;
     } catch (e) {
-      toast.show(e instanceof ApiError ? e.message : '바꾸지 못했어요');
+      toast.show(e instanceof ApiError ? e.message : '바꾸지 못했어요.');
     } finally {
       busy = false;
     }
@@ -43,10 +43,10 @@
   async function copy(): Promise<void> {
     try {
       await navigator.clipboard.writeText(url);
-      toast.show('주소를 복사했어요');
+      toast.show('주소를 복사했어요.');
     } catch {
       field?.select();
-      toast.show('복사하지 못했어요. 주소를 골라 복사해 주세요');
+      toast.show('복사하지 못했어요. 주소를 골라 복사해 주세요.');
     }
   }
 </script>
@@ -55,7 +55,7 @@
   <div class="row">
     <div class="grow">
       <div class="label">공유 주소</div>
-      <p class="sub small">{token ? '이 주소를 아는 사람은 로그인하지 않아도 이 페이지를 읽을 수 있어요' : '켜면 로그인하지 않아도 이 페이지를 읽는 주소가 생겨요'}</p>
+      <p class="sub small">{token ? '이 주소를 아는 사람은 로그인하지 않아도 이 페이지를 읽을 수 있어요.' : '켜면 로그인하지 않아도 이 페이지를 읽는 주소가 생겨요.'}</p>
     </div>
     <Toggle label="공유 켜기" checked={!!token} disabled={busy || token === undefined} onchange={(on) => void set(on)} />
   </div>
@@ -65,7 +65,7 @@
         <input bind:this={field} readonly value={url} aria-label="공유 주소" onfocus={(e) => e.currentTarget.select()} />
         <Button onclick={() => void copy()}>복사</Button>
       </div>
-      <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요</p>
+      <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요.</p>
     </div>
   {/if}
 </div>

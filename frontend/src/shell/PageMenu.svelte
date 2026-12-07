@@ -41,7 +41,7 @@
     open = null;
     if (!(await pageActions.move(id, to?.id ?? null))) return;
     const where = to ? titleOf(to) : '맨 위';
-    toast.show(`${where} 로 옮겼어요`, 5000, to ? { label: '열기', run: () => router.go({ name: 'page', id: to.id }) } : undefined);
+    toast.show(`${where} 로 옮겼어요.`, 5000, to ? { label: '열기', run: () => router.go({ name: 'page', id: to.id }) } : undefined);
   }
 
   // 자기와 안쪽 페이지, 지금의 부모는 고르지 않는다

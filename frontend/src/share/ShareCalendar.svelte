@@ -33,7 +33,7 @@
     <h4>날짜 없음</h4>
     <ul>{#each all.undated as e (e.row.id)}{@render entry(e.row, e.name, null)}{/each}</ul>
   {/if}
-  {#if days.length === 0 && all.undated.length === 0}<p class="sub">아직 일정이 없어요</p>{/if}
+  {#if days.length === 0 && all.undated.length === 0}<p class="sub">아직 일정이 없어요.</p>{/if}
 </div>
 
 <style>

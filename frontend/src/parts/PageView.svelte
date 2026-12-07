@@ -16,7 +16,7 @@
 
 {#if page === null}
   {#if pages.state === 'missing'}
-    <p class="note">페이지를 찾을 수 없어요</p>
+    <p class="note">페이지를 찾을 수 없어요.</p>
   {:else if pages.state === 'error'}
     <div class="note">
       <p>{pages.error}</p>
@@ -24,7 +24,7 @@
     </div>
   {/if}
 {:else if !editor}
-  <p class="note">형식이 맞지 않아 열 수 없는 페이지예요</p>
+  <p class="note">형식이 맞지 않아 열 수 없는 페이지예요.</p>
 {:else}
   <SaveState {editor} />
   {#key editor}<div in:arrive|global><PageEditor {editor} /></div>{/key}

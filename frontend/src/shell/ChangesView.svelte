@@ -61,7 +61,7 @@
       names = got.names;
       docs = got.docs;
     } catch (e) {
-      error = e instanceof ApiError ? e.message : '바뀐 것을 불러오지 못했어요';
+      error = e instanceof ApiError ? e.message : '바뀐 것을 불러오지 못했어요.';
     }
   });
 

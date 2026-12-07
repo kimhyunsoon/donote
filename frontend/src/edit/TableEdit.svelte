@@ -89,7 +89,7 @@
 </script>
 
 {#if !table}
-  <p class="sub none">형식이 맞지 않아 열 수 없는 표예요</p>
+  <p class="sub none">형식이 맞지 않아 열 수 없는 표예요.</p>
 {:else}
   <div class="table">
     <div class="bar" bind:this={bar}>

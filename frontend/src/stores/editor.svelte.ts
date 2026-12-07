@@ -869,7 +869,7 @@ export class Editor {
     this.#pastTables(inTable);
     this.#put(next, tables);
     after?.();
-    toast.show('그사이 지워진 파일이 있어서 빼고 저장했어요');
+    toast.show('그사이 지워진 파일이 있어서 빼고 저장했어요.');
     return true;
   }
 
@@ -1212,7 +1212,7 @@ export class Editor {
     this.conflicts = merged.conflicts;
     this.clashes = tables.clashes;
     this.#put(merged.blocks, tables.mine);
-    if (tables.lost || !away) toast.show('다른 기기에서 지우거나 바꾼 것이라 넣지 못한 것이 있어요');
+    if (tables.lost || !away) toast.show('다른 기기에서 지우거나 바꾼 것이라 넣지 못한 것이 있어요.');
     this.#retitle(page, was);
     after?.();
     return true;

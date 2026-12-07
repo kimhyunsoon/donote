@@ -55,7 +55,7 @@
   /** 알림의 주소는 남기지 않고 그 페이지로 간다 */
   async function enter(id: number): Promise<void> {
     router.replace({ name: 'home' });
-    if (!(await notices.open(id))) toast.show('지난 알림이라 열 수 없어요');
+    if (!(await notices.open(id))) toast.show('지난 알림이라 열 수 없어요.');
   }
 
   $effect(() => {

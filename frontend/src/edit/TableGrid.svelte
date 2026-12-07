@@ -183,7 +183,7 @@
 
   function shiftRow(row: string, by: -1 | 1): void {
     if (look.sort) {
-      toast.show('정렬을 풀면 순서를 바꿀 수 있어요');
+      toast.show('정렬을 풀면 순서를 바꿀 수 있어요.');
       return;
     }
     const i = rows.findIndex((r) => r.id === row);
@@ -313,7 +313,7 @@
         },
         onend: (after) => {
           drop = null;
-          if (sortedBy && after !== undefined) toast.show('정렬을 풀면 순서를 바꿀 수 있어요');
+          if (sortedBy && after !== undefined) toast.show('정렬을 풀면 순서를 바꿀 수 있어요.');
           else if (after !== undefined) {
             editor.placeRow(id, row, after);
             void tick().then(() => cells[key(row, stood?.col ?? table.cols[0]?.id ?? '')]?.focus());
@@ -483,7 +483,7 @@
             {/each}
           </tr>
         {:else}
-          <tr><td class="sub" colspan={table.cols.length}>{table.rows.length > 0 ? '필터에 맞는 행이 없어요' : '아직 행이 없어요'}</td></tr>
+          <tr><td class="sub" colspan={table.cols.length}>{table.rows.length > 0 ? '필터에 맞는 행이 없어요.' : '아직 행이 없어요.'}</td></tr>
         {/each}
       </tbody>
       {#if sums && table.rows.length > 0}

@@ -28,7 +28,7 @@
     <Button onclick={() => void library.load()}>다시 시도</Button>
   </div>
 {:else if library.state === 'ready' && library.tree.nodes.length === 0}
-  <p class="note">아직 페이지가 없어요</p>
+  <p class="note">아직 페이지가 없어요.</p>
 {:else}
   <div in:arrive|global>
     <Recent />

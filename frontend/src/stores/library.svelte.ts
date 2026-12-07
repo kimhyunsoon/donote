@@ -18,7 +18,7 @@ class Library {
       this.state = 'ready';
     } catch (e) {
       if (seq !== this.#seq) return;
-      this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요';
+      this.error = e instanceof ApiError ? e.message : '페이지를 불러오지 못했어요.';
       this.state = 'error';
     }
   }

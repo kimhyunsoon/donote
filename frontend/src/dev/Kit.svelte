@@ -106,7 +106,7 @@
 
   async function removeColumn(): Promise<void> {
     const yes = await confirm.ask({ title: '이 열을 지울까요?', detail: '구매 표의 금액 12개가 함께 지워져요.', action: '지우기', danger: true });
-    say(yes ? '열을 지웠어요' : '그대로 두었어요');
+    say(yes ? '열을 지웠어요.' : '그대로 두었어요.');
   }
 
   async function removeKind(k: Kind): Promise<void> {
@@ -201,7 +201,7 @@
     <section>
       <h2 class="lab">/ 메뉴 (아래 칸에 글자를 넣으면 걸러진다)</h2>
       <TextField label="/" bind:value={slash} onkeydown={(e) => slashMenu?.handleKey(e)} />
-      <div class="pop gap"><Menu bind:this={slashMenu} label="블럭 종류" items={filterItems(BLOCK_ITEMS, slash)} empty="찾는 것이 없어요" onpick={(id) => say(BLOCK_ITEMS.find((i) => i.id === id)?.label ?? '')} /></div>
+      <div class="pop gap"><Menu bind:this={slashMenu} label="블럭 종류" items={filterItems(BLOCK_ITEMS, slash)} empty="찾는 것이 없어요." onpick={(id) => say(BLOCK_ITEMS.find((i) => i.id === id)?.label ?? '')} /></div>
     </section>
 
     <section class="stack">
@@ -211,7 +211,7 @@
       </div>
       <div>
         <h2 class="lab">멘션</h2>
-        <div class="pop"><Menu label="멘션" items={[{ id: '1', label: '수진', icon: 'user' }, { id: '2', label: '민호', icon: 'user' }]} onpick={() => say('불렀어요')} /></div>
+        <div class="pop"><Menu label="멘션" items={[{ id: '1', label: '수진', icon: 'user' }, { id: '2', label: '민호', icon: 'user' }]} onpick={() => say('불렀어요.')} /></div>
       </div>
       <div>
         <h2 class="lab">요청 글의 / 메뉴</h2>
@@ -260,7 +260,7 @@
 
     <section class="new">
       <h2 class="lab">년월일시분 선택</h2>
-      <div class="pop"><DateTimePicker value={stamp} clearable onpick={(v) => ((stamp = v), say(dateLabel(v)))} onclear={() => say('비웠어요')} /></div>
+      <div class="pop"><DateTimePicker value={stamp} clearable onpick={(v) => ((stamp = v), say(dateLabel(v)))} onclear={() => say('비웠어요.')} /></div>
     </section>
 
     <section class="new">
@@ -305,8 +305,8 @@
         <ProgressCard label="영수증 3장 올리는 중" value={0.62} />
       </div>
       <ProgressCard label="문서를 살펴보는 중" value={null} />
-      <div class="toast"><ToastBody notice={{ message: '구매 표에 행 2개를 넣었어요', action: { label: '되돌리기', run: () => {} } }} onaction={() => {}} /></div>
-      <div><Button onclick={() => toast.show('구매 표에 행 2개를 넣었어요', 6000, { label: '되돌리기', run: () => say('되돌렸어요') })}>토스트 띄워 보기</Button></div>
+      <div class="toast"><ToastBody notice={{ message: '구매 표에 행 2개를 넣었어요.', action: { label: '되돌리기', run: () => {} } }} onaction={() => {}} /></div>
+      <div><Button onclick={() => toast.show('구매 표에 행 2개를 넣었어요.', 6000, { label: '되돌리기', run: () => say('되돌렸어요.') })}>토스트 띄워 보기</Button></div>
     </section>
 
     <section>
@@ -316,7 +316,7 @@
 
     <section class="w2 new">
       <h2 class="lab">처리 중인 요청</h2>
-      <RequestBox note="구매 표에 행 2개를 넣는 중" value={0.62} oncancel={() => say('취소했어요')}>아래 구매 표에 벽 선반 두 개를 더하고 합계를 예산에 맞춰 줘</RequestBox>
+      <RequestBox note="구매 표에 행 2개를 넣는 중" value={0.62} oncancel={() => say('취소했어요.')}>아래 구매 표에 벽 선반 두 개를 더하고 합계를 예산에 맞춰 줘</RequestBox>
     </section>
 
     <section class="new">
@@ -326,7 +326,7 @@
         answer={'물푸레 상판은 320,000 으로 지난달과 같아요.\n벽 선반은 이번에 처음 넣은 값이라 비교할 것이 없어요.'}
         pages={[{ label: '가계 정리', href: '#/', emoji: '1f45b' }]}
         onfollow={() => {}}
-        onclose={() => say('닫았어요')}
+        onclose={() => say('닫았어요.')}
       />
     </section>
 
@@ -338,7 +338,7 @@
 
     <section class="new">
       <h2 class="lab">로그인</h2>
-      <div class="frame login"><LoginForm error="아이디 또는 비밀번호가 올바르지 않아요" onsubmit={() => {}} /></div>
+      <div class="frame login"><LoginForm error="아이디 또는 비밀번호가 올바르지 않아요." onsubmit={() => {}} /></div>
     </section>
 
     <section>
@@ -352,7 +352,7 @@
         onpush={(v) => (push = v)}
         ontheme={(t) => applyTheme((theme = t))}
         onlogout={() => {}}
-        onrename={async (n) => (n.trim() === '민수' ? '다른 사람이 쓰는 이름이에요' : ((kitName = n.trim()), ''))}
+        onrename={async (n) => (n.trim() === '민수' ? '다른 사람이 쓰는 이름이에요.' : ((kitName = n.trim()), ''))}
       />
     </section>
 
@@ -372,7 +372,7 @@
 
     <section>
       <h2 class="lab">모바일 프롬프트</h2>
-      <PromptBar ready={ask.length > 0} onsend={() => ((ask = []), say('보냈어요'))}>
+      <PromptBar ready={ask.length > 0} onsend={() => ((ask = []), say('보냈어요.'))}>
         <Line page={{ pages: {}, files: {}, users: {} }} pieces={ask} breaks label="요청" placeholder="무엇을 바꿀까요" onchange={(c) => (ask = c)} />
       </PromptBar>
     </section>

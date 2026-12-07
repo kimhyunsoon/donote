@@ -23,7 +23,7 @@
           {/each}
         </tr>
       {:else}
-        <tr><td class="sub" colspan={table.cols.length}>아직 행이 없어요</td></tr>
+        <tr><td class="sub" colspan={table.cols.length}>아직 행이 없어요.</td></tr>
       {/each}
     </tbody>
   </table>

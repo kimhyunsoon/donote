@@ -63,7 +63,7 @@
 
 <Popover {label} {anchor} {point} {loose} {mark} width={360} {onclose}>
   <TextField {label} icon="magnifying-glass" bind:el={input} bind:value={query} onkeydown={(e) => menu?.handleKey(e)} />
-  <div class="list"><Menu bind:this={menu} {label} {items} empty="찾는 페이지가 없어요" onpick={pick} {onclose} /></div>
+  <div class="list"><Menu bind:this={menu} {label} {items} empty="찾는 페이지가 없어요." onpick={pick} {onclose} /></div>
 </Popover>
 
 <style>

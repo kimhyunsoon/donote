@@ -157,7 +157,7 @@
       const to = photos[Math.min(last, count - 1)];
       if (!to) return close();
       show(to);
-      note = '보던 사진이 지워졌어요';
+      note = '보던 사진이 지워졌어요.';
       clearTimeout(timer);
       timer = setTimeout(() => (note = ''), 3000);
     });
@@ -351,7 +351,7 @@
           {@const on = i === index}
           <div class="slide" aria-hidden={!on} style:transform="translateX(calc({(i - index) * 100}% + {(i - index) * 24 + slide}px))">
             {#if failed.has(p.file)}
-              <span class="fail">열 수 없는 사진이에요</span>
+              <span class="fail">열 수 없는 사진이에요.</span>
             {:else}
               <img
                 src={fileUrl(p.file)}

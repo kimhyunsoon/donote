@@ -7,7 +7,7 @@ import { pages } from './pages.svelte';
 import { router } from './route.svelte';
 import { toast } from './toast.svelte';
 
-const UNSAVED = '아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요';
+const UNSAVED = '아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요.';
 
 // 트리와 홈과 페이지 메뉴가 함께 쓰는 페이지 단위의 일
 class PageActions {
@@ -27,7 +27,7 @@ class PageActions {
   failed(e: unknown): void {
     if (!(e instanceof ApiError)) throw e;
     if (e.code === 'referenced') this.referenced = (e.body.pages as PageName[] | undefined) ?? [];
-    else toast.show(e.status === 409 ? '그사이 바뀌었어요. 다시 해 주세요' : e.message);
+    else toast.show(e.status === 409 ? '그사이 바뀌었어요. 다시 해 주세요.' : e.message);
   }
 
   /** 페이지의 자리를 바꾼다. parent 가 null 이면 맨 위. after 는 같은 부모 아래의 페이지이고 null 이면 맨 앞, 없으면 맨 끝 */
@@ -118,7 +118,7 @@ class PageActions {
       const up = path.at(-2) ?? (pages.page?.id === id ? pages.page.path.at(-1) : undefined);
       router.go(up ? { name: 'page', id: up.id } : { name: 'home' });
     }
-    toast.show('페이지를 지웠어요');
+    toast.show('페이지를 지웠어요.');
     await this.#settle();
     return true;
   }

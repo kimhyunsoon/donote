@@ -136,7 +136,7 @@
 
 {#if slash && anchor}
   <Popover label="넣을 것" {anchor} focus={false} width={300} onclose={() => (slash = null)}>
-    <Menu bind:this={menu} label="넣을 것" {items} empty="찾는 것이 없어요" onpick={pick} onclose={() => (slash = null)} />
+    <Menu bind:this={menu} label="넣을 것" {items} empty="찾는 것이 없어요." onpick={pick} onclose={() => (slash = null)} />
   </Popover>
 {:else if open?.what === 'ref' && anchor}
   <PagePicker label="참조할 페이지" {anchor} onpick={pickRef} onclose={close} />

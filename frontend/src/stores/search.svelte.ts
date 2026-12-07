@@ -34,7 +34,7 @@ class Search {
     } catch (e) {
       if (this.query !== query) return;
       this.hits = [];
-      this.error = e instanceof ApiError ? e.message : '찾지 못했어요';
+      this.error = e instanceof ApiError ? e.message : '찾지 못했어요.';
     }
   }
 

@@ -263,7 +263,7 @@
   function failed(e: unknown): void {
     if (!(e instanceof ApiError)) throw e;
     if (e.code === 'referenced') referenced = (e.body.pages as PageName[] | undefined) ?? [];
-    else toast.show(e.status === 409 ? '그사이 바뀌었어요. 다시 해 주세요' : e.message);
+    else toast.show(e.status === 409 ? '그사이 바뀌었어요. 다시 해 주세요.' : e.message);
   }
 
   // 여러 블럭 고르기
@@ -324,7 +324,7 @@
     const blocks = editor.blocks.filter((b) => chosen.includes(b.id));
     e.preventDefault();
     if (e.type === 'cut' && blocks.some(ownsDocument)) {
-      toast.show('페이지와 표는 잘라낼 수 없어요. 다른 페이지로 옮기기를 써 주세요');
+      toast.show('페이지와 표는 잘라낼 수 없어요. 다른 페이지로 옮기기를 써 주세요.');
       return;
     }
     e.clipboardData.setData('text/plain', clipboard.copy(blocks, editor.page));
@@ -777,7 +777,7 @@
     editor.addChild(after, name);
     await editor.flush();
     if (!editor.born(name.id)) {
-      toast.show('페이지를 아직 만들지 못했어요');
+      toast.show('페이지를 아직 만들지 못했어요.');
       return;
     }
     pages.fresh = name.id;
@@ -854,8 +854,8 @@
       const b = editor.get(id);
       const meta = b?.t === 'file' ? own(editor.page.files, b.file) : undefined;
       if (b?.t === 'file' && meta) saveFile(b.file, meta.name);
-    } else if (editor.uploading(ids)) toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요');
-    else if (ids.some((i) => editor.conflicts.has(i))) toast.show('어느 글을 쓸지 먼저 골라 주세요');
+    } else if (editor.uploading(ids)) toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요.');
+    else if (ids.some((i) => editor.conflicts.has(i))) toast.show('어느 글을 쓸지 먼저 골라 주세요.');
     else if (what === 'move') open = { what: 'send', id, ids };
   }
 
@@ -893,7 +893,7 @@
     }
     stop();
     try {
-      if (!(await moving(() => editor.destroy(ids), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
+      if (!(await moving(() => editor.destroy(ids), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요.');
       else {
         range = null;
         for (const b of list) if (b.t === 'page') pages.drop(b.page);
@@ -907,13 +907,13 @@
   async function send(ids: readonly string[], to: PageName): Promise<void> {
     open = null;
     if (editor.uploading(ids)) {
-      toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요');
+      toast.show('올리는 중인 파일이 있어요. 다 올린 뒤 옮겨 주세요.');
       return;
     }
     range = null;
     try {
-      if (!(await moving(() => editor.send(ids, to.id), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요');
-      else toast.show(`${titleOf(to)} 로 옮겼어요`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
+      if (!(await moving(() => editor.send(ids, to.id), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요.');
+      else toast.show(`${titleOf(to)} 로 옮겼어요.`, 5000, { label: '열기', run: () => router.go({ name: 'page', id: to.id }) });
     } catch (e) {
       failed(e);
       void editor.refresh().catch(() => undefined);
@@ -1153,7 +1153,7 @@
 {:else if slash && rows[slash.id]?.element()}
   {@const label = slash.mark === '/' ? '블럭 종류' : '부를 사용자'}
   <Popover {label} anchor={rows[slash.id]?.element() as HTMLElement} point={markRect} focus={false} width={300} onclose={() => (slash = null)}>
-    <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요" onpick={pickSlash} onclose={() => (slash = null)} />
+    <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요." onpick={pickSlash} onclose={() => (slash = null)} />
   </Popover>
 {:else if open?.what === 'icon' && iconEl}
   <Popover label="페이지 아이콘" anchor={iconEl} width={400} onclose={() => (open = null)}>

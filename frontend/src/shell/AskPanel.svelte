@@ -89,7 +89,7 @@
         if (to > from) box.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: duration('--t-pop'), easing: easing('--ease-pop') });
       });
     } catch (e) {
-      if (mine === seq) error = e instanceof ApiError ? e.message : '지난 요청을 불러오지 못했어요';
+      if (mine === seq) error = e instanceof ApiError ? e.message : '지난 요청을 불러오지 못했어요.';
     }
   }
 
@@ -224,7 +224,7 @@
     {#if error}
       <p class="sub none">{error}</p>
     {:else if list && rows.length === 0}
-      <p class="sub none">아직 요청이 없어요</p>
+      <p class="sub none">아직 요청이 없어요.</p>
     {:else}
       <div class="past" bind:this={past}>
         {#each rows as j (j.id)}

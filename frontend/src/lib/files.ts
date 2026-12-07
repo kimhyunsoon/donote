@@ -95,19 +95,19 @@ export function prepare(id: string, name: string): void {
 /** 설치 앱의 받기. 어떤 경우에도 받은 파일을 여는 화면으로 가지 않는다 */
 async function share(id: string, name: string): Promise<void> {
   if (typeof navigator.canShare !== 'function') {
-    toast.show('이 기기에서는 파일을 받을 수 없어요');
+    toast.show('이 기기에서는 파일을 받을 수 없어요.');
     return;
   }
   const file = await load(id, name);
   if (!file || !navigator.canShare({ files: [file] })) {
-    toast.show('파일을 받지 못했어요');
+    toast.show('파일을 받지 못했어요.');
     return;
   }
   try {
     await navigator.share({ files: [file] });
   } catch (e) {
     // 읽는 사이 누른 때가 지나 거절되면 다시 누를 때는 읽어 둔 것으로 바로 열린다. 고르지 않고 닫은 것은 그대로 둔다
-    if (e instanceof DOMException && e.name === 'NotAllowedError') toast.show('한 번 더 눌러 주세요');
+    if (e instanceof DOMException && e.name === 'NotAllowedError') toast.show('한 번 더 눌러 주세요.');
   }
 }
 

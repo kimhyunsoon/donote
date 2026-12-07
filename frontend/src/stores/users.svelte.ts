@@ -8,8 +8,8 @@ export interface User {
 
 /** 이름이 겹치거나 쓸 수 없을 때의 문구 */
 const REFUSED: Record<string, string> = {
-  name_taken: '다른 사람이 쓰는 이름이에요',
-  invalid_name: '이름은 1~20자로 쓰고 @ 로 시작할 수 없어요',
+  name_taken: '다른 사람이 쓰는 이름이에요.',
+  invalid_name: '이름은 1~20자로 쓰고 @ 로 시작할 수 없어요.',
 };
 
 // 부를 수 있는 사용자. 보이는 이름은 이 목록이 정본이고 문서와 함께 온 이름은 목록에 없을 때만 쓴다
@@ -31,7 +31,7 @@ class Users {
       return await api<{ name: string }>('/api/auth/name', { method: 'POST', body: JSON.stringify({ name }) });
     } catch (e) {
       if (e instanceof ApiError && e.code in REFUSED) return { error: REFUSED[e.code] as string };
-      if (e instanceof ApiError) return { error: e.status === 0 ? e.message : '이름을 바꾸지 못했어요' };
+      if (e instanceof ApiError) return { error: e.status === 0 ? e.message : '이름을 바꾸지 못했어요.' };
       throw e;
     }
   }

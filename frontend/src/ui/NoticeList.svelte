@@ -49,7 +49,7 @@
   </div>
 {/if}
 {#if notices.length === 0}
-  <p class="empty">아직 알림이 없어요</p>
+  <p class="empty">아직 알림이 없어요.</p>
 {:else}
   <div class="list" role="presentation" bind:this={root} {onkeydown}>
     {#each notices as n (n.id)}
