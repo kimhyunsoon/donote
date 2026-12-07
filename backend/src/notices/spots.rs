@@ -47,8 +47,11 @@ impl Names {
     pub fn line(&self, now: &Snapshot, list: &[Value]) -> String {
         let mut out = String::new();
         for p in list {
+            if let Some(t) = crate::docs::content::text_of(p) {
+                out.push_str(t);
+                continue;
+            }
             let Value::Object(m) = p else {
-                out.push_str(p.as_str().unwrap_or(""));
                 continue;
             };
             if let Some(u) = m.get("user").and_then(Value::as_i64) {

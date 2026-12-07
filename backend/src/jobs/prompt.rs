@@ -7,7 +7,7 @@ use serde_json::Value;
 
 use crate::core::dates::TZ;
 use crate::core::db::{self, Row};
-use crate::docs::paths;
+use crate::docs::{content, paths};
 
 pub const MAX_QUESTION: usize = 500;
 const MAX_FILES: usize = 200;
@@ -44,8 +44,11 @@ pub fn words(
 ) -> String {
     let mut s = String::new();
     for p in c {
+        if let Some(t) = content::text_of(p) {
+            s.push_str(t);
+            continue;
+        }
         let Value::Object(m) = p else {
-            s.push_str(p.as_str().unwrap_or(""));
             continue;
         };
         let text = |k: &str| m.get(k).and_then(Value::as_str);
@@ -76,7 +79,7 @@ pub fn shown(
     let mut s = String::new();
     for p in c {
         let text = |k: &str| p.get(k).and_then(Value::as_str);
-        if let Some(t) = p.as_str() {
+        if let Some(t) = content::text_of(p) {
             s.push_str(t);
         } else if let Some(id) = text("page") {
             s.push_str(&title(id).unwrap_or_default());
@@ -261,4 +264,20 @@ pub fn uuid() -> String {
     b[8] = (b[8] & 0x3f) | 0x80;
     let h = hex::encode(b);
     [&h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..]].join("-")
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{shown, words};
+
+    #[test]
+    fn styled_text_stays_in_the_words() {
+        let c = json!(["가 ", {"s": "굵게", "b": true}, " ", {"s": "x()", "code": true}]);
+        let c = c.as_array().unwrap();
+        let none = |_: &str| None;
+        assert_eq!(words(c, &none, &none, &|_| None), "가 굵게 x()");
+        assert_eq!(shown(c, &none, &none, &|_| String::new()), "가 굵게 x()");
+    }
 }
