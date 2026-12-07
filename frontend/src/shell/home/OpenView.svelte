@@ -1,20 +1,19 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { iconOf, own, titleOf, type PageNode } from '../../lib/page';
   import { dateLabel } from '../../lib/dates';
   import { follow } from '../../lib/follow.svelte';
   import { home } from '../../stores/home.svelte';
   import { library } from '../../stores/library.svelte';
-  import { href } from '../../stores/route.svelte';
+  import { href, router } from '../../stores/route.svelte';
   import Emoji from '../../ui/Emoji.svelte';
+  import Icon from '../../ui/Icon.svelte';
   import Preview from './Preview.svelte';
 
-  // 안쪽 페이지로 가는 길에 스친 이름으로 바뀌지 않게 조금 기다린다
-  const REST = 90;
-
+  // 줄을 누르면 안쪽 페이지와 미리보기가 바뀌고, 들어가는 것은 줄 오른쪽의 버튼과 미리보기 카드다
   let wanted = $state<string | null>(null);
   let inner = $state<string | null>(null);
   let root: HTMLElement | undefined = $state();
-  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const nodes = $derived(library.tree.nodes);
   const picked = $derived(nodes.find((n) => n.id === wanted) ?? nodes[0]);
@@ -26,18 +25,24 @@
   }
 
   function pick(id: string, child: string | null = null): void {
-    clearTimeout(timer);
     wanted = id;
     inner = child;
   }
 
-  function over(id: string): void {
-    clearTimeout(timer);
-    timer = setTimeout(() => pick(id), REST);
+  /** 안쪽 페이지를 다시 누르면 바깥 페이지의 미리보기로 돌아간다 */
+  function pickInner(id: string): void {
+    if (!picked) return;
+    pick(picked.id, inner === id ? null : id);
+  }
+
+  /** 카드 안의 링크를 누른 것은 그 링크에 맡긴다 */
+  function enter(e: MouseEvent): void {
+    if (!shown || (e.target as Element).closest('a')) return;
+    router.go({ name: 'page', id: shown.id });
   }
 
   function links(side: 'outer' | 'inner'): HTMLElement[] {
-    return [...(root?.querySelectorAll<HTMLElement>(`.${side} a`) ?? [])];
+    return [...(root?.querySelectorAll<HTMLElement>(`.${side} .pick`) ?? [])];
   }
 
   function onkeydown(e: KeyboardEvent): void {
@@ -55,7 +60,14 @@
       const i = list.indexOf(at as HTMLElement);
       if (e.key === 'ArrowDown') to = list[i + 1];
       else if (e.key === 'ArrowUp') to = list[i - 1];
-      else if (e.key === 'ArrowRight' && list === outer) to = inside[0];
+      else if (e.key === 'ArrowRight' && list === outer) {
+        // 초점이 있는 줄을 고른 뒤 그 안쪽 페이지로 간다
+        const id = (at as HTMLElement).dataset.id;
+        e.preventDefault();
+        if (id && id !== picked?.id) pick(id);
+        void tick().then(() => links('inner')[0]?.focus());
+        return;
+      }
       else if (e.key === 'ArrowLeft' && list === inside) to = now;
     }
     if (!to && !e.key.startsWith('Arrow')) return;
@@ -74,15 +86,9 @@
     <p class="sub label">페이지</p>
     <ul bind:this={outer}>
       {#each nodes as n (n.id)}
-        <li>
-          <a
-            class:on={n.id === picked?.id}
-            data-id={n.id}
-            href={href({ name: 'page', id: n.id })}
-            onpointerenter={() => over(n.id)}
-            onpointerleave={() => clearTimeout(timer)}
-            onfocus={() => pick(n.id)}><Emoji of={iconOf(n)} size={26} /><span>{name(n)}</span></a
-          >
+        <li class="row" class:on={n.id === picked?.id}>
+          <button type="button" class="pick" data-id={n.id} aria-pressed={n.id === picked?.id} onclick={() => pick(n.id)}><Emoji of={iconOf(n)} size={26} /><span>{name(n)}</span></button>
+          <a class="go" href={href({ name: 'page', id: n.id })} aria-label="{name(n)} 열기"><Icon name="caret-right" size={20} /></a>
         </li>
       {/each}
     </ul>
@@ -92,13 +98,9 @@
       <p class="sub label">안쪽 페이지</p>
       <ul>
         {#each picked.children as c (c.id)}
-          <li>
-            <a
-              class:on={c.id === inner}
-              href={href({ name: 'page', id: c.id })}
-              onpointerenter={() => pick(picked.id, c.id)}
-              onfocus={() => pick(picked.id, c.id)}><Emoji of={iconOf(c)} /><span>{name(c)}</span></a
-            >
+          <li class="row" class:on={c.id === inner}>
+            <button type="button" class="pick" aria-pressed={c.id === inner} onclick={() => pickInner(c.id)}><Emoji of={iconOf(c)} /><span>{name(c)}</span></button>
+            <a class="go" href={href({ name: 'page', id: c.id })} aria-label="{name(c)} 열기"><Icon name="caret-right" size={18} /></a>
           </li>
         {/each}
       </ul>
@@ -106,9 +108,10 @@
   </div>
   {#if shown}
     <div class="side">
-      <div class="card">
+      <!-- 카드를 누르면 그 페이지로 간다. 키보드와 새 탭은 제목 링크가 맡는다 -->
+      <div class="card" onclick={enter} role="presentation">
         <Emoji of={iconOf(shown)} size={56} />
-        <h2 class="disp">{name(shown)}</h2>
+        <h2 class="disp"><a href={href({ name: 'page', id: shown.id })}>{name(shown)}</a></h2>
         {#if preview?.at}<p class="sub num at">{dateLabel(preview.at)}</p>{/if}
         {#if preview}<Preview {preview} />{/if}
       </div>
@@ -127,19 +130,34 @@
   }
   /* 섹션 이름은 최근 방문과 같은 모양이다 */
   .label { margin-bottom: 10px; font-size: var(--fs-small); font-weight: 500; }
-  a { display: flex; align-items: center; min-width: 0; }
-  a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  /* 고른 줄의 바탕이 섹션 이름과 최근 방문 카드의 왼쪽 끝에 맞는다 */
-  .outer a { gap: 16px; min-height: 64px; padding: 0 16px; border-radius: var(--r2); font-size: 22px; }
-  .outer .on { background: var(--sel); font-size: 24px; font-weight: 600; }
-  @media (hover: hover) {
-    a:hover { transition: background-color var(--t-fast) var(--ease); }
-  }
-  .inner a { gap: 14px; min-height: 52px; padding: 0 12px; border-radius: var(--r2); font-size: 17px; }
+  .row { position: relative; display: flex; align-items: center; border-radius: var(--r2); transition: background-color var(--t-fast) var(--ease); }
+  .pick { display: flex; flex: 1; align-items: center; min-width: 0; text-align: left; border-radius: inherit; }
+  .pick span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 고른 줄의 바탕이 섹션 이름과 최근 방문 카드의 왼쪽 끝에 맞는다. 오른쪽은 이동 버튼 자리다 */
+  .outer .pick { gap: 16px; min-height: 64px; padding: 0 52px 0 16px; font-size: 22px; }
+  .outer .on { background: var(--sel); }
+  .outer .on .pick { font-size: 24px; font-weight: 600; }
+  .inner .pick { gap: 14px; min-height: 52px; padding: 0 48px 0 12px; font-size: 17px; }
   .inner .on { background: var(--sel); }
+  .go { position: absolute; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--sub); opacity: 0; transition: opacity var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+  .inner .go { width: 32px; height: 32px; }
+  .row:focus-within .go { opacity: 1; }
+  @media (hover: hover) {
+    .row:hover { background: var(--sel); }
+    .row:hover .go { opacity: 1; }
+    .go:hover { background: var(--raise); color: var(--ink); }
+  }
+  /* 손으로 쓰는 기기는 늘 보인다 */
+  @media (hover: none) {
+    .go { opacity: 1; }
+  }
   .side { position: relative; }
-  .card { position: sticky; top: 24px; min-height: 520px; padding: 32px; }
+  .card { position: sticky; top: 24px; min-height: 520px; padding: 32px; border-radius: var(--r2); cursor: pointer; transition: background-color var(--t-fast) var(--ease); }
+  @media (hover: hover) {
+    .card:hover { background: var(--sel); }
+  }
   h2 { margin: 8px 0 4px; font-size: 26px; overflow-wrap: anywhere; }
+  h2 a { color: inherit; }
   .at { margin-bottom: 18px; font-size: var(--fs-small); }
   @media (max-width: 1279.98px) {
     .card { padding: 24px; }
