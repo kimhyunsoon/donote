@@ -1,8 +1,32 @@
+<script lang="ts" module>
+  import { ApiError, api } from '../lib/api';
+  import type { Job } from '../lib/job';
+
+  /** 곳마다 마지막으로 받은 지난 요청. 창이 목록을 가진 채 열려 열리는 중에 높이가 바뀌지 않는다 */
+  const kept = new Map<string | null, { jobs: Job[]; more: boolean }>();
+
+  function jobs(id: string | null, before?: number): Promise<{ jobs: Job[]; more: boolean }> {
+    const query = new URLSearchParams();
+    if (id !== null) query.set('page', id);
+    if (before !== undefined) query.set('before', String(before));
+    return api<{ jobs: Job[]; more: boolean }>(`/api/jobs?${query}`);
+  }
+
+  /** 창을 열기 전에 이곳의 지난 요청을 받아 둔다 */
+  export async function warm(id: string | null): Promise<void> {
+    if (kept.has(id)) return;
+    try {
+      kept.set(id, await jobs(id));
+    } catch {
+      // 받지 못하면 창을 열 때 다시 받는다
+    }
+  }
+</script>
+
 <script lang="ts">
   import { tick, untrack } from 'svelte';
-  import { ApiError, api } from '../lib/api';
   import { dateLabel } from '../lib/dates';
-  import { isActive, keptNote, noteOf, type Job } from '../lib/job';
+  import { isActive, keptNote, noteOf } from '../lib/job';
   import { duration, easing, flip, rise, unfold } from '../lib/motion';
   import { iconOf, titleOf } from '../lib/page';
   import { ask } from '../stores/ask.svelte';
@@ -40,15 +64,25 @@
 
   async function load(id: string | null, before?: number): Promise<void> {
     const mine = ++seq;
-    const query = new URLSearchParams();
-    if (id !== null) query.set('page', id);
-    if (before !== undefined) query.set('before', String(before));
     try {
-      const got = await api<{ jobs: Job[]; more: boolean }>(`/api/jobs?${query}`);
+      const got = await jobs(id, before);
       if (mine !== seq) return;
+      // 받아 둔 것이 없어 처음 받은 목록으로 창이 자라면 한 번에 늘지 않고 떠 있는 창처럼 자란다
+      const box = list === null ? root?.closest<HTMLElement>('.pop') : null;
+      const from = box?.offsetHeight ?? 0;
       list = before === undefined ? got.jobs : [...(list ?? []), ...got.jobs];
       more = got.more;
       error = '';
+      kept.set(id, { jobs: list, more });
+      if (!box) return;
+      // 새 줄을 그리는 첫 프레임은 무거워 움직임의 앞이 건너뛰어진다. 그동안 높이를 묶어 두고 그린 뒤에 자란다
+      box.style.height = `${from}px`;
+      await tick();
+      requestAnimationFrame(() => {
+        box.style.removeProperty('height');
+        const to = box.offsetHeight;
+        if (to > from) box.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: duration('--t-pop'), easing: easing('--ease-pop') });
+      });
     } catch (e) {
       if (mine === seq) error = e instanceof ApiError ? e.message : '지난 요청을 불러오지 못했어요';
     }
@@ -57,7 +91,14 @@
   $effect(() => {
     const id = place;
     void requests.version;
-    untrack(() => void load(id));
+    untrack(() => {
+      const known = kept.get(id);
+      if (known && list === null) {
+        list = known.jobs;
+        more = known.more;
+      }
+      void load(id);
+    });
   });
 
   async function send(): Promise<void> {
@@ -134,7 +175,7 @@
   }
 </script>
 
-<div bind:this={root} role="presentation" {onkeydown}>
+<div class="ask" bind:this={root} role="presentation" {onkeydown}>
   {#if shown}
     {@const j = shown}
     <!-- 안의 것이 바뀌어도 키를 받는다 -->
@@ -173,6 +214,8 @@
     {/if}
 
     <div class="cap" class:top={claude.blocked}>{place === null ? '지난 요청' : '이 페이지의 지난 요청'}</div>
+    <!-- 지난 요청이 길어도 쓰는 칸은 제자리에 있고 이 목록만 스크롤된다 -->
+    <div class="list">
     {#if error}
       <p class="sub none">{error}</p>
     {:else if list && rows.length === 0}
@@ -199,10 +242,16 @@
         {#if more}<div class="more"><Button variant="ghost" onclick={() => void load(place, list?.at(-1)?.id)}>더 보기</Button></div>{/if}
       </div>
     {/if}
+    </div>
   {/if}
 </div>
 
 <style>
+  /* 창의 높이 안에서 쓰는 칸은 그대로 두고 목록과 변경 내용만 스크롤한다 */
+  .ask { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+  .box, .cap, .head { flex-shrink: 0; }
+  .list { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .view { display: flex; flex-direction: column; min-height: 0; }
   .box { border: 1.5px solid var(--ink); border-radius: 12px; padding: 14px 16px; }
   .text { min-height: 52px; max-height: 30vh; overflow-y: auto; font-size: var(--fs-body); }
   .text :global(.line) { min-height: 52px; }
@@ -222,6 +271,7 @@
   .none { padding: 18px 0 10px; border-top: 1px solid var(--line); }
   .more { display: flex; justify-content: center; border-top: 1px solid var(--line); padding-top: 8px; }
   .view { outline: none; }
+  .changes { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
   .head { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; }
   .changes { border-top: 1px solid var(--line); padding-top: 14px; }
 </style>

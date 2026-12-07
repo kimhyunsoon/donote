@@ -8,13 +8,15 @@
     label: string;
     /** 알림처럼 안쪽 여백이 적은 창 */
     narrow?: boolean;
+    /** 창은 스크롤하지 않고 안의 것이 높이에 맞춰 스스로 스크롤한다 */
+    fill?: boolean;
     /** 뒤로 가기, 바깥 누르기, Esc, 닫기 요청으로 닫힌 뒤 한 번 */
     onclosed: () => void;
     /** 열리면 닫는 법을 알려 준다 */
     onopen: (close: () => void) => void;
     children: Snippet;
   }
-  let { label, narrow = false, onclosed, onopen, children }: Props = $props();
+  let { label, narrow = false, fill = false, onclosed, onopen, children }: Props = $props();
 
   // PC 처럼 아래 막대 위에 뜬다. 화면 자판이 올라오면 자판 위에 붙는다
   const GAP = 10;
@@ -40,6 +42,7 @@
     const dock = bar ? settledTop(bar) : box.bottom;
     const edge = Math.min(box.bottom, dock);
     lift = box.bottom - edge + GAP;
+    // 위 끝은 상태바 밑으로 들어가지 않는다. 상태바 높이는 CSS 에서 뺀다
     room = Math.max(160, edge - box.top - GAP - TOP);
     void tick().then(() => {
       if (!root) return;
@@ -121,12 +124,13 @@
 <div
   class="pop float"
   class:narrow
+  class:fill
   role="dialog"
   aria-label={label}
   bind:this={root}
   use:toLayer
   style:bottom="{lift}px"
-  style:max-height="{room}px"
+  style:max-height="max(160px, calc({room}px - env(safe-area-inset-top, 0px)))"
   onclickcapture={follow}
   out:leave|global
 >
@@ -149,5 +153,6 @@
     animation: pop-in var(--t-pop) var(--ease-pop);
   }
   .narrow { padding: 6px; }
+  .fill { display: flex; flex-direction: column; overflow: hidden; }
   .catch { position: absolute; inset: 0; z-index: 59; cursor: default; }
 </style>

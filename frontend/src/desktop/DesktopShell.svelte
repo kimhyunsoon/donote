@@ -116,7 +116,7 @@
 
 <div class="dock" data-bottom>
   {#if panel}
-    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} out:leave>
+    <div class="pop panel" class:narrow={panel === 'notices'} class:fill={panel === 'ai'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} out:leave>
       {#if panel === 'ai'}
         <AskPanel onclose={closePanel} />
       {:else if panel === 'search'}
@@ -146,6 +146,7 @@
   .dock > :global(*) { pointer-events: auto; }
   .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; transform-origin: 50% 100%; animation: pop-in var(--t-pop) var(--ease-pop); }
   .panel.narrow { width: 420px; padding: 10px; }
+  .panel.fill { display: flex; flex-direction: column; overflow: hidden; }
   .float { position: fixed; right: 28px; bottom: 28px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: 380px; pointer-events: none; }
   .float > :global(*) { pointer-events: auto; }
   .float > :global(.cards) { width: 100%; }

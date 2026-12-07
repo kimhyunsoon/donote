@@ -7,7 +7,8 @@
   import Home from '../shell/home/Home.svelte';
   import HomeViewPick from '../shell/home/HomeViewPick.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
-  import AskPanel from '../shell/AskPanel.svelte';
+  import AskPanel, { warm } from '../shell/AskPanel.svelte';
+  import { ask } from '../stores/ask.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import PageMenu from '../shell/PageMenu.svelte';
   import { claude } from '../stores/claude.svelte';
@@ -36,6 +37,13 @@
       writing = typing(el) && !!el.closest('main') && (touch.matches || keyboardUp());
     });
   }
+
+  // AI 창이 지난 요청을 가진 채 열리게, 페이지를 열고 잠시 뒤 받아 둔다
+  $effect(() => {
+    const id = ask.page?.id ?? null;
+    const timer = setTimeout(() => void warm(id), 1500);
+    return () => clearTimeout(timer);
+  });
 
   onMount(() => {
     const stops = [edgeSwipe(), trackVisualViewport()];
@@ -131,7 +139,7 @@
 {/if}
 {#if panel}
   {#key panel}
-  <Float onopen={(close) => (shut = close)} label={LABELS[panel]} narrow={panel === 'notices'} onclosed={closed}>
+  <Float onopen={(close) => (shut = close)} label={LABELS[panel]} narrow={panel === 'notices'} fill={panel === 'ai'} onclosed={closed}>
     {#if panel === 'search'}
       <SearchPanel onpick={() => {}} />
     {:else if panel === 'notices'}
