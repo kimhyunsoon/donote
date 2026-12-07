@@ -102,7 +102,10 @@ export function leave(node: Element, { kind = 'pop', dim = false }: { kind?: Lea
   if (ms === 0 || !el.isConnected) return { duration: 0 };
   const shade = dim ? document.body.appendChild(document.createElement('div')) : null;
   if (shade) shade.className = 'trace shade';
-  const copy = ghost(el, el.getBoundingClientRect(), null);
+  // 맨 위 층(토스트)에 있던 것은 그 층 안에 남겨야 모달 위에서 보인다
+  const top = el.parentElement?.closest<HTMLElement>(':popover-open') ?? null;
+  const r = el.getBoundingClientRect();
+  const copy = top ? ghost(el, { ...within(top, r.left, r.top), width: r.width, height: r.height }, top) : ghost(el, r, null);
   const end = kind === 'pop' ? `scale(${token('--pop-scale') || 0.9})` : kind === 'toast' ? 'translateY(16px) scale(0.96)' : 'none';
   // 누르자마자 옅어지기 시작해야 닫힘이 굼뜨지 않다. 투명도는 고르게, 크기는 점점 빠르게 줄어든다
   const fade = { duration: ms, easing: 'linear', fill: 'forwards' as const };
