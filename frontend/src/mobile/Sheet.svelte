@@ -27,6 +27,9 @@
   let done = false;
   /** 화면에서 본 패널의 마지막 위쪽 끝. 자판이 오르내려 자리가 갑자기 바뀌면 여기서 옮겨 간다 */
   let was: number | null = null;
+  /** 오르는 동안 본 패널의 높이 */
+  let tall = 0;
+  let rising: Animation | null = null;
 
   function finish(): void {
     if (done) return;
@@ -44,7 +47,11 @@
     const how = { id: 'sheet', duration: ms, easing: easing('--ease-sheet'), fill: 'forwards' as const };
     // 시트는 투명도 없이 바닥에서 오르내리고, 뒤를 어둡게 하는 칸만 옅어진다
     const fade = shade.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: getComputedStyle(shade).opacity }, { opacity: 0 }], how);
-    const move = panel.animate(open ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: at }, { transform: 'translateY(100%)' }], how);
+    // 출발점은 잰 높이로 둔다. 오르는 동안 안의 내용이 늘어도 출발점이 따라 바뀌어 뒤로 튀지 않는다
+    tall = panel.offsetHeight;
+    const below = `translateY(${tall}px)`;
+    const move = panel.animate(open ? [{ transform: below }, { transform: 'none' }] : [{ transform: at }, { transform: below }], how);
+    rising = open ? move : null;
     return Promise.all([fade.finished, move.finished]);
   }
 
@@ -67,7 +74,16 @@
     });
     const vv = window.visualViewport;
     vv?.addEventListener('resize', moved);
-    const grown = new ResizeObserver(() => panel && (was = settledTop(panel)));
+    const grown = new ResizeObserver(() => {
+      if (!panel) return;
+      was = settledTop(panel);
+      // 오르는 동안 패널이 자라면 위 끝이 그만큼 올라간다. 남은 길에 그만큼을 더해 이어서 오른다
+      const now = panel.offsetHeight;
+      const grew = now - tall;
+      tall = now;
+      const left = rising?.playState === 'running' ? duration('--t-sheet') - Number(rising.currentTime ?? 0) : 0;
+      if (grew !== 0 && left > 0) panel.animate([{ transform: `translateY(${grew}px)` }, { transform: 'none' }], { id: 'sheet', duration: left, easing: easing('--ease-sheet'), composite: 'add' });
+    });
     if (panel) grown.observe(panel);
     return () => {
       sheets.count -= 1;
