@@ -56,6 +56,9 @@
     onfiles: (got: Incoming) => void;
     onshow: (as: FileBlock['as']) => void;
     onresize: (w: number) => void;
+    /** 모바일에서 크기를 고치는 사진 */
+    sizing?: boolean;
+    onsized?: () => void;
     onremove: () => void;
     onfocus: () => void;
     onblur: () => void;
@@ -80,7 +83,7 @@
     oninside: () => void;
   }
   let {
-    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
+    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, sizing = false, onsized = () => {}, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -224,7 +227,7 @@
       <button type="button" class="inside" tabindex="-1" onmousedown={(e) => e.preventDefault()} onclick={oninside}>비어 있어요. 눌러서 안에 쓰기</button>
     {/if}
   {:else if block.t === 'file'}
-    <FileEdit {page} {block} {onshow} {onresize} />
+    <FileEdit {page} {block} {onshow} {onresize} {sizing} {onsized} />
   {:else if block.t === 'upload'}
     <div class="up"><UploadRow up={block.up} {onremove} /></div>
   {:else if block.t === 'table'}

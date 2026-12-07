@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { fileUrl, isImage, MIN_THUMB, opensInline, saveUrl } from '../lib/files';
+  import { fileUrl, isImage, MIN_THUMB, opensInline, prepare, saveClick, saveUrl } from '../lib/files';
   import { fade } from '../lib/motion';
   import { own, type FileBlock, type Page } from '../lib/page';
   import FileChip from '../parts/FileChip.svelte';
@@ -13,8 +13,11 @@
     block: FileBlock;
     onshow: (as: FileBlock['as']) => void;
     onresize: (w: number) => void;
+    /** 모바일에서 크기 손잡이를 보인다. 사진 밖을 누르거나 스크롤하면 끝난다 */
+    sizing?: boolean;
+    onsized?: () => void;
   }
-  let { page, block, onshow, onresize }: Props = $props();
+  let { page, block, onshow, onresize, sizing = false, onsized = () => {} }: Props = $props();
 
   /** 이보다 좁으면 막대를 곁에 둔다 */
   const SMALL = 340;
@@ -29,6 +32,30 @@
   const file = $derived(own(page.files, block.file));
   const image = $derived(file !== undefined && isImage(file));
   const thumb = $derived(image && block.as === 'thumb' && failed !== block.file);
+
+  let box: HTMLElement | undefined = $state();
+
+  $effect(() => {
+    if (!sizing) return;
+    const out = (e: Event): void => {
+      if (pulled === null && !box?.contains(e.target as Node)) onsized();
+    };
+    // 크기를 고치는 동안 사진을 눌러도 뷰어를 열지 않는다
+    const tap = (e: MouseEvent): void => {
+      if (!box?.contains(e.target as Node) || (e.target as Element).closest('.pull')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onsized();
+    };
+    window.addEventListener('pointerdown', out, true);
+    window.addEventListener('scroll', out, true);
+    window.addEventListener('click', tap, true);
+    return () => {
+      window.removeEventListener('pointerdown', out, true);
+      window.removeEventListener('scroll', out, true);
+      window.removeEventListener('click', tap, true);
+    };
+  });
 
   function stand(): void {
     frame?.closest<HTMLElement>('[data-block]')?.focus({ preventScroll: true });
@@ -99,7 +126,7 @@
       {:else if opensInline(file)}
         <a class="act" href={fileUrl(block.file)} target="_blank" rel="noopener noreferrer" draggable="false">열기</a>
       {/if}
-      <a class="act" href={saveUrl(block.file)} download={file.name} draggable="false">받기</a>
+      <a class="act" href={saveUrl(block.file)} download={file.name} draggable="false" onpointerdown={() => prepare(block.file, file.name)} onclick={(e) => saveClick(e, block.file)}>받기</a>
     </div>
   {/if}
 {/snippet}
@@ -107,7 +134,7 @@
 <!-- 올리던 블럭이 파일이 되면 옅게 나타난다 -->
 <div class="holder" role="presentation" bind:this={frame} onkeydown={key} in:fade>
   {#if thumb && file}
-    <div class="thumb" class:pulling={pulled !== null} class:small={width < SMALL} bind:clientWidth={width}>
+    <div class="thumb" class:pulling={pulled !== null} class:sizing class:small={width < SMALL} bind:clientWidth={width} bind:this={box}>
       <Thumb bind:img id={block.file} {file} width={pulled ?? block.w} tabindex={-1} onfail={() => (failed = block.file)} />
       <button type="button" class="pull" tabindex="-1" aria-label="크기 조절" onpointerdown={pull}></button>
       <div class="over">{@render bar()}</div>
@@ -135,4 +162,13 @@
   .bar, .pull { visibility: hidden; }
   :global(.blk:hover) .bar, :global(.blk:focus-within) .bar, :global(.blk:hover) .pull, :global(.blk:focus-within) .pull { visibility: visible; }
   .pulling .bar { visibility: hidden; }
+  /* 모바일은 떠 있는 막대 대신 꾹 누르기 메뉴를 쓰고, 크기 손잡이는 메뉴에서 고른 동안 사진 안쪽에 둔다 */
+  @media (max-width: 1023.98px) {
+    .bar, .over { display: none; }
+    :global(.blk:focus-within) .thumb { outline-color: transparent; }
+    .pull, :global(.blk:hover) .pull, :global(.blk:focus-within) .pull { visibility: hidden; }
+    .thumb.sizing { outline-color: var(--acc); }
+    .thumb.sizing .pull { visibility: visible; right: 0; top: auto; bottom: 0; width: 44px; height: 44px; }
+    .thumb.sizing .pull::after { right: 8px; top: auto; bottom: 8px; width: 18px; height: 18px; transform: none; border-radius: 50%; }
+  }
 </style>

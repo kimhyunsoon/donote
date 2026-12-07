@@ -4,7 +4,8 @@
   import { ApiError } from '../lib/api';
   import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
   import { BLOCK_ITEMS } from '../lib/block-menu';
-  import { fileUrl, isImage, opensInline, saveFile, type StoredFile } from '../lib/files';
+  import { fileUrl, isImage, opensInline, prepare, saveFile, type StoredFile } from '../lib/files';
+  import { hold, pointIn, type Press } from '../lib/hold';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
   import { filterItems, type MenuItem } from '../lib/menu';
   import { hiddenOf, marksOf, withInside } from '../lib/outline';
@@ -82,13 +83,15 @@
 
   let current = $state<string | null>(null);
   let slash = $state.raw<Slash | null>(null);
-  let open = $state.raw<{ what: 'icon' } | { what: 'block' | 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
+  let open = $state.raw<{ what: 'icon' } | { what: 'block'; id: string; ids: readonly string[]; held?: Press<Held> } | { what: 'send'; id: string; ids: readonly string[] } | { what: 'ref' | 'file' | 'remind'; id: string; at: number } | { what: 'when'; id: string; at: number | null; el: HTMLElement } | null>(null);
   /** 여러 블럭을 고른 범위. head 쪽을 늘리고 줄인다 */
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
   let drop = $state.raw<Drop | null>(null);
   let referenced = $state.raw<PageName[] | null>(null);
   let dragged = false;
+  /** 크기를 고치는 사진 블럭 */
+  let sizing = $state<string | null>(null);
   let over: ReturnType<typeof setTimeout> | undefined;
 
   /** 파일을 끄는 동안 브라우저는 이보다 자주 알린다 */
@@ -950,12 +953,92 @@
   }
 
   function onclick(e: MouseEvent): void {
+    if (onfileclick(e)) return;
     const grip = (e.target as Element).closest?.('.grip');
     const id = grip?.closest<HTMLElement>('[data-block]')?.dataset.block;
     if (!id) return;
     // 끌고 난 뒤의 누름은 메뉴를 열지 않는다
     if (!dragged) open = open?.what === 'block' && open.id === id ? null : { what: 'block', id, ids: group(id) };
     dragged = false;
+  }
+
+  // 꾹 누르기와 사진도 PDF 도 아닌 파일의 누름은 누른 자리에 블럭 메뉴를 띄운다
+
+  /** 꾹 누른 것. 페이지 링크면 page, 글 속 파일이면 file 과 그 조각이 있다 */
+  interface Held {
+    page?: string;
+    file?: string;
+    atom?: HTMLElement;
+  }
+
+  function heldAt(t: Element): { what: Held; el: HTMLElement } | null {
+    const row = t.closest<HTMLElement>('[data-block]');
+    const b = row?.dataset.block ? editor.get(row.dataset.block) : undefined;
+    if (!row || !b || b.t === 'table' || t.closest('.grip, .pull, .pop')) return null;
+    const atom = t.closest<HTMLElement>('.atom');
+    if (atom) {
+      const p = dom.atomOf(atom);
+      if (typeof p !== 'object') return null;
+      if ('page' in p) return { what: { page: p.page }, el: atom };
+      if ('file' in p) return { what: { file: p.file, atom }, el: atom };
+      return null;
+    }
+    if (b.t === 'page' || b.t === 'pageref') return { what: { page: b.page }, el: row };
+    if (b.t === 'file') return { what: {}, el: row };
+    return null;
+  }
+
+  function onhold(press: Press<Held>): void {
+    const id = press.el.closest<HTMLElement>('[data-block]')?.dataset.block;
+    if (id) open = { what: 'block', id, ids: [id], held: press };
+  }
+
+  /** 사진도 PDF 도 아닌 파일은 누르면 받지 않고 메뉴를 띄운다 */
+  function onfileclick(e: MouseEvent): boolean {
+    if (viewport.desktop || e.button !== 0) return false;
+    const t = e.target as Element;
+    if (!t.closest('.file a.main[download]')) return false;
+    const got = heldAt(t);
+    if (!got) return false;
+    e.preventDefault();
+    onhold({ ...got, point: pointIn(got.el, e.clientX, e.clientY) });
+    return true;
+  }
+
+  // 메뉴에 받기가 있으면 미리 읽어 둔다
+  $effect(() => {
+    if (open?.what !== 'block') return;
+    const b = editor.get(open.id);
+    const file = open.held?.what.file ?? (b?.t === 'file' && open.ids.length === 1 ? b.file : undefined);
+    const meta = file !== undefined ? own(editor.page.files, file) : undefined;
+    if (file !== undefined && meta) untrack(() => prepare(file, meta.name));
+  });
+
+  function heldItems(id: string, held: Held): MenuItem[] {
+    if (held.page !== undefined) return [{ id: 'go', label: '열기', icon: 'arrow-square-out' }];
+    const meta = held.file !== undefined ? own(editor.page.files, held.file) : undefined;
+    if (meta) {
+      const see: MenuItem[] = isImage(meta) ? [{ id: 'see', label: '보기', icon: 'eye' }] : opensInline(meta) ? [{ id: 'see', label: '새 창에서 열기', icon: 'eye' }] : [];
+      return [...see, { id: 'keep', label: '받기', icon: 'download-simple' }];
+    }
+    const b = editor.get(id);
+    return b?.t === 'file' && b.as === 'thumb' && !viewport.desktop ? [{ id: 'size', label: '크기 조절', icon: 'arrows-out-line-horizontal' }] : [];
+  }
+
+  function pickHeld(id: string, held: Held, what: string): boolean {
+    if (what === 'go' && held.page !== undefined) router.go({ name: 'page', id: held.page });
+    else if (what === 'size') sizing = id;
+    else if (what === 'see' && held.file !== undefined) {
+      const meta = own(editor.page.files, held.file);
+      const el = held.atom?.querySelector<HTMLElement>('[data-file]');
+      if (meta && isImage(meta) && el) viewer.from(el);
+      else window.open(fileUrl(held.file), '_blank', 'noopener,noreferrer');
+    } else if (what === 'keep' && held.file !== undefined) {
+      const meta = own(editor.page.files, held.file);
+      if (meta) saveFile(held.file, meta.name);
+    } else return false;
+    open = null;
+    return true;
   }
 
   function gripOf(id: string): HTMLElement | undefined {
@@ -995,7 +1078,7 @@
   {/if}
   <!-- 손잡이의 누름을 한곳에서 받는다. 키보드는 손잡이 버튼이 맡는다 -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onkeydown={pickKey}>
+  <div class="body" class:picking role="group" aria-label="본문" tabindex="-1" bind:this={body} {onclick} onkeydown={pickKey} use:hold={{ find: heldAt, onhold }}>
     {#each editor.blocks as b, i (b.id)}
       {#if !hidden.has(b.id)}
       {@const depth = marks[i]?.depth ?? 0}
@@ -1023,6 +1106,8 @@
         onfiles={(got) => addFiles(b.id, got)}
         onshow={(as) => editor.showAs(b.id, as)}
         onresize={(w) => editor.resize(b.id, w)}
+        sizing={sizing === b.id}
+        onsized={() => (sizing = null)}
         onremove={() => void remove([b.id])}
         onfocus={() => {
           current = b.id;
@@ -1062,6 +1147,15 @@
   <Popover label="페이지 아이콘" anchor={iconEl} width={400} onclose={() => (open = null)}>
     <div class="pad"><IconPicker value={icon} onpick={(i) => editor.setIcon(i)} /></div>
   </Popover>
+{:else if open?.what === 'block' && open.held && rows[open.id]?.element()}
+  {@const id = open.id}
+  {@const ids = open.ids}
+  {@const held = open.held}
+  {#key held}
+    <Popover label="블럭 메뉴" anchor={rows[id]?.element() as HTMLElement} point={held.point} width={280} onclose={() => (open = null)}>
+      <BlockMenu focus own={[...heldItems(id, held.what), ...fileItems(id, ids)]} onpick={(what) => pickHeld(id, held.what, what) || pickBlock(id, ids, what)} onclose={() => (open = null)} />
+    </Popover>
+  {/key}
 {:else if open?.what === 'block' && gripOf(open.id)}
   {@const id = open.id}
   {@const ids = open.ids}
@@ -1109,4 +1203,9 @@
   .rest { display: block; width: 100%; min-height: 34vh; cursor: text; }
   .rest:focus-visible { outline: none; }
   .pad { padding: 6px; }
+  /* 꾹 누르면 앱의 메뉴가 뜨는 자리. 기기의 링크와 이미지 메뉴는 띄우지 않는다 */
+  @media (hover: none) {
+    .body :global(.atom), .body :global(.blk.file), .body :global(.blk.page), .body :global(.blk.pageref) { -webkit-touch-callout: none; }
+    .body :global(.blk.file), .body :global(.blk.page), .body :global(.blk.pageref) { -webkit-user-select: none; user-select: none; }
+  }
 </style>
