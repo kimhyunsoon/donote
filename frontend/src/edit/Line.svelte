@@ -4,10 +4,12 @@
   import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
   import { clean, follow, oneLine, samePieces, slice, splice, textOf } from '../lib/pieces';
+  import { keyboardUp, typing } from '../lib/visual-viewport';
   import { users } from '../stores/users.svelte';
   import { plain } from './clipboard';
   import Pieces from '../parts/Pieces.svelte';
   import * as dom from './dom';
+  import { HOLD, WOBBLE } from './drag';
   import { paintLinks } from './link-paint';
 
   interface Props {
@@ -65,7 +67,7 @@
     if (next.length === 0) over = false;
   }
 
-  function linkAt(e: MouseEvent): Link | undefined {
+  function linkAt(e: { clientX: number; clientY: number }): Link | undefined {
     const hit = (r: DOMRect): boolean => e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     return found.find((f) => [...f.range.getClientRects()].some(hit))?.link;
   }
@@ -81,6 +83,41 @@
     if (e.button !== 0 || e.detail !== 1 || e.shiftKey || composing || getSelection()?.isCollapsed === false) return;
     const link = linkAt(e);
     if (link) window.open(link.href, '_blank', 'noopener,noreferrer');
+  }
+
+  // iOS 는 화면 자판이 떠 있을 때 다른 글 칸을 누르면 그 칸을 보이는 영역 가운데로 옮겼다가 돌아와 화면이 흔들린다.
+  // 그런 짧은 누름은 기기에 넘기지 않고 누른 자리에 직접 커서를 둔다.
+  // 조각과 링크, 꾹 누르기, 이미 쓰고 있는 칸 안의 누름(두 번 눌러 고르기)은 기기에 맡긴다
+  const webkit = typeof window !== 'undefined' && 'ongesturestart' in window;
+  let press: { x: number; y: number; at: number } | null = null;
+
+  function ontouchstart(e: TouchEvent): void {
+    const t = e.touches[0];
+    press = webkit && e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY, at: performance.now() } : null;
+  }
+
+  function ontouchmove(e: TouchEvent): void {
+    const t = e.touches[0];
+    if (press && (!t || Math.hypot(t.clientX - press.x, t.clientY - press.y) > WOBBLE)) press = null;
+  }
+
+  function ontouchend(e: TouchEvent): void {
+    const p = press;
+    press = null;
+    const t = e.changedTouches[0];
+    if (!p || !t || !el || readonly || !e.cancelable || performance.now() - p.at >= HOLD) return;
+    const was = document.activeElement;
+    if (was === el || !typing(was) || !keyboardUp()) return;
+    if ((e.target as Element).closest?.('.atom') || linkAt(t)) return;
+    const range = document.caretRangeFromPoint?.(t.clientX, t.clientY);
+    const at = range?.startContainer;
+    const host = at?.nodeType === Node.ELEMENT_NODE ? (at as Element) : at?.parentElement;
+    if (!range || !at || !el.contains(at) || host?.closest('.atom')) return;
+    e.preventDefault();
+    el.focus({ preventScroll: true });
+    const s = getSelection();
+    s?.removeAllRanges();
+    s?.addRange(range);
   }
 
   // 조각에 보이는 이름. 이름이 바뀌면 다시 그린다
@@ -340,6 +377,10 @@
   oncut={copy}
   ondrop={(e) => e.preventDefault()}
   {onclick}
+  {ontouchstart}
+  {ontouchmove}
+  {ontouchend}
+  ontouchcancel={() => (press = null)}
   onmousemove={(e) => (over = found.length > 0 && linkAt(e) !== undefined)}
   onmouseleave={() => (over = false)}
   onfocus={() => onfocus?.()}
