@@ -20,6 +20,7 @@
   let dragY = $state(0);
   let from = $state(-1);
   let overlay: HTMLElement | undefined = $state();
+  let shade: HTMLElement | undefined = $state();
   let panel: HTMLElement | undefined = $state();
   let modal: Modal | undefined;
   let next: string | null = null;
@@ -36,12 +37,13 @@
 
   // 여는 것과 닫는 것은 같은 길이로 움직이고, 여는 도중에 닫으면 그 자리에서 돌아간다
   function slide(open: boolean): Promise<unknown> {
-    if (!panel || !overlay) return Promise.resolve();
+    if (!panel || !shade) return Promise.resolve();
     const ms = duration('--t-sheet');
     const at = getComputedStyle(panel).transform;
-    for (const a of [...panel.getAnimations(), ...overlay.getAnimations()]) if (a.id === 'sheet') a.cancel();
+    for (const a of [...panel.getAnimations(), ...shade.getAnimations()]) if (a.id === 'sheet') a.cancel();
     const how = { id: 'sheet', duration: ms, easing: easing('--ease-sheet'), fill: 'forwards' as const };
-    const fade = overlay.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: getComputedStyle(overlay).opacity }, { opacity: 0 }], how);
+    // 시트는 투명도 없이 바닥에서 오르내리고, 뒤를 어둡게 하는 칸만 옅어진다
+    const fade = shade.animate(open ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: getComputedStyle(shade).opacity }, { opacity: 0 }], how);
     const move = panel.animate(open ? [{ transform: 'translateY(100%)' }, { transform: 'none' }] : [{ transform: at }, { transform: 'translateY(100%)' }], how);
     return Promise.all([fade.finished, move.finished]);
   }
@@ -123,7 +125,7 @@
 <svelte:window onkeydown={(e) => e.key === 'Escape' && !e.isComposing && !e.defaultPrevented && !document.querySelector('.pop') && modal?.isTop() && close()} />
 
 <div class="overlay" class:closing use:portal bind:this={overlay}>
-  <button class="dim" tabindex="-1" aria-label="닫기" onclick={close}></button>
+  <button class="dim" tabindex="-1" aria-label="닫기" onclick={close} bind:this={shade}></button>
   <div
     class="panel"
     role="dialog"
