@@ -205,7 +205,7 @@
             <Button small variant="ghost" icon="x" aria-label="새 요청으로" onclick={() => (ask.follow = null)} />
           </div>
         {/if}
-        <div class="text"><AskBox {focus} placeholder="무엇을 바꿀까요. '/' 로 파일과 페이지 넣기" onsend={() => void send()} onescape={onclose} /></div>
+        <div class="text"><AskBox {focus} placeholder="Claude에게 요청 ('/'로 파일과 페이지 넣기)" onsend={() => void send()} onescape={onclose} /></div>
         <div class="foot">
           {#if ask.follow}
             <span class="chip small">{#if ask.follow.page}<Emoji of={iconOf(ask.follow.page)} size={16} /><span class="name">{titleOf(ask.follow.page)}</span>{:else}모든 페이지{/if}</span>

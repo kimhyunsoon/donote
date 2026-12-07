@@ -373,7 +373,7 @@
     <section>
       <h2 class="lab">모바일 프롬프트</h2>
       <PromptBar ready={ask.length > 0} onsend={() => ((ask = []), say('보냈어요.'))}>
-        <Line page={{ pages: {}, files: {}, users: {} }} pieces={ask} breaks label="요청" placeholder="무엇을 바꿀까요" onchange={(c) => (ask = c)} />
+        <Line page={{ pages: {}, files: {}, users: {} }} pieces={ask} breaks label="요청" placeholder="Claude에게 요청 ('/'로 파일과 페이지 넣기)" onchange={(c) => (ask = c)} />
       </PromptBar>
     </section>
 
