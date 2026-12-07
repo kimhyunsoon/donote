@@ -155,10 +155,14 @@
     if (dt > 0) last = { y: e.clientY, at: e.timeStamp, speed: (e.clientY - last.y) / dt };
   }
 
-  function up(): void {
+  /** 놓기 전에 이만큼(ms) 멈춰 있었으면 튕긴 것으로 보지 않는다 */
+  const STILL = 100;
+
+  function up(e: PointerEvent): void {
     if (from < 0) return;
     from = -1;
-    if (dragY > FAR || (dragY > 10 && last.speed > FLICK)) close();
+    const flick = e.type === 'pointerup' && e.timeStamp - last.at < STILL && last.speed > FLICK;
+    if (dragY > FAR || (dragY > 10 && flick)) close();
     else dragY = 0;
   }
 </script>
