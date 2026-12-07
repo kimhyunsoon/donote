@@ -12,11 +12,13 @@ export interface Spot {
 
 // 알림에서 찾아갈 곳. 페이지가 열리면 그 자리를 보인다
 class Spots {
-  #wanted: { page: string; spot: Spot } | null = null;
+  #wanted: { page: string; spot: Spot; quiet: boolean; dy: number } | null = null;
 
-  go(page: string, spot: Spot | null): void {
-    this.#wanted = spot ? { page, spot } : null;
+  /** quiet 는 비추지 않고 그 자리를 화면 위에서 dy 만큼 더 내려 둔다. replace 는 지금 주소를 남기지 않는다 */
+  go(page: string, spot: Spot | null, { quiet = false, replace = false, dy = 0 }: { quiet?: boolean; replace?: boolean; dy?: number } = {}): void {
+    this.#wanted = spot ? { page, spot, quiet, dy } : null;
     if (pages.id === page && pages.editor) void this.show();
+    else if (replace) router.replace({ name: 'page', id: page });
     else router.go({ name: 'page', id: page });
   }
 
@@ -32,6 +34,11 @@ class Spots {
     const find = (selector: string): HTMLElement | null => host?.querySelector<HTMLElement>(selector) ?? null;
     const at = (row && (find(`[data-cell="${row} ${col}"]`) ?? find(`[data-row="${row}"]`))) || host;
     if (!at) return;
+    if (w.quiet) {
+      at.scrollIntoView({ block: 'start', inline: 'nearest' });
+      at.closest('[data-scroll]')?.scrollBy({ top: Math.max(0, w.dy), behavior: 'instant' });
+      return;
+    }
     at.scrollIntoView({ block: 'center', inline: 'nearest' });
     // 걸러져 보이지 않는 행이면 표를 비춘다
     if (row && at !== host) lit.show([], [row]);

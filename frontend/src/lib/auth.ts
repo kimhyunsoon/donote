@@ -3,6 +3,7 @@ import { home } from '../stores/home.svelte';
 import { library } from '../stores/library.svelte';
 import { notices } from '../stores/notices.svelte';
 import { pages } from '../stores/pages.svelte';
+import { places } from '../stores/place.svelte';
 import { push } from '../stores/push.svelte';
 import { requests } from '../stores/requests.svelte';
 import { router } from '../stores/route.svelte';
@@ -34,6 +35,7 @@ export async function logout(): Promise<boolean> {
   if (!(await pages.flush())) return false;
   await push.forget();
   await api('/api/auth/logout', { method: 'POST' });
+  places.forget();
   session.expire();
   ask.clear();
   home.clear();

@@ -11,6 +11,7 @@
   import { network } from './stores/network.svelte';
   import { notices } from './stores/notices.svelte';
   import { pages } from './stores/pages.svelte';
+  import { places } from './stores/place.svelte';
   import { push } from './stores/push.svelte';
   import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
@@ -43,6 +44,7 @@
     const view = router.current;
     if (session.state !== 'in') return;
     untrack(() => {
+      places.moved();
       if (view.name === 'notice') void enter(view.id);
       else if (view.name === 'page') {
         void pages.open(view.id);
@@ -50,6 +52,36 @@
       }
       else pages.leave();
     });
+  });
+
+  // 주소 없이 켰으면 마지막으로 보던 자리로 간다. 열지 못하면 조용히 홈에 머문다
+  $effect(() => {
+    if (session.state === 'in') untrack(() => places.restore());
+  });
+
+  $effect(() => {
+    void pages.state;
+    void pages.id;
+    untrack(() => places.opened());
+  });
+
+  // 스크롤하거나 쓰는 블럭을 옮기면 잠시 뒤에, 앱을 내리면 바로 자리를 적는다
+  $effect(() => {
+    const later = (): void => places.later();
+    const now = (): void => places.note();
+    const hidden = (): void => {
+      if (document.visibilityState === 'hidden') now();
+    };
+    document.addEventListener('scroll', later, { capture: true, passive: true });
+    document.addEventListener('focusin', later);
+    document.addEventListener('visibilitychange', hidden);
+    window.addEventListener('pagehide', now);
+    return () => {
+      document.removeEventListener('scroll', later, { capture: true });
+      document.removeEventListener('focusin', later);
+      document.removeEventListener('visibilitychange', hidden);
+      window.removeEventListener('pagehide', now);
+    };
   });
 
   /** 알림의 주소는 남기지 않고 그 페이지로 간다 */
