@@ -53,7 +53,49 @@ export function thumbWidth(f: FileMeta): number | undefined {
   return Math.min(MAX_THUMB, Math.max(MIN_THUMB, Math.round((TALL * f.width) / f.height)));
 }
 
+// 설치 앱에서 받은 파일을 여는 화면에는 앱으로 돌아올 길이 없다. 그래서 설치 앱은 파일을 공유 시트로 넘긴다.
+// 공유 시트는 누른 직후에만 열 수 있어 받기를 누르기 전에 파일을 미리 읽어 둔다
+
+/** 미리 읽은 파일. 오래된 것부터 버린다 */
+const kept = new Map<string, File>();
+const reading = new Set<string>();
+const KEEP = 6;
+
+function installed(): boolean {
+  return matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+/** 받기를 누를 수 있게 되면 부른다. 설치 앱이 아니면 아무것도 하지 않는다 */
+export function prepare(id: string, name: string): void {
+  if (!installed() || typeof navigator.canShare !== 'function' || kept.has(id) || reading.has(id)) return;
+  reading.add(id);
+  void fetch(fileUrl(id))
+    .then((r) => (r.ok ? r.blob() : null))
+    .then((b) => {
+      if (!b) return;
+      kept.set(id, new File([b], name, { type: b.type }));
+      for (const old of [...kept.keys()].slice(0, -KEEP)) kept.delete(old);
+    })
+    .catch(() => undefined)
+    .finally(() => reading.delete(id));
+}
+
+/** 미리 읽어 둔 파일이 있으면 공유 시트로 넘기고 true */
+function share(id: string): boolean {
+  const file = kept.get(id);
+  if (!file || !navigator.canShare?.({ files: [file] })) return false;
+  // 고르지 않고 닫아도 거절로 끝난다
+  navigator.share({ files: [file] }).catch(() => undefined);
+  return true;
+}
+
+/** 받기 링크를 눌렀다. 공유 시트로 넘겼으면 링크로 받지 않는다 */
+export function saveClick(e: MouseEvent, id: string): void {
+  if (share(id)) e.preventDefault();
+}
+
 export function saveFile(id: string, name: string): void {
+  if (share(id)) return;
   const a = document.createElement('a');
   a.href = saveUrl(id);
   a.download = name;

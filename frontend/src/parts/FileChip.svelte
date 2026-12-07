@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { fileUrl, isImage, opensInline, saveUrl, sizeLabel, type FileMeta } from '../lib/files';
+  import { fileUrl, isImage, opensInline, prepare, saveClick, saveUrl, sizeLabel, type FileMeta } from '../lib/files';
   import { view } from '../stores/viewer.svelte';
   import Icon from '../ui/Icon.svelte';
 
@@ -37,9 +37,9 @@
       data-file={isImage(file) ? id : undefined}
       onclick={isImage(file) ? view : undefined}>{@render body()}</a
     >
-    {#if !alone}<a class="save" href={saveUrl(id)} download={file.name} draggable="false" aria-label="{file.name} 받기"><Icon name="download-simple" size={block ? 18 : 14} /></a>{/if}
+    {#if !alone}<a class="save" href={saveUrl(id)} download={file.name} draggable="false" aria-label="{file.name} 받기" onpointerdown={() => prepare(id, file.name)} onclick={(e) => saveClick(e, id)}><Icon name="download-simple" size={block ? 18 : 14} /></a>{/if}
   {:else}
-    <a class="main" href={saveUrl(id)} download={file.name} draggable="false" {tabindex}>{@render body()}</a>
+    <a class="main" href={saveUrl(id)} download={file.name} draggable="false" {tabindex} onpointerdown={() => prepare(id, file.name)} onclick={(e) => saveClick(e, id)}>{@render body()}</a>
   {/if}
 </span>
 

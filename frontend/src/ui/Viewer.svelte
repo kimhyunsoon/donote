@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
-  import { fileUrl, saveUrl } from '../lib/files';
+  import { fileUrl, prepare, saveClick, saveUrl } from '../lib/files';
   import { duration, easing } from '../lib/motion';
   import { pushModal, type Modal } from '../lib/modal';
   import { viewer, type Photo } from '../stores/viewer.svelte';
@@ -40,6 +40,10 @@
   const photos = $derived(viewer.photos);
   const index = $derived(photos.findIndex((p) => p.key === viewer.key));
   const photo = $derived(photos[index]);
+
+  $effect(() => {
+    if (photo) prepare(photo.file, photo.meta.name);
+  });
   const near = $derived(photos.flatMap((p, i) => (Math.abs(i - index) <= 1 ? [{ p, i }] : [])));
   const prev = $derived(photos[index - 1]);
   const next = $derived(photos[index + 1]);
@@ -332,7 +336,7 @@
       <span class="num dim">{index + 1} / {photos.length}</span>
       <span class="grow"></span>
       {#if scale > 1}<span class="num dim">확대 {Math.round(scale * 100)}%</span>{/if}
-      <a href={saveUrl(photo.file)} download={photo.meta.name} draggable="false">받기</a>
+      <a href={saveUrl(photo.file)} download={photo.meta.name} draggable="false" onclick={(e) => photo && saveClick(e, photo.file)}>받기</a>
       <button type="button" onclick={close}>닫기</button>
     </header>
     <div class="mid">
