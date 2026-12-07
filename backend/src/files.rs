@@ -12,6 +12,10 @@ use crate::docs::paths::nfc;
 use crate::{image_size, params, pending, store};
 
 pub const MAX_SIZE: usize = 20 * 1024 * 1024;
+/// 어느 문서도 가리키지 않는 파일을 두는 날 수
+pub const KEEP_DAYS: i64 = 7;
+/// 안 쓰는 파일을 살피는 사이
+const SWEEP: std::time::Duration = std::time::Duration::from_secs(3600);
 const MAX_NAME: usize = 150;
 /// AI 에게 보일 글 파일의 크기
 const MAX_TEXT: i64 = 5 * 1024 * 1024;
@@ -208,9 +212,64 @@ pub fn remove(id: &str) -> db::Result<Removed> {
     if current()?.uses_file(id) {
         return Ok(Removed::InUse);
     }
+    drop_file(id)?;
+    Ok(Removed::Done)
+}
+
+fn drop_file(id: &str) -> db::Result<()> {
     db::run(&db::conn(), "DELETE FROM files WHERE id = ?", params![id])?;
     if let Err(e) = std::fs::remove_file(dir().join(id)) {
         tracing::warn!("remove file {id}: {e}");
     }
-    Ok(Removed::Done)
+    Ok(())
+}
+
+/// 안 쓰게 된 때를 적고, 그 뒤로 KEEP_DAYS 가 지나도록 다시 쓰이지 않은 파일을 지운다.
+/// now 는 UTC 의 'YYYY-MM-DD HH:MM:SS'. 지운 수를 준다
+pub fn sweep(now: &str) -> db::Result<usize> {
+    let _guard = store::write_lock();
+    let s = current()?;
+    let rows = db::all(&db::conn(), "SELECT id, unused_at FROM files", &[])?;
+    let mut gone = 0;
+    for r in &rows {
+        let Some(id) = db::text(r, "id") else {
+            continue;
+        };
+        let since = db::text(r, "unused_at");
+        if s.uses_file(id) {
+            if since.is_some() {
+                let sql = "UPDATE files SET unused_at = NULL WHERE id = ?";
+                db::run(&db::conn(), sql, params![id])?;
+            }
+            continue;
+        }
+        let Some(since) = since else {
+            let sql = "UPDATE files SET unused_at = ? WHERE id = ?";
+            db::run(&db::conn(), sql, params![now, id])?;
+            continue;
+        };
+        let sql = "SELECT 1 AS n WHERE ? <= datetime(?, ?)";
+        let days = format!("-{KEEP_DAYS} days");
+        if db::get(&db::conn(), sql, params![since, now, days])?.is_some() {
+            drop_file(id)?;
+            gone += 1;
+        }
+    }
+    Ok(gone)
+}
+
+/// 켜 있는 동안 안 쓰는 파일을 살핀다
+pub fn start() {
+    tokio::spawn(async {
+        loop {
+            let now = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
+            match tokio::task::spawn_blocking(move || sweep(&now)).await {
+                Ok(Ok(0)) => {}
+                Ok(Ok(n)) => tracing::info!("removed {n} unused files"),
+                Ok(Err(e)) => tracing::error!("files: {e}"),
+                Err(e) => tracing::error!("files: {e}"),
+            }
+            tokio::time::sleep(SWEEP).await;
+        }
+    });
 }

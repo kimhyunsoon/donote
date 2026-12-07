@@ -39,6 +39,7 @@ pub async fn app() -> db::Result<App> {
     notices::start()?;
     jobs::worker::start()?;
     backup::start();
+    files::start();
     Ok(App {
         routes: routes::build(),
         session: session::Config {

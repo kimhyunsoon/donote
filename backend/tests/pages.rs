@@ -911,6 +911,37 @@ async fn files(c: &Client, dir: &std::path::Path) {
     let put = json!([{ "op": "insert", "after": null, "block": text("b_y", "x") }]);
     assert_eq!(c.ops("p_box", put).await.0, 422);
     git(&["reset", "-q", "--hard", &clean]);
+    // 안 쓰는 파일은 안 쓰게 된 뒤 7일 동안 다시 쓰이지 않으면 지운다
+    let (_, old) = c.upload("오래된 것.gif", b"GIF89a\x01\0\x01\0").await;
+    let (_, back) = c.upload("다시 쓸 것.gif", b"GIF89a\x01\0\x01\0").await;
+    let sweep = |now: &str| donote_backend::files::sweep(now).unwrap();
+    sweep("2100-01-01 00:00:00");
+    let block = json!({ "id": "b_back", "t": "file", "file": back["id"], "as": "file" });
+    c.ok(
+        "p_box",
+        json!([{ "op": "insert", "after": null, "block": block }]),
+    )
+    .await;
+    sweep("2100-01-07 23:59:59");
+    assert!(dir.join("files").join(id(&old)).exists());
+    sweep("2100-01-08 00:00:00");
+    assert!(!dir.join("files").join(id(&old)).exists());
+    assert_eq!(c.delete(&at(&old)).await.0, 404);
+    // 다시 쓰이면 날을 새로 센다
+    assert!(dir.join("files").join(id(&back)).exists());
+    let rev = c.rev("p_box", "b_back").await;
+    c.ok(
+        "p_box",
+        json!([{ "op": "remove", "id": "b_back", "rev": rev }]),
+    )
+    .await;
+    sweep("2100-01-09 00:00:00");
+    sweep("2100-01-15 00:00:00");
+    assert!(dir.join("files").join(id(&back)).exists());
+    sweep("2100-01-16 00:00:00");
+    assert!(!dir.join("files").join(id(&back)).exists());
+    // 쓰는 파일은 그대로 둔다
+    assert!(dir.join("files").join(id(&png)).exists());
 }
 
 /// 여러 기기가 같은 파일 블럭을 고치거나 그사이 페이지와 파일이 사라진 경우

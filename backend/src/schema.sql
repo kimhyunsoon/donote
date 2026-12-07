@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS files (
   size          INTEGER NOT NULL,
   width         INTEGER,                  -- 화면에 보이는 가로와 세로. 이미지가 아니거나 알 수 없으면 NULL
   height        INTEGER,
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  unused_at     TEXT                      -- 어느 문서도 가리키지 않게 된 때(UTC). 쓰이는 동안은 NULL
 );
 
 -- 아직 커밋하지 않은 편집. 문서 하나가 한 줄이고 base 커밋에서 바뀐 문서만 있다

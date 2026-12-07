@@ -50,7 +50,7 @@
   {:else if list?.length === 0}
     <p class="sub">어느 문서도 쓰지 않는 파일이 없어요.</p>
   {:else if list}
-    <p class="sub">지금은 어느 문서에도 없는 파일이에요. 예전 내용으로 되돌리면 다시 쓰일 수 있어요.</p>
+    <p class="sub">지금은 어느 문서에도 없는 파일이에요. 7일 동안 다시 쓰이지 않으면 저절로 지워져요.</p>
     <ul>
       {#each list as f (f.id)}
         <li>
