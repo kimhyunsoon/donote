@@ -925,7 +925,8 @@
    * 엔터와 지우기로 나누고 합치는 것은 글쓰기라 부르지 않는다
    */
   function moving<T>(run: () => T, how: { enter?: boolean; exit?: boolean } = {}): T {
-    const play = body ? flip(body, 'data-block', how) : undefined;
+    // 블럭이 빠져 본문이 짧아지면 맨 아래에서는 스크롤이 당겨진다. 화면의 자리로 재야 당겨진 만큼도 옮겨 가 위의 블럭이 튀지 않는다
+    const play = body ? flip(body, 'data-block', { ...how, screen: how.exit }) : undefined;
     const out = run();
     void Promise.resolve(out)
       .then(() => tick())
