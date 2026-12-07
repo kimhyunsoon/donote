@@ -4,7 +4,9 @@ import type { FileMeta } from './files';
 import type { Kind } from './kinds';
 
 /** 글 조각. up 은 올리는 중인 파일이고 저장하지 않는다 */
-export type Piece = string | { user: number } | { page: string } | { file: string } | { remind: string } | { icon: string } | { up: string };
+/** 서식 있는 글자. 켠 서식만 적는다(굵게 b, 글 속 코드 code) */
+export type Styled = { s: string; b?: true; code?: true };
+export type Piece = string | Styled | { user: number } | { page: string } | { file: string } | { remind: string } | { icon: string } | { up: string };
 
 interface Base {
   id: string;

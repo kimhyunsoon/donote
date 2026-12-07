@@ -4,10 +4,10 @@
   import { highlight } from '../lib/code.svelte';
   import { incoming, isTextFirst, type Incoming } from '../lib/incoming';
   import { own, titleOf, type Page, type Piece } from '../lib/page';
-  import { clean, follow, oneLine, samePieces, slice, splice, textOf } from '../lib/pieces';
+  import { clean, follow, hasMark, isStyled, oneLine, samePieces, setMark, slice, splice, textOf, type Mark } from '../lib/pieces';
   import { keyboardUp, typing } from '../lib/visual-viewport';
   import { users } from '../stores/users.svelte';
-  import { plain } from './clipboard';
+  import { piecesFor, plain, rememberPieces } from './clipboard';
   import Pieces from '../parts/Pieces.svelte';
   import * as dom from './dom';
   import { HOLD, WOBBLE } from './drag';
@@ -157,7 +157,7 @@
   const wanted = $derived(
     pieces
       .map((p) => {
-        if (typeof p === 'string') return '';
+        if (typeof p === 'string' || 's' in p) return '';
         if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
         if ('user' in p) return users.name(page.users, p.user) ?? '';
@@ -390,6 +390,16 @@
     if (busy) return;
     const at = el && dom.selection(el);
     if (!at) return;
+    const mark = code ? null : markKey(e);
+    if (mark) {
+      e.preventDefault();
+      if (!readonly && el && at.from !== at.to) {
+        const list = dom.read(el);
+        const next = setMark(list, at.from, at.to, mark, !hasMark(list, at.from, at.to, mark));
+        replace(at, slice(next, at.from, at.to), at.from, at.to);
+      }
+      return;
+    }
     onkey?.(e, at);
     if (e.defaultPrevented) return;
     // 조각 곁에서는 브라우저마다 커서가 멈추거나 조각 여럿을 건너뛰어 직접 한 칸씩 옮긴다
@@ -410,6 +420,15 @@
     }
   }
 
+  /** 서식 단축키. 자판 배열과 상관없이 키 자리로 본다(Ctrl+B 굵게, Ctrl+E 와 Ctrl+Shift+C 글 속 코드) */
+  function markKey(e: KeyboardEvent): Mark | null {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return null;
+    if (e.code === 'KeyB' && !e.shiftKey) return 'b';
+    if (e.code === 'KeyE' && !e.shiftKey) return 'code';
+    if (e.code === 'KeyC' && e.shiftKey) return 'code';
+    return null;
+  }
+
   function onselection(): void {
     if (el && document.activeElement === el && !composing) onmoved?.(caret());
   }
@@ -419,10 +438,13 @@
     const at = el && dom.selection(el);
     if (!el || !at || at.from === at.to || !e.clipboardData) return;
     const part = slice(dom.read(el), at.from, at.to);
-    const atom = (p: Piece | undefined): p is Exclude<Piece, string> => p !== undefined && typeof p !== 'string';
+    const atom = (p: Piece | undefined): p is Exclude<Piece, string> => p !== undefined && typeof p !== 'string' && !isStyled(p);
+    const text = plain(part, page);
+    // 서식은 이 앱에 붙여 넣을 때만 남는다
+    if (part.some(isStyled)) rememberPieces(text, part);
     if (!part.some((p, i) => atom(p) && ('icon' in p || atom(part[i + 1])))) return;
     e.preventDefault();
-    e.clipboardData.setData('text/plain', plain(part, page));
+    e.clipboardData.setData('text/plain', text);
     if (e.type === 'cut' && !readonly) replace(at, [], at.from);
   }
 
@@ -436,6 +458,8 @@
     }
     const at = el && dom.selection(el);
     if (readonly || !at || text === '') return;
+    const kept = code ? null : piecesFor(text);
+    if (kept && (breaks || !text.includes('\n'))) return insert(at, kept);
     if (onpaste) onpaste(text, at, e.clipboardData?.getData('text/html') ?? '');
     else insert(at, breaks ? [text] : oneLine([text]));
   }

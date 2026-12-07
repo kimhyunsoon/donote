@@ -16,6 +16,7 @@ export function plain(pieces: readonly Piece[], names: Names): string {
   return pieces
     .map((p) => {
       if (typeof p === 'string') return p;
+      if ('s' in p) return p.s;
       if ('user' in p) return `@${users.name(names.users, p.user) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
@@ -23,6 +24,18 @@ export function plain(pieces: readonly Piece[], names: Names): string {
       return 'remind' in p ? p.remind.replace('T', ' ') : '';
     })
     .join('');
+}
+
+// 글 칸에서 복사한 서식 있는 글. 클립보드의 글이 그대로면 서식까지 붙여 넣는다
+let copiedPieces: { text: string; pieces: Piece[] } | null = null;
+
+export function rememberPieces(text: string, pieces: readonly Piece[]): void {
+  copiedPieces = { text, pieces: [...pieces] };
+}
+
+/** 이 글을 이 화면의 글 칸에서 복사했으면 그 조각 */
+export function piecesFor(text: string): Piece[] | null {
+  return copiedPieces && copiedPieces.text === text.replace(/\r\n?/g, '\n') ? [...copiedPieces.pieces] : null;
 }
 
 /** 클립보드에 넣을 글 */

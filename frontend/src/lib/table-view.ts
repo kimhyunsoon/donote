@@ -64,6 +64,7 @@ export function plainCell(c: Column, v: CellValue | undefined, names: Names): st
   return piecesOf(v)
     .map((p) => {
       if (typeof p === 'string') return p;
+      if ('s' in p) return p.s;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
       if ('user' in p) return `@${users.name(names.users, p.user) ?? ''}`;

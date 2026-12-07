@@ -1,7 +1,8 @@
 import type { Piece } from '../lib/page';
-import { clean, lengthOf, slice, textOf, tidy } from '../lib/pieces';
+import { clean, lengthOf, marksOf, slice, styled, textIn, textOf, tidy, type Mark } from '../lib/pieces';
 
 // 글 칸의 DOM. 글자는 텍스트 노드, 나머지 조각은 고칠 수 없는 span 하나다.
+// 서식 있는 글자는 텍스트 노드를 code(글 속 코드)와 strong(굵게)으로 감싼다. 읽을 때는 조상의 태그로 서식을 정한다.
 // 끝이 줄바꿈이거나 비었거나 조각이면 마지막에 br 을 두어 커서가 설 자리를 만든다.
 // 조각이 붙어 있으면 사이에 폭 없는 글자 하나를 둔다. 두 span 의 경계에 선 커서를 파이어폭스가 엉뚱한 곳에 그린다.
 // 이 글자는 읽을 때 빠진다(clean)
@@ -10,16 +11,33 @@ const GAP = '\ufeff';
 
 const atoms = new WeakMap<Node, Piece>();
 
-export type Draw = (piece: Exclude<Piece, string>) => HTMLElement;
+export type Draw = (piece: Exclude<Piece, string | { s: string }>) => HTMLElement;
+
+/** 서식 있는 글자의 DOM */
+export function styledNode(text: string, marks: readonly Mark[]): Node {
+  let node: Node = document.createTextNode(text);
+  if (marks.includes('code')) {
+    const el = document.createElement('code');
+    el.append(node);
+    node = el;
+  }
+  if (marks.includes('b')) {
+    const el = document.createElement('strong');
+    el.append(node);
+    node = el;
+  }
+  return node;
+}
 
 export function render(root: HTMLElement, pieces: readonly Piece[], draw: Draw): void {
   const nodes: Node[] = pieces.flatMap((p, i) => {
     if (typeof p === 'string') return [document.createTextNode(p)];
+    if ('s' in p) return [styledNode(p.s, marksOf(p))];
     const el = draw(p);
     el.contentEditable = 'false';
     atoms.set(el, p);
     const prev = pieces[i - 1];
-    return prev !== undefined && typeof prev !== 'string' ? [document.createTextNode(GAP), el] : [el];
+    return prev !== undefined && textIn(prev) === null ? [document.createTextNode(GAP), el] : [el];
   });
   root.replaceChildren(...nodes);
   addTail(root);
@@ -47,14 +65,28 @@ export function addTail(root: HTMLElement): void {
 export function read(root: HTMLElement): Piece[] {
   const out: Piece[] = [];
   visit(root, root, (piece) => out.push(piece));
-  return tidy(out.map((p) => (typeof p === 'string' ? clean(p) : p)));
+  return tidy(out.map((p) => {
+    const text = textIn(p);
+    return text === null ? p : styled(clean(text), marksOf(p));
+  }));
+}
+
+/** 이 텍스트 노드에 입힌 서식. 브라우저가 넣은 b 도 굵게로 읽는다 */
+function marksAt(root: HTMLElement, node: Node): Mark[] {
+  const out = new Set<Mark>();
+  for (let n = node.parentNode; n && n !== root; n = n.parentNode) {
+    if (!(n instanceof HTMLElement)) continue;
+    if (n.tagName === 'STRONG' || n.tagName === 'B') out.add('b');
+    else if (n.tagName === 'CODE') out.add('code');
+  }
+  return [...out];
 }
 
 function visit(root: HTMLElement, node: Node, add: (piece: Piece, node: Node) => void): void {
   for (const child of node.childNodes) {
     const atom = atoms.get(child);
     if (atom !== undefined) add(atom, child);
-    else if (child instanceof Text) add(child.data, child);
+    else if (child instanceof Text) add(styled(child.data, marksAt(root, child)), child);
     else if (child instanceof HTMLBRElement) {
       if (child !== root.lastChild) add('\n', child);
     } else visit(root, child, add);
@@ -81,7 +113,8 @@ export function offsetOf(root: HTMLElement, node: Node, offset: number): number 
       total += clean(n.data.slice(0, offset)).length;
       done = true;
     } else if (range.comparePoint(n.parentNode as Node, [...(n.parentNode as Node).childNodes].indexOf(n as ChildNode) + 1) <= 0) {
-      total += typeof piece === 'string' ? clean(piece).length : 1;
+      const text = textIn(piece);
+      total += text === null ? 1 : clean(text).length;
     } else done = true;
   });
   return total;
@@ -117,7 +150,7 @@ function place(root: HTMLElement, at: number): [Node, number] {
     // 조각 뒤에 글자가 이어지면 그 글자의 앞에 선다
     if (left === 0) found = [parent, index];
     else if (left === 1 && !(n.nextSibling instanceof Text)) found = [parent, index + 1];
-    else left -= typeof piece === 'string' ? piece.length : 1;
+    else left -= textIn(piece)?.length ?? 1;
   });
   if (found) return found;
   const tail = root.lastChild;

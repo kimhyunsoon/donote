@@ -1,7 +1,7 @@
 import { isImage, thumbWidth, type FileMeta } from './files';
 import type { Block, FileBlock, Piece, TextBlock } from './page';
 import { indentOf, withIndent } from './outline';
-import { lengthOf, oneLine, settled, textOf } from './pieces';
+import { lengthOf, oneLine, settled, textIn, textOf } from './pieces';
 
 /** 글을 고칠 수 있는 블럭 */
 export type Written = Extract<Block, { t: 'text' | 'heading' | 'check' | 'bullet' | 'number' | 'toggle' | 'remind' | 'code' }>;
@@ -50,12 +50,12 @@ export function blank(shape: Shape = { t: 'text' }, c: TextBlock['c'] = [], inde
 
 /** 코드에 넣을 글. 글자가 아닌 조각은 asText 가 글자로 바꾸고 없으면 뺀다 */
 export function codeOf(c: readonly Piece[], asText: (c: readonly Piece[]) => string = lettersOf): Piece[] {
-  const text = c.every((p) => typeof p === 'string') ? c.join('') : asText(c);
+  const text = c.every((p) => textIn(p) !== null) ? textOf(c) : asText(c);
   return text === '' ? [] : [text];
 }
 
 function lettersOf(c: readonly Piece[]): string {
-  return c.filter((p) => typeof p === 'string').join('');
+  return c.map((p) => textIn(p) ?? '').join('');
 }
 
 /** 종류를 바꾼다. 단계는 그대로다. 코드가 되면 조각은 asText 로 글자가 된다 */

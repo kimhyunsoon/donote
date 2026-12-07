@@ -154,3 +154,7 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 .pressing, .pressed { background-color: var(--sel); box-shadow: 0 0 0 4px var(--sel); border-radius: var(--r); }
 .pressing { transform: scale(var(--press)); transition: transform var(--t-hold) var(--ease-pop), background-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
 .pressed { transition: transform var(--t-pop) var(--ease-pop); }
+
+/* 글 속 서식. 편집하는 글 칸과 읽는 화면이 같다 */
+.line:not(.code) strong, .pieces strong { font-weight: 650; }
+.line:not(.code) code, .pieces code { padding: 0.1em 0.3em; border-radius: 4px; background: var(--code-bg); font-family: var(--mono); font-size: 0.88em; overflow-wrap: anywhere; }
