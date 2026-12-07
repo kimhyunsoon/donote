@@ -1,4 +1,5 @@
-//! 글 조각. 글자, 사용자 멘션, 페이지 참조, 파일, 리마인더, 아이콘
+//! 글 조각. 글자, 서식 있는 글자, 사용자 멘션, 페이지 참조, 파일, 리마인더, 아이콘
+//! 서식 있는 글자는 {"s": 글자, "b": true, "code": true} 이고 b(굵게)와 code(글 속 코드)는 켠 것만 적는다
 use serde_json::{Map, Value, json};
 
 use super::Object;
@@ -36,7 +37,63 @@ pub fn is_file_id(s: &str) -> bool {
     !s.is_empty() && s.len() <= 40 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
-/// 조각 목록을 저장하는 모양으로. 이웃한 글자는 합치고 빈 글자는 뺀다
+/// 서식 있는 글자의 서식 (굵게, 글 속 코드)
+type Marks = (bool, bool);
+
+/// 서식 있는 글자 조각이면 글자와 서식
+pub fn styled(m: &Object) -> Option<(&str, Marks)> {
+    let s = m.get("s")?.as_str()?;
+    let on = |k: &str| m.get(k) == Some(&Value::Bool(true));
+    Some((s, (on("b"), on("code"))))
+}
+
+/// 글자 조각이면 그 글자(서식이 있어도)
+pub fn text_of(v: &Value) -> Option<&str> {
+    match v {
+        Value::String(s) => Some(s),
+        Value::Object(m) => styled(m).map(|(s, _)| s),
+        _ => None,
+    }
+}
+
+/// 저장하는 모양의 글자 조각. 서식이 없으면 문자열이다
+fn styled_piece(s: &str, (b, code): Marks) -> Value {
+    if !b && !code {
+        return Value::String(s.into());
+    }
+    let mut m = Map::new();
+    m.insert("s".into(), Value::String(s.into()));
+    if b {
+        m.insert("b".into(), Value::Bool(true));
+    }
+    if code {
+        m.insert("code".into(), Value::Bool(true));
+    }
+    Value::Object(m)
+}
+
+fn marks_of(v: &Value) -> Option<Marks> {
+    match v {
+        Value::String(_) => Some((false, false)),
+        Value::Object(m) => styled(m).map(|(_, k)| k),
+        _ => None,
+    }
+}
+
+fn check_styled(m: &Object) -> Result<(&str, Marks), &'static str> {
+    const HELP: &str = "서식 있는 글자는 s(글자)와 켠 서식 b, code(true)만 있는 객체여야 해요";
+    if m.keys().any(|k| !matches!(k.as_str(), "s" | "b" | "code")) {
+        return Err(HELP);
+    }
+    if m.iter()
+        .any(|(k, v)| k != "s" && v != &Value::Bool(true) && v != &Value::Bool(false))
+    {
+        return Err(HELP);
+    }
+    styled(m).ok_or(HELP)
+}
+
+/// 조각 목록을 저장하는 모양으로. 서식이 같은 이웃 글자는 합치고 빈 글자는 뺀다
 pub fn pieces(
     v: Option<&Value>,
     breaks: bool,
@@ -57,21 +114,39 @@ pub fn pieces(
     };
     let mut out: Vec<Value> = vec![];
     for p in list {
-        match p {
-            Value::String(s) => {
-                if let Err(why) = text(s, breaks) {
-                    errors.push(format!("{at}: {why}"));
+        let found = match p {
+            Value::String(s) => Some(Ok((s.as_str(), (false, false)))),
+            Value::Object(m) if m.contains_key("s") => Some(check_styled(m)),
+            _ => None,
+        };
+        if let Some(found) = found {
+            let (s, marks) = match found {
+                Ok(x) => x,
+                Err(why) => {
+                    errors.push(format!("{at}: {why}. 받은 값 {}", show(p)));
                     continue;
                 }
-                if s.is_empty() {
-                    continue;
-                }
-                if let Some(Value::String(last)) = out.last_mut() {
-                    last.push_str(s);
-                } else {
-                    out.push(p.clone());
-                }
+            };
+            if let Err(why) = text(s, breaks) {
+                errors.push(format!("{at}: {why}"));
+                continue;
             }
+            if s.is_empty() {
+                continue;
+            }
+            let joined = match out.last() {
+                Some(last) if marks_of(last) == Some(marks) => {
+                    text_of(last).map(|t| format!("{t}{s}"))
+                }
+                _ => None,
+            };
+            match joined {
+                Some(t) => *out.last_mut().expect("last") = styled_piece(&t, marks),
+                None => out.push(styled_piece(s, marks)),
+            }
+            continue;
+        }
+        match p {
             Value::Object(m) => match piece(m) {
                 Ok(target) => {
                     if let Some(target) = target {
@@ -105,16 +180,18 @@ pub fn code(v: Option<&Value>, at: &str, errors: &mut Vec<String>) -> Vec<Value>
     };
     let mut joined = String::new();
     for p in list {
-        match p {
-            Value::String(s) => match text(s, true) {
+        // 서식 있는 글자는 서식을 풀어 글자로 둔다
+        if let Some(s) = text_of(p) {
+            match text(s, true) {
                 Ok(()) => joined.push_str(s),
                 Err(why) => errors.push(format!("{at}: {why}")),
-            },
-            p => errors.push(format!(
-                "{at}: 코드에는 글자만 쓸 수 있어요. 멘션이나 파일 같은 조각은 글자로 바꿔 주세요. 받은 값 {}",
-                show(p)
-            )),
+            }
+            continue;
         }
+        errors.push(format!(
+            "{at}: 코드에는 글자만 쓸 수 있어요. 멘션이나 파일 같은 조각은 글자로 바꿔 주세요. 받은 값 {}",
+            show(p)
+        ));
     }
     of_text(&joined).as_array().cloned().unwrap_or_default()
 }
@@ -133,8 +210,7 @@ fn text(s: &str, breaks: bool) -> Result<(), &'static str> {
 }
 
 fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
-    const HELP: &str =
-        "글 조각은 글자이거나 user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요";
+    const HELP: &str = "글 조각은 글자이거나, s 와 서식(b, code)이 있는 객체이거나, user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요";
     let (Some((k, v)), 1) = (m.iter().next(), m.len()) else {
         return Err(HELP);
     };
@@ -163,15 +239,23 @@ fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
     }
 }
 
-/// 글자만. 페이지 참조는 제목으로 바꾼다
-pub fn plain(list: &[Value], title: &dyn Fn(&str) -> Option<String>) -> String {
+/// 글자만. 페이지 참조는 제목으로, 파일은 이름으로 바꾼다
+pub fn plain(
+    list: &[Value],
+    title: &dyn Fn(&str) -> Option<String>,
+    file: &dyn Fn(&str) -> Option<String>,
+) -> String {
     let mut out = String::new();
     for p in list {
         match p {
             Value::String(s) => out.push_str(s),
             Value::Object(m) => {
-                if let Some(t) = m.get("page").and_then(Value::as_str).and_then(title) {
+                if let Some((s, _)) = styled(m) {
+                    out.push_str(s);
+                } else if let Some(t) = m.get("page").and_then(Value::as_str).and_then(title) {
                     out.push_str(&t);
+                } else if let Some(n) = m.get("file").and_then(Value::as_str).and_then(file) {
+                    out.push_str(&n);
                 }
             }
             _ => {}

@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -278,6 +278,10 @@ fn bad_documents_are_rejected() {
         // 글 조각
         (block(r#"{"t":"text","c":"글"}"#), "조각의 목록"),
         (piece("3"), "글 조각이 아니에요"),
+        (piece(r#"{"s":"가","b":1}"#), "서식 있는 글자"),
+        (piece(r#"{"s":"가","i":true}"#), "서식 있는 글자"),
+        (piece(r#"{"s":3,"b":true}"#), "서식 있는 글자"),
+        (piece(r#"{"s":"가\u0000","b":true}"#), "제어 문자"),
         (piece("[]"), "글 조각이 아니에요"),
         (piece(r#""\u0000""#), "제어 문자"),
         (piece(r#""가\r나""#), "제어 문자"),
@@ -809,6 +813,45 @@ fn snapshot() -> Snapshot {
 }
 
 #[test]
+fn styled_text_is_stored_in_one_shape() {
+    let base = valid();
+    let mut files = files_of(&base);
+    files.insert(
+        "/pages/p_new.jsonl".into(),
+        page(r#"{"t":"text","c":[{"code":true,"s":"a","b":false},{"s":"b","code":true},{"s":"c"},"d",{"s":"","b":true},{"b":true,"s":"e","code":true}]}
+{"t":"code","c":[{"s":"x","b":true},"y"]}"#),
+    );
+    let docs = check(&files, Some(&base), &known()).unwrap();
+    let blocks: Vec<Value> = docs["/pages/p_new.jsonl"]
+        .lines()
+        .skip(1)
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(
+        blocks[0]["c"],
+        json!([{"s": "ab", "code": true}, "cd", {"s": "e", "b": true, "code": true}])
+    );
+    assert_eq!(
+        serde_json::to_string(&blocks[0]["c"][2]).unwrap(),
+        r#"{"s":"e","b":true,"code":true}"#
+    );
+    assert_eq!(blocks[1]["c"], json!(["xy"]));
+}
+
+#[test]
+fn search_finds_file_names() {
+    let s = snapshot();
+    let names = HashMap::from([("f1".to_string(), "자작나무 도면.png".to_string())]);
+    let found: Vec<String> = s
+        .search("견적서", &names)
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(found, ["p_work"]);
+    assert!(s.search("자작나무", &Default::default()).is_empty());
+}
+
+#[test]
 fn snapshot_answers_the_screens() {
     let s = snapshot();
     let tree = s.tree(&[]);
@@ -843,7 +886,7 @@ fn snapshot_answers_the_screens() {
     assert!(s.view("p_none").is_none());
 
     let found = |q: &str| -> Vec<String> {
-        s.search(q)
+        s.search(q, &Default::default())
             .iter()
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect()
@@ -853,7 +896,7 @@ fn snapshot_answers_the_screens() {
     assert_eq!(found("제주"), ["p_trip", "p_work"]);
     assert_eq!(found("상판"), ["p_work"]);
     assert_eq!(found("목재 창가"), ["p_work"]);
-    let snippet = s.search("상판")[0]["snippet"].clone();
+    let snippet = s.search("상판", &Default::default())[0]["snippet"].clone();
     let snippet = snippet.as_str().unwrap();
     assert!(snippet.starts_with("물푸레 상판 , 목재 "), "{snippet}");
     for none in ["f1", "b_w1", "2026-12", "없는낱말", "  "] {

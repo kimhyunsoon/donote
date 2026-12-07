@@ -170,6 +170,20 @@ pub fn ids() -> db::Result<HashSet<String>> {
         .collect())
 }
 
+/// 파일 id 와 이름. 검색에 쓴다
+pub fn names() -> db::Result<std::collections::HashMap<String, String>> {
+    let rows = db::all(&db::conn(), "SELECT id, name FROM files", &[])?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| {
+            Some((
+                db::text(r, "id")?.to_string(),
+                db::text(r, "name")?.to_string(),
+            ))
+        })
+        .collect())
+}
+
 /// 나중에 올린 것부터
 pub fn all() -> db::Result<Vec<Row>> {
     let sql = format!("SELECT {SHOWN} FROM files ORDER BY created_at DESC, rowid DESC");

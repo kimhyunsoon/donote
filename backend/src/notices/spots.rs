@@ -180,9 +180,9 @@ pub fn mentions(doc: &Doc) -> Vec<Mention> {
 }
 
 fn near(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.trim().to_string(),
-        v => v.to_string(),
+    match crate::docs::content::text_of(v) {
+        Some(s) => s.trim().to_string(),
+        None => v.to_string(),
     }
 }
 

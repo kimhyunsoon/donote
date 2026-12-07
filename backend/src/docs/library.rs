@@ -1,5 +1,5 @@
 //! 한 시점의 문서를 화면에 줄 모양으로 바꾼다
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
@@ -486,9 +486,10 @@ impl Snapshot {
     }
 
     /// 검색에 쓰는 글자만. 블럭 하나, 행 하나가 한 줄이다
-    fn plain(&self, page: &Page) -> String {
+    fn plain(&self, page: &Page, files: &HashMap<String, String>) -> String {
         let title = |id: &str| self.page(id).map(|p| p.title.clone());
-        let text = |list: &[Value]| content::plain(list, &title).replace('\n', " ");
+        let file = |id: &str| files.get(id).cloned();
+        let text = |list: &[Value]| content::plain(list, &title, &file).replace('\n', " ");
         let mut lines = vec![];
         for b in &page.blocks {
             match owned(b) {
@@ -505,14 +506,18 @@ impl Snapshot {
                 }
                 Some(_) => {}
                 None if kind_of(b) == "pageref" => {}
+                None if kind_of(b) == "file" => {
+                    let name = b.get("file").and_then(Value::as_str).and_then(file);
+                    lines.extend(name);
+                }
                 None => lines.push(text(content::list(b, "c"))),
             }
         }
         lines.join("\n")
     }
 
-    /// 띄어 쓴 낱말이 모두 들어 있는 페이지. 제목에서 찾은 것이 먼저다
-    pub fn search(&self, query: &str) -> Vec<Value> {
+    /// 띄어 쓴 낱말이 모두 들어 있는 페이지. 제목에서 찾은 것이 먼저다. 파일은 files(id → 이름)의 이름으로 찾는다
+    pub fn search(&self, query: &str, files: &HashMap<String, String>) -> Vec<Value> {
         let words: Vec<Vec<char>> = paths::nfc(query).split_whitespace().map(fold).collect();
         if words.is_empty() {
             return vec![];
@@ -521,7 +526,7 @@ impl Snapshot {
         for d in self.docs.values() {
             let Some(page) = d.page() else { continue };
             let title = fold(&page.title);
-            let plain: Vec<char> = self.plain(page).chars().collect();
+            let plain: Vec<char> = self.plain(page, files).chars().collect();
             let body = fold(&plain.iter().collect::<String>());
             let in_title = words.iter().all(|w| find(&title, w).is_some());
             let found = words

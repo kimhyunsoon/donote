@@ -97,8 +97,14 @@ async fn page(req: Req) -> HResult {
 
 async fn search(req: Req) -> HResult {
     let q = req.query_str("q").unwrap_or("").to_string();
-    let now = blocking(pending::current).await.map_err(internal)?;
-    Ok(Reply::ok(json!({ "results": now.search(&q) })))
+    let results = blocking(move || {
+        let now = pending::current()?;
+        let names = crate::files::names()?;
+        Ok(json!(now.search(&q, &names)))
+    })
+    .await
+    .map_err(internal)?;
+    Ok(Reply::ok(json!({ "results": results })))
 }
 
 /// 저장한 뒤의 페이지로 응답한다
