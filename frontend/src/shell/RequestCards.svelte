@@ -7,7 +7,7 @@
   import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
   import { requests } from '../stores/requests.svelte';
-  import { href } from '../stores/route.svelte';
+  import { href, router } from '../stores/route.svelte';
   import AnswerCard from '../ui/AnswerCard.svelte';
   import RequestBox from '../ui/RequestBox.svelte';
   import ResultCard from '../ui/ResultCard.svelte';
@@ -29,7 +29,6 @@
   );
   const list = $derived<Job[]>([...requests.cards, ...going]);
 
-  let reverting = $state<number | null>(null);
   let over = $state(false);
   let height = $state(0);
 
@@ -49,10 +48,12 @@
 
   const phaseOf = (j: Job): string => (isActive(j) ? 'going' : j.status === 'done' ? (j.changed ? 'changed' : 'answer') : 'failed');
 
-  async function revert(j: Job): Promise<void> {
-    reverting = j.id;
-    await requests.revert(j);
-    reverting = null;
+  // 진행 중이거나 문서를 고친 카드는 누르면 요청한 페이지로 간다. 카드 안의 단추는 제 일만 한다
+  const linked = (j: Job): boolean => j.page !== null && (isActive(j) || (j.status === 'done' && j.changed));
+
+  function open(e: MouseEvent, j: Job): void {
+    if (j.page === null || (e.target as HTMLElement).closest('button')) return;
+    router.go({ name: 'page', id: j.page.id });
   }
 
   function follow(j: Job): void {
@@ -72,7 +73,8 @@
   onfocusout={() => (over = false)}
 >
   {#each list as j (j.id)}
-    <div class="card" animate:flip={{ duration: duration('--t') }} out:leave={{ kind: 'toast' }}>
+    <!-- svelte-ignore a11y_click_events_have_key_events -->
+    <div class="card" class:linked={linked(j)} onclick={linked(j) ? (e) => open(e, j) : undefined} animate:flip={{ duration: duration('--t') }} out:leave={{ kind: 'toast' }}>
       <!-- 진행이 결과로 바뀌면 새 카드가 옅게 나타난다 -->
       {#key phaseOf(j)}<div in:fade>
       {#if isActive(j)}
@@ -88,7 +90,7 @@
           onclose={() => requests.dismiss(j.id)}
         />
       {:else if j.status === 'done'}
-        <ResultCard message={j.reply || '문서를 고쳤어요.'} note={keptNote(j)} action="되돌리기" busy={reverting === j.id} onaction={() => void revert(j)} onclose={() => requests.dismiss(j.id)} />
+        <ResultCard message={j.reply || '문서를 고쳤어요.'} note={keptNote(j)} onclose={() => requests.dismiss(j.id)} />
       {:else}
         <ResultCard message={j.error ?? '요청을 끝내지 못했어요.'} note={j.prompt} bad action={claude.blocked ? undefined : '다시 하기'} onaction={() => void requests.retry(j)} onclose={() => requests.dismiss(j.id)} />
       {/if}
@@ -102,5 +104,6 @@
   .going { padding: 0; }
   .going :global(.box) { border: 0; border-radius: var(--r2); background: none; }
   .prompt { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-menu); }
+  .linked { cursor: pointer; }
   .card { animation: toast-in var(--t-pop) var(--ease-pop); }
 </style>

@@ -11,7 +11,7 @@
     action?: string;
     /** 누른 일을 하는 중 */
     busy?: boolean;
-    onaction: () => void;
+    onaction?: () => void;
     onclose: () => void;
   }
   let { message, note = '', bad = false, action, busy = false, onaction, onclose }: Props = $props();
