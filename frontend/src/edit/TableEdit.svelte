@@ -108,7 +108,8 @@
 {:else}
   <div class="table">
     <div class="bar" bind:this={bar}>
-      <Segmented round label="보기" options={[{ value: 'table', label: '표' }, { value: 'calendar', label: '캘린더', disabled: !dated }]} value={block.view} onchange={(v) => void show(v)} />
+      <!-- 캘린더는 날짜 열이 있어야 볼 수 있어 그 전에는 보기 고르기를 두지 않는다 -->
+      {#if dated}<Segmented round label="보기" options={[{ value: 'table', label: '표' }, { value: 'calendar', label: '캘린더' }]} value={block.view} onchange={(v) => void show(v)} />{/if}
       <span class="grow"></span>
       {#if cols.length > 0}
         <!-- 필터를 줄 열이 하나면 바로 그 필터를 연다 -->
@@ -123,7 +124,7 @@
           >{#if used > 0}<span class="num used">{used}</span>{/if}</Button
         >
       {/if}
-      {#if block.view === 'table'}
+      {#if block.view === 'table' || !dated}
         <Button variant="ghost" icon="columns-plus-right" aria-label="열 추가" title="열 추가" aria-haspopup="menu" aria-expanded={open?.what === 'add'} onclick={(e) => toggle({ what: 'add' }, e.currentTarget)} />
       {/if}
     </div>
