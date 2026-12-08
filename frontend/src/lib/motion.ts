@@ -51,9 +51,9 @@ export function fade(_: Element): TransitionConfig {
 
 let drawn = false;
 
-/** 다른 페이지나 홈으로 가면 본문이 옅게 나타난다. 앱을 처음 그릴 때와 now 일 때는 그대로다. in:arrive|global 로 쓴다 */
-export function arrive(node: Element, { now = false }: { now?: boolean } = {}): TransitionConfig {
-  if (!drawn || now) {
+/** 다른 페이지나 홈으로 가면 본문이 옅게 나타난다. 앱을 처음 그릴 때는 그대로다. in:arrive|global 로 쓴다 */
+export function arrive(node: Element): TransitionConfig {
+  if (!drawn) {
     drawn = true;
     return { duration: 0 };
   }

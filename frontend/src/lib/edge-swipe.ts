@@ -1,6 +1,4 @@
-// 가장자리 좌우 스와이프로 뒤로, 앞으로 가기 (iOS 홈 화면 앱에는 기본 동작이 없다). 열린 창이 있으면 뒤로 가기 대신 그 창을 닫는다
-import { closeTop } from './modal';
-
+// 가장자리 좌우 스와이프로 뒤로, 앞으로 가기 (iOS 홈 화면 앱에는 기본 동작이 없다)
 // 화면 안쪽에서 시작하는 스와이프는 목록과 표의 스크롤이 쓰므로 무시한다
 const EDGE = 20;
 const DISTANCE = 70;
@@ -27,9 +25,7 @@ export function edgeSwipe(): () => void {
     const dx = t.clientX - startX;
     const dy = t.clientY - startY;
     if (Math.abs(dx) < DISTANCE || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-    if (from === 'left' && dx > 0) {
-      if (!closeTop()) history.back();
-    }
+    if (from === 'left' && dx > 0) history.back();
     else if (from === 'right' && dx < 0) history.forward();
   };
 

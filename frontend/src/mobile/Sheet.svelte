@@ -2,7 +2,6 @@
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
   import { duration, easing, glide, settledTop } from '../lib/motion';
-  import { router } from '../stores/route.svelte';
   import { sheets } from './sheets.svelte';
 
   interface Props {
@@ -40,7 +39,7 @@
     if (done) return;
     done = true;
     onclosed();
-    if (next !== null) router.open(next);
+    if (next !== null) location.hash = next;
   }
 
   // 여는 것과 닫는 것은 같은 길이로 움직이고, 여는 도중에 닫으면 그 자리에서 돌아간다
@@ -69,19 +68,14 @@
     was = now;
   }
 
-  /** 뒤 화면을 막았다 */
-  let blocking = false;
-
   onMount(() => {
+    sheets.count += 1;
     // 쓰던 글 칸은 시트 뒤에서 막히므로 미리 놓는다. 그러면 자판이 시트가 오르는 동안 내려간다
     const active = document.activeElement;
     if (active instanceof HTMLElement && !overlay?.contains(active)) active.blur();
     // 다 열린 뒤에는 연 움직임을 풀어야 손잡이를 끄는 자리가 보인다
-    // 뒤 화면을 막는 일은 긴 페이지에서 한 프레임을 넘겨 오르는 시트가 걸린다. 오르는 동안은 어두운 덮개가 누르기를 막으므로 다 오른 뒤에 막는다
     void slide(true).then(() => {
       if (closing) return;
-      blocking = true;
-      sheets.count += 1;
       for (const a of [...(panel?.getAnimations() ?? []), ...(shade?.getAnimations() ?? [])]) if (a.id === 'sheet') a.cancel();
     });
     modal = pushModal(() => {
@@ -108,7 +102,7 @@
     });
     if (panel) grown.observe(panel);
     return () => {
-      if (blocking) sheets.count -= 1;
+      sheets.count -= 1;
       modal?.release();
       vv?.removeEventListener('resize', moved);
       grown.disconnect();
@@ -117,7 +111,7 @@
     };
   });
 
-  /** 닫기 요청은 한 번만 보낸다 */
+  /** 닫기 요청은 한 번만 보낸다. 두 번 보내면 히스토리가 두 칸 돌아간다 */
   let asked = false;
   export function close(): void {
     if (asked) return;
@@ -131,7 +125,7 @@
     return { destroy: () => node.remove() };
   }
 
-  // 안의 링크는 시트가 다 내려간 뒤에 옮겨 간다
+  // 시트가 히스토리 한 칸을 쓰므로, 안의 링크는 시트가 닫힌 뒤에 옮겨 간다
   function follow(e: MouseEvent): void {
     const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#"]');
     if (!link) return;

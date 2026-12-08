@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { duration } from '../lib/motion';
   import Settings from '../shell/Settings.svelte';
   import PageTree from '../shell/tree/PageTree.svelte';
@@ -21,7 +21,7 @@
   /** 손가락을 따라가는 동안의 자리(px). 놓으면 null */
   let offset = $state<number | null>(null);
 
-  /** 시트가 다 내려간 뒤에 옮겨 간다 */
+  /** 시트가 히스토리 한 칸을 쓰므로 닫힌 뒤에 옮겨 간다 */
   function away(run: () => void): void {
     then = run;
     sheet?.close();
@@ -34,15 +34,10 @@
     run?.();
   }
 
-  // 지금 페이지가 트리 안쪽에 있어도 열면 보이게 한다. 시트가 오르기 전에 트리 칸만 굴린다. 오르는 도중에 굴리거나 시트를 감싼 칸까지 굴리면 시트가 걸려 보인다
+  // 지금 페이지가 트리 안쪽에 있어도 열면 보이게 한다
   onMount(() => {
     if (prefs.sheet !== 'tree') return;
-    const at = view?.querySelector<HTMLElement>('[aria-current="page"]');
-    const pane = at?.closest<HTMLElement>('.pane');
-    if (!at || !pane) return;
-    const box = pane.getBoundingClientRect();
-    const r = at.getBoundingClientRect();
-    pane.scrollTop += r.top - box.top - (pane.clientHeight - r.height) / 2;
+    void tick().then(() => requestAnimationFrame(() => view?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'center' })));
   });
 
   /** 시트 안에서 좌우로 밀어 쪽을 넘긴다. 위아래는 그 쪽을 굴리고, 트리를 끄는 동안에는 넘기지 않는다 */

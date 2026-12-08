@@ -16,59 +16,39 @@ export function href(r: Route): string {
   return `#/page/${r.id}`;
 }
 
-/** 지나온 칸에 붙이는 번호 */
-let last = 0;
+/** 히스토리 칸에 붙이는 번호. 다시 켜도 앞의 것과 겹치지 않는다 */
+let last = Date.now();
 
 /** 화면을 옮기기 직전에 부른다. back 은 뒤로 가기나 앞으로 가기로 이미 지나온 칸에 온 것이다 */
 export type Move = (from: number, to: number, back: boolean) => void;
 
-interface Step {
-  entry: number;
-  hash: string;
-}
-
 class Router {
   current = $state<Route>({ name: 'home' });
-  /** 지나온 주소의 차례와 지금 자리. iOS 홈 화면 앱은 화면을 옮기며 히스토리를 고치면 문서를 다시 불러오므로, 히스토리는 건드리지 않고 따로 적는다 */
-  #trail: Step[] = [{ entry: ++last, hash: location.hash }];
-  #at = 0;
-  /** 앱이 새로 옮겨 가는 중. 지나온 주소와 같아도 새 칸이다 */
-  #fresh: 'push' | 'replace' | null = null;
+  /** 지금 히스토리 칸의 번호 */
+  #entry = 0;
   #moves: Move[] = [];
 
   constructor() {
+    this.#mark();
     this.current = parse(location.hash);
-    // 앱 안의 링크를 누른 것은 새로 옮겨 가는 것이다. 링크가 막혔으면 그 일을 맡은 곳이 open 으로 옮긴다
-    window.addEventListener('click', (e) => {
-      const link = e.target instanceof Element ? e.target.closest('a[href^="#"]') : null;
-      if (link && !e.defaultPrevented) this.#mark(link.getAttribute('href') ?? '', 'push');
-    });
     window.addEventListener('hashchange', () => {
-      const from = this.#trail[this.#at]?.entry ?? 0;
-      const back = this.#step(location.hash);
-      for (const move of this.#moves) move(from, this.#trail[this.#at]?.entry ?? 0, back);
+      const from = this.#entry;
+      const back = this.#mark();
+      for (const move of this.#moves) move(from, this.#entry, back);
       this.current = parse(location.hash);
     });
   }
 
-  /** 바뀐 주소로 자리를 옮긴다. 바로 앞이나 뒤의 칸과 같으면 그리로 돌아간 것으로 본다. 돌아갔으면 참 */
-  #step(hash: string): boolean {
-    const fresh = this.#fresh;
-    this.#fresh = null;
-    if (fresh === null && this.#trail[this.#at - 1]?.hash === hash) {
-      this.#at -= 1;
+  /** 지금 칸의 번호를 읽고, 처음 온 칸이면 번호를 붙인다. 지나온 칸이면 참 */
+  #mark(): boolean {
+    const at: unknown = history.state?.entry;
+    if (typeof at === 'number') {
+      this.#entry = at;
       return true;
     }
-    if (fresh === null && this.#trail[this.#at + 1]?.hash === hash) {
-      this.#at += 1;
-      return true;
-    }
-    const step = { entry: ++last, hash };
-    if (fresh === 'replace') this.#trail[this.#at] = step;
-    else {
-      this.#trail = [...this.#trail.slice(0, this.#at + 1), step];
-      this.#at += 1;
-    }
+    last = Math.max(Date.now(), last + 1);
+    this.#entry = last;
+    history.replaceState({ ...history.state, entry: last }, '');
     return false;
   }
 
@@ -78,24 +58,12 @@ class Router {
   }
 
   go(r: Route): void {
-    this.open(href(r));
-  }
-
-  /** 이 주소로 새로 옮겨 간다 */
-  open(hash: string): void {
-    this.#mark(hash, 'push');
-    location.hash = hash;
-  }
-
-  #mark(hash: string, how: 'push' | 'replace'): void {
-    if (location.hash !== hash) this.#fresh = how;
+    location.hash = href(r);
   }
 
   /** 지금 주소를 남기지 않고 옮긴다 */
   replace(r: Route): void {
-    const to = href(r);
-    this.#mark(to, 'replace');
-    location.replace(to);
+    location.replace(href(r));
   }
 
   reset(): void {

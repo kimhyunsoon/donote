@@ -22,7 +22,7 @@
   }
 </script>
 
-<!-- 창이 닫힌 뒤에 옮겨 간다 -->
+<!-- 닫기가 히스토리 한 칸을 되돌리므로 다 닫힌 뒤에 옮겨 간다 -->
 <Modal bind:this={modal} label="지울 수 없는 페이지" onclosed={closed}>
   <h3 class="disp">아직 지울 수 없어요</h3>
   <p class="sub">이 페이지나 안쪽 페이지를 참조하는 곳이 있어요. 참조를 먼저 지워 주세요.</p>

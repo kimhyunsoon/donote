@@ -5,9 +5,6 @@ import { randomEmoji } from '../icons/emoji';
 import { Editor } from './editor.svelte';
 import { library } from './library.svelte';
 
-/** 다 저장하고 떠난 페이지를 이만큼 남겨 둔다 */
-const RECENT = 8;
-
 // 연 페이지는 틀 바깥에 둔다. 틀이 바뀌어도 다시 불러오지 않고, 보내지 못한 글도 남는다
 class Pages {
   id = $state<string | null>(null);
@@ -21,10 +18,6 @@ class Pages {
   #scratch = new Set<string>();
   #broken = $state.raw<Page | null>(null);
   #kept = new Map<string, Editor>();
-  /** 다 저장하고 떠난 페이지. 다시 열면 받기를 기다리지 않고 바로 그린 뒤 새 내용을 받는다 */
-  #recent = new Map<string, Editor>();
-  /** 지금 페이지를 받기를 기다리지 않고 바로 그렸다 */
-  instant = false;
   #leaving: Promise<unknown> = Promise.resolve();
   #seq = 0;
 
@@ -38,8 +31,7 @@ class Pages {
     if (this.id === id && this.state !== 'error') return;
     this.leave();
     this.id = id;
-    const kept = this.#kept.get(id) ?? this.#revive(id);
-    this.instant = kept !== undefined;
+    const kept = this.#kept.get(id);
     this.editor = kept ?? null;
     this.state = kept ? 'ready' : 'loading';
     await this.#fetch(id);
@@ -68,26 +60,7 @@ class Pages {
       await api(`/api/pages/${e.id}/leave`, { method: 'POST' }).catch(() => (e.touched = true));
     }
     // 다시 열었거나 보내지 못한 글이 있으면 둔다
-    if (done && this.editor !== e && this.#kept.get(e.id) === e) this.#rest(e);
-  }
-
-  #rest(e: Editor): void {
-    this.#kept.delete(e.id);
-    this.#recent.delete(e.id);
-    this.#recent.set(e.id, e);
-    for (const [id, old] of this.#recent) {
-      if (this.#recent.size <= RECENT) break;
-      this.#recent.delete(id);
-      old.close();
-    }
-  }
-
-  #revive(id: string): Editor | undefined {
-    const e = this.#recent.get(id);
-    if (!e) return undefined;
-    this.#recent.delete(id);
-    this.#kept.set(id, e);
-    return e;
+    if (done && this.editor !== e && this.#kept.get(e.id) === e) this.#forget(e.id);
   }
 
   /** 떠난 페이지에서 올리던 것을 모두 놓았다 */
@@ -98,8 +71,6 @@ class Pages {
   #forget(id: string): void {
     this.#kept.get(id)?.close();
     this.#kept.delete(id);
-    this.#recent.get(id)?.close();
-    this.#recent.delete(id);
   }
 
   /** 떠난 페이지의 저장이 끝날 때까지 */
@@ -243,7 +214,7 @@ class Pages {
 
   clear(): void {
     this.#seq += 1;
-    for (const id of [...this.#kept.keys(), ...this.#recent.keys()]) this.#forget(id);
+    for (const id of [...this.#kept.keys()]) this.#forget(id);
     this.id = null;
     this.editor = null;
     this.#broken = null;
