@@ -21,7 +21,7 @@
   /** 손가락을 따라가는 동안의 자리(px). 놓으면 null */
   let offset = $state<number | null>(null);
 
-  /** 시트가 히스토리 한 칸을 쓰므로 닫힌 뒤에 옮겨 간다 */
+  /** 시트가 다 내려간 뒤에 옮겨 간다 */
   function away(run: () => void): void {
     then = run;
     sheet?.close();

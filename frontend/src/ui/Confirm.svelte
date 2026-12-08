@@ -7,7 +7,7 @@
   let yes = false;
 </script>
 
-<!-- 닫기가 히스토리 한 칸을 되돌리므로 다 닫힌 뒤에 답을 준다 -->
+<!-- 창이 닫힌 뒤에 답을 준다 -->
 {#if confirm.question}
   <Modal
     bind:this={modal}
