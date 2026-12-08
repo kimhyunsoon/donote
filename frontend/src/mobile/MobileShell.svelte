@@ -83,7 +83,7 @@
   const view = $derived(router.current);
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
 
-  // 창이 히스토리 한 칸을 쓰므로 다른 것은 창이 닫힌 뒤에 한다
+  // 다른 것은 창이 다 내려간 뒤에 한다
   let picked: Notice | null = null;
   let after: DockId | null = null;
 

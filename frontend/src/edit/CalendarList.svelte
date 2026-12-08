@@ -198,7 +198,7 @@
   {/key}
 {/if}
 
-<!-- 행이 사라져도 시트는 스스로 닫혀야 히스토리 칸이 남지 않는다 -->
+<!-- 행이 사라져도 시트는 스스로 내려가며 닫힌다 -->
 {#if open}
   <Sheet bind:this={sheet} title={(opened && nameOfRow(table, opened, editor.page)) || '이름 없음'} onclosed={closed}>
     {#if opened}
