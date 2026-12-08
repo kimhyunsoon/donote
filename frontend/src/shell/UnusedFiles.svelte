@@ -59,6 +59,9 @@
         </li>
       {/each}
     </ul>
+  {:else}
+    <!-- 받는 동안에도 한 줄 자리를 두어, 이 칸을 품은 시트가 오르는 도중에 자라지 않게 한다 -->
+    <p class="sub" aria-hidden="true">&nbsp;</p>
   {/if}
 </section>
 
