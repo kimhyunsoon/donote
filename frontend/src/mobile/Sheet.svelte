@@ -68,14 +68,19 @@
     was = now;
   }
 
+  /** 뒤 화면을 막았다 */
+  let blocking = false;
+
   onMount(() => {
-    sheets.count += 1;
     // 쓰던 글 칸은 시트 뒤에서 막히므로 미리 놓는다. 그러면 자판이 시트가 오르는 동안 내려간다
     const active = document.activeElement;
     if (active instanceof HTMLElement && !overlay?.contains(active)) active.blur();
     // 다 열린 뒤에는 연 움직임을 풀어야 손잡이를 끄는 자리가 보인다
+    // 뒤 화면을 막는 일은 긴 페이지에서 한 프레임을 넘겨 오르는 시트가 걸린다. 오르는 동안은 어두운 덮개가 누르기를 막으므로 다 오른 뒤에 막는다
     void slide(true).then(() => {
       if (closing) return;
+      blocking = true;
+      sheets.count += 1;
       for (const a of [...(panel?.getAnimations() ?? []), ...(shade?.getAnimations() ?? [])]) if (a.id === 'sheet') a.cancel();
     });
     modal = pushModal(() => {
@@ -102,7 +107,7 @@
     });
     if (panel) grown.observe(panel);
     return () => {
-      sheets.count -= 1;
+      if (blocking) sheets.count -= 1;
       modal?.release();
       vv?.removeEventListener('resize', moved);
       grown.disconnect();
