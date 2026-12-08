@@ -2,6 +2,7 @@
   import { onMount, type Snippet } from 'svelte';
   import { pushModal, type Modal } from '../lib/modal';
   import { duration, easing, glide, settledTop } from '../lib/motion';
+  import { router } from '../stores/route.svelte';
   import { sheets } from './sheets.svelte';
 
   interface Props {
@@ -39,7 +40,7 @@
     if (done) return;
     done = true;
     onclosed();
-    if (next !== null) location.hash = next;
+    if (next !== null) router.open(next);
   }
 
   // 여는 것과 닫는 것은 같은 길이로 움직이고, 여는 도중에 닫으면 그 자리에서 돌아간다

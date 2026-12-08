@@ -3,6 +3,7 @@ import { mount } from 'svelte';
 import App from './App.svelte';
 import { shareToken, startSharing } from './lib/share';
 import ShareApp from './share/ShareApp.svelte';
+import { router } from './stores/route.svelte';
 
 const target = document.getElementById('app')!;
 const token = shareToken(location.hash);
@@ -27,5 +28,5 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 // 알림을 눌러 이 화면으로 돌아왔다
 navigator.serviceWorker?.addEventListener('message', (e: MessageEvent<{ open?: unknown }>) => {
   const { open } = e.data;
-  if (typeof open === 'string' && /^#\/(notice\/\d+)?$/.test(open)) location.hash = open;
+  if (typeof open === 'string' && /^#\/(notice\/\d+)?$/.test(open)) router.open(open);
 });
