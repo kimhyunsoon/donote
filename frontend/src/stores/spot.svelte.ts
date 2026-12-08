@@ -22,6 +22,11 @@ class Spots {
     else router.go({ name: 'page', id: page });
   }
 
+  /** 주소는 옮기지 않고, 그 페이지가 열리면 비추지 않고 그 자리를 보인다 */
+  expect(page: string, block: string, dy: number): void {
+    this.#wanted = { page, spot: { block }, quiet: true, dy };
+  }
+
   /** 열린 페이지에 찾아갈 곳이 있으면 보인다 */
   async show(): Promise<void> {
     const w = this.#wanted;

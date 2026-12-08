@@ -35,7 +35,8 @@ export function pushModal(onClose: () => void): Modal {
   last = Math.max(Date.now(), last + 1);
   const entry: Entry = { key: last, close: onClose };
   stack.push(entry);
-  history.pushState({ modal: entry.key }, '');
+  // 화면의 히스토리 칸 번호를 이어받아, 창 위에서 다른 화면으로 갔다가 돌아와도 같은 화면으로 안다
+  history.pushState({ ...history.state, modal: entry.key }, '');
   return {
     isTop: () => stack.at(-1) === entry,
     requestClose: () => {

@@ -86,12 +86,13 @@ class Places {
   }
 }
 
-function spot(): { block: string; dy: number } | null {
+/** 쓰는 블럭이 있으면 그것, 없으면 화면 위에 보이는 블럭과 그 블럭이 화면 위로 넘어간 만큼. focus 가 거짓이면 쓰는 블럭은 보지 않는다 */
+export function spot(focus = true): { block: string; dy: number } | null {
   const first = document.querySelector<HTMLElement>('main [data-block]');
   const scroller = first?.closest<HTMLElement>('[data-scroll]');
   if (!first || !scroller) return null;
   const top = scroller.getBoundingClientRect().top + (parseFloat(getComputedStyle(scroller).scrollPaddingTop) || 0);
-  const focused = document.activeElement?.closest<HTMLElement>('main [data-block]');
+  const focused = focus ? document.activeElement?.closest<HTMLElement>('main [data-block]') : null;
   const at = focused ?? [...document.querySelectorAll<HTMLElement>('main [data-block]')].find((b) => b.getBoundingClientRect().bottom > top);
   if (!at?.dataset.block) return null;
   return { block: at.dataset.block, dy: focused ? 0 : Math.round(top - at.getBoundingClientRect().top) };

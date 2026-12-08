@@ -12,6 +12,7 @@
   import { notices } from './stores/notices.svelte';
   import { pages } from './stores/pages.svelte';
   import { places } from './stores/place.svelte';
+  import './stores/back-place';
   import { push } from './stores/push.svelte';
   import { router } from './stores/route.svelte';
   import { session } from './stores/session.svelte';
