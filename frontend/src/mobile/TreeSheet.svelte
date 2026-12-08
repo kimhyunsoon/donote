@@ -109,7 +109,7 @@
       <Segmented round label="페이지와 설정" options={[{ value: 'tree', label: NAMES.tree }, { value: 'settings', label: NAMES.settings }]} value={prefs.sheet} onchange={(v) => prefs.setSheet(v)} />
     </div>
   {/snippet}
-  <div class="view" data-swipe bind:this={view} use:swipe>
+  <div class="view" bind:this={view} use:swipe>
     <div class="track" class:second={prefs.sheet === 'settings'} class:held={offset !== null} class:slow style:transform={offset !== null ? `translateX(${offset}px)` : undefined}>
       <div class="pane" inert={prefs.sheet !== 'tree' && offset === null}><PageTree drag {away} /></div>
       <div class="pane" inert={prefs.sheet !== 'settings' && offset === null}><Settings grouped /></div>

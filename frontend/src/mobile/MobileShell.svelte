@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { edgeSwipe } from '../lib/edge-swipe';
   import { keyboardUp, trackVisualViewport, typing } from '../lib/visual-viewport';
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf, siblingsOf } from '../shell/crumbs';
@@ -54,7 +53,7 @@
   });
 
   onMount(() => {
-    const stops = [edgeSwipe(), trackVisualViewport()];
+    const stops = [trackVisualViewport()];
     const vv = window.visualViewport;
     vv?.addEventListener('resize', look);
     document.addEventListener('focusin', look);
