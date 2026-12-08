@@ -110,7 +110,7 @@
 </div>
 
 <div class="float">
-  <RequestCards onfollow={() => (panel = 'ai')} />
+  <RequestCards onfollow={() => (panel = 'ai')} quiet={panel === 'ai'} />
   <UploadCard />
 </div>
 

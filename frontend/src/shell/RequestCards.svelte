@@ -12,15 +12,20 @@
   import RequestBox from '../ui/RequestBox.svelte';
   import ResultCard from '../ui/ResultCard.svelte';
 
-  /** 이어서 요청할 창을 연다 */
-  let { onfollow }: { onfollow: () => void } = $props();
+  interface Props {
+    /** 이어서 요청할 창을 연다 */
+    onfollow: () => void;
+    /** AI 창이 진행 중인 요청을 보여 주는 동안에는 진행 카드를 띄우지 않는다 */
+    quiet?: boolean;
+  }
+  let { onfollow, quiet = false }: Props = $props();
 
   /** 바뀐 것을 알리는 카드는 이만큼 뒤에 닫힌다 */
   const SHOWN = 15_000;
 
   // 열린 페이지의 블럭에 보이는 것은 뺀다
   const going = $derived(
-    requests.active.filter((j) => requests.isMine(j.id) && !(j.block !== null && pages.editor?.get(j.block) !== undefined)),
+    quiet ? [] : requests.active.filter((j) => requests.isMine(j.id) && !(j.block !== null && pages.editor?.get(j.block) !== undefined)),
   );
   const list = $derived<Job[]>([...requests.cards, ...going]);
 
