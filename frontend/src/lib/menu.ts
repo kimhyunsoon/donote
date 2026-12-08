@@ -12,6 +12,8 @@ export interface MenuItem {
   image?: string;
   /** 오른쪽에 흐리게 보이는 글 */
   end?: string;
+  /** 이름 아래 오른쪽에 흐리게 보이는 글. 이름이 길어도 이름과 섞여 줄바꿈되지 않는다 */
+  under?: string;
   /** 오른쪽에 보이는 단축키 */
   key?: string;
   danger?: boolean;

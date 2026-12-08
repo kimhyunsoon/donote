@@ -72,7 +72,7 @@
       onclick={() => onpick(item.id)}
     >
       {#if item.image}<img src={item.image} alt="" loading="lazy" draggable="false" onerror={(e) => (e.currentTarget as HTMLElement).style.setProperty('visibility', 'hidden')} />{:else if item.emoji !== undefined}<Emoji of={item.emoji} />{:else if item.icon}<Icon name={item.icon} />{/if}
-      <span class="name">{#if item.color}<Tag kind={{ name: item.label, color: item.color }} />{:else}{item.label}{/if}</span>
+      <span class="name">{#if item.color}<Tag kind={{ name: item.label, color: item.color }} />{:else}{item.label}{/if}{#if item.under}<span class="under">{item.under}</span>{/if}</span>
       {#if item.checked}<Icon name="check" size={17} />{/if}
       {#if item.key}<span class="key">{item.key}</span>{:else if item.end}<span class="end num">{item.end}</span>{/if}
     </button>
@@ -88,6 +88,7 @@
   .danger { color: var(--danger); }
   .name { flex: 1; min-width: 0; }
   img { width: 30px; height: 30px; margin: -3px -5px; border-radius: var(--rc); object-fit: cover; background: var(--panel); flex-shrink: 0; }
+  .under { display: block; margin-top: 2px; text-align: right; color: var(--sub); font-size: var(--fs-small); overflow-wrap: anywhere; }
   .end { color: var(--sub); font-size: var(--fs-small); white-space: nowrap; }
   .empty { padding: 8px 10px; color: var(--sub); font-size: var(--fs-menu); }
   /* 마우스를 올린 항목만 옅게 바뀐다. 키보드로 고른 항목은 바로 바뀐다 */

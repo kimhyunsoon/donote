@@ -37,7 +37,7 @@
     return nodes
       .filter((n) => !without?.includes(n.id))
       .flatMap((n) => {
-        const item = { id: n.id, label: titleOf(n), emoji: iconOf(n), end: path.join(' / ') };
+        const item = { id: n.id, label: titleOf(n), emoji: iconOf(n), under: path.join(' / ') };
         const rest = list(n.children, [...path, titleOf(n)]);
         return n.broken || n.id === except ? rest : [{ node: n, item }, ...rest];
       });
