@@ -12,6 +12,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import type { MenuItem } from '../lib/menu';
+  import { router } from '../stores/route.svelte';
   import Emoji from './Emoji.svelte';
   import Icon from './Icon.svelte';
   import Logo from './Logo.svelte';
@@ -54,7 +55,7 @@
   function pick(id: string): void {
     open = null;
     const to = siblings.find((c) => c.id === id);
-    if (to?.href && !to.on) location.hash = to.href;
+    if (to?.href && !to.on) router.open(to.href);
   }
 
   // 폭이 바뀌거나 경로가 바뀌면 다 보였을 때 잘리는지 다시 잰다
@@ -81,7 +82,7 @@
   function pickHidden(i: string): void {
     open = null;
     const to = hidden[Number(i)];
-    if (to?.href) location.hash = to.href;
+    if (to?.href) router.open(to.href);
   }
 </script>
 

@@ -1,3 +1,6 @@
+import { closeAll } from '../lib/modal';
+import { settle } from '../lib/motion';
+
 // 주소(해시)는 두 틀이 함께 쓴다. 모든 주소는 두 틀에서 모두 그려진다
 export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number };
 
@@ -24,6 +27,8 @@ export type Move = (from: number, to: number, back: boolean) => void;
 
 class Router {
   current = $state<Route>({ name: 'home' });
+  /** 마지막 이동이 뒤로 가기나 앞으로 가기로 지나온 칸에 온 것인지 */
+  returning = false;
   /** 지금 히스토리 칸의 번호 */
   #entry = 0;
   #moves: Move[] = [];
@@ -35,6 +40,7 @@ class Router {
       const from = this.#entry;
       const back = this.#mark();
       for (const move of this.#moves) move(from, this.#entry, back);
+      this.returning = back;
       this.current = parse(location.hash);
     });
   }
@@ -58,7 +64,19 @@ class Router {
   }
 
   go(r: Route): void {
-    location.hash = href(r);
+    this.open(href(r));
+  }
+
+  /** 열린 창과 메뉴가 있으면 움직임 없이 지우고, 지운 화면이 그려진 뒤에 옮겨 간다. iOS 는 떠나는 화면을 찍어 두었다가 뒤로 가기 스와이프 동안 보인다 */
+  open(hash: string): void {
+    const shown = closeAll() || document.querySelector('.pop, .trace') !== null;
+    if (!shown) {
+      location.hash = hash;
+      return;
+    }
+    void settle().then(() => {
+      location.hash = hash;
+    });
   }
 
   /** 지금 주소를 남기지 않고 옮긴다 */

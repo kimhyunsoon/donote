@@ -50,6 +50,21 @@ export function fade(_: Element): TransitionConfig {
 }
 
 let drawn = false;
+/** 참이면 닫히는 것이 움직임 없이 바로 사라진다 */
+let still = false;
+
+/** 다음 두 프레임 동안 닫히는 것을 바로 지운다. 끝나면 지운 화면이 그려져 있다 */
+export function settle(): Promise<void> {
+  still = true;
+  return new Promise((done) =>
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        still = false;
+        done();
+      }),
+    ),
+  );
+}
 
 /** 다른 페이지나 홈으로 가면 본문이 옅게 나타난다. 앱을 처음 그릴 때와 now 일 때는 그대로다. in:arrive|global 로 쓴다 */
 export function arrive(node: Element, { now = false }: { now?: boolean } = {}): TransitionConfig {
@@ -99,7 +114,7 @@ type Leave = 'pop' | 'toast' | 'fade';
 export function leave(node: Element, { kind = 'pop', dim = false }: { kind?: Leave; dim?: boolean } = {}): TransitionConfig {
   const ms = duration('--t-pop-out');
   const el = node as HTMLElement;
-  if (ms === 0 || !el.isConnected) return { duration: 0 };
+  if (ms === 0 || still || !el.isConnected) return { duration: 0 };
   // 맨 위 층(토스트)에 있던 것은 그 층 안에 남겨야 모달 위에서 보인다.
   // 다른 모달 위에 떠 있던 창은 맨 위 층에 새 자리를 두어 그 모달에 가리지 않게 한다
   const lifted = !el.parentElement?.closest(':popover-open') && [...document.querySelectorAll('dialog:modal')].some((d) => d !== el) ? lift() : null;

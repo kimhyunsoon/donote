@@ -6,9 +6,14 @@ interface Entry {
 
 const stack: Entry[] = [];
 
-window.addEventListener('hashchange', () => {
-  for (const entry of stack.splice(0).reverse()) entry.close();
-});
+/** 열린 창을 모두 닫는다. 닫은 창이 있었으면 true */
+export function closeAll(): boolean {
+  const open = stack.splice(0).reverse();
+  for (const entry of open) entry.close();
+  return open.length > 0;
+}
+
+window.addEventListener('hashchange', () => void closeAll());
 
 export interface Modal {
   /** 맨 위에 있는지 */
