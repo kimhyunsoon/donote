@@ -1,5 +1,4 @@
 import { closeAll } from '../lib/modal';
-import { settle } from '../lib/motion';
 
 // 주소(해시)는 두 틀이 함께 쓴다. 모든 주소는 두 틀에서 모두 그려진다
 export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number };
@@ -18,6 +17,11 @@ export function href(r: Route): string {
   if (r.name === 'notice') return `#/notice/${r.id}`;
   return `#/page/${r.id}`;
 }
+
+/** 화면 위에 떠 있는 메뉴와 시트, 닫히며 남은 그림자 */
+const LAYERS = '.pop, .trace, .overlay';
+/** 이보다 오래 닫히고 있으면 기다리지 않고 옮겨 간다(ms) */
+const WAIT = 1000;
 
 /** 히스토리 칸에 붙이는 번호. 다시 켜도 앞의 것과 겹치지 않는다 */
 let last = Date.now();
@@ -67,16 +71,17 @@ class Router {
     this.open(href(r));
   }
 
-  /** 열린 창과 메뉴가 있으면 움직임 없이 지우고, 지운 화면이 그려진 뒤에 옮겨 간다. iOS 는 떠나는 화면을 찍어 두었다가 뒤로 가기 스와이프 동안 보인다 */
+  /** 열린 창과 메뉴가 있으면 닫고, 다 내려가 사라진 뒤에 옮겨 간다. iOS 는 떠나는 화면을 찍어 두었다가 뒤로 가기 스와이프 동안 보인다 */
   open(hash: string): void {
-    const shown = closeAll() || document.querySelector('.pop, .trace') !== null;
-    if (!shown) {
-      location.hash = hash;
-      return;
-    }
-    void settle().then(() => {
-      location.hash = hash;
-    });
+    closeAll();
+    const started = performance.now();
+    const go = (): void => {
+      // 닫히는 것이 끝나지 않아도 오래 기다리지는 않는다
+      if (document.querySelector(LAYERS) && performance.now() - started < WAIT) requestAnimationFrame(go);
+      else location.hash = hash;
+    };
+    if (document.querySelector(LAYERS)) requestAnimationFrame(go);
+    else location.hash = hash;
   }
 
   /** 지금 주소를 남기지 않고 옮긴다 */
