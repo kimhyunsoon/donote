@@ -101,6 +101,10 @@
   let range = $state.raw<{ anchor: string; head: string } | null>(null);
   let picking = $state(false);
   let drop = $state.raw<Drop | null>(null);
+  /** 아래 빈 곳을 눌러 만든 블럭. 아무것도 쓰지 않고 떠나면 지운다 */
+  let fresh: string | null = null;
+  /** 누르고 있는 중. 누른 것이 메뉴를 여는지는 손을 뗀 뒤에 안다 */
+  let pressing = false;
   let referenced = $state.raw<PageName[] | null>(null);
   let dragged = false;
   /** 크기를 고치는 사진 블럭 */
@@ -154,7 +158,15 @@
   onMount(() => {
     self.around = around;
     self.goto = (to) => void go(to);
+    const down = (): void => void (pressing = true);
+    const up = (): void => void (pressing = false);
+    window.addEventListener('pointerdown', down, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
     return () => {
+      window.removeEventListener('pointerdown', down, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
       self.goto = null;
       // 사라진 칸은 초점이 빠졌다고 알리지 않기도 한다
       self.writing = null;
@@ -162,6 +174,34 @@
       clearTimeout(over);
     };
   });
+
+  function writeBelow(): void {
+    const to = editor.blankAfter(editor.blocks.at(-1)?.id ?? null);
+    fresh = to !== null && to !== 'title' ? to.id : null;
+    void go(to);
+  }
+
+  /** 아래 빈 곳을 눌러 만든 블럭에서 아무것도 쓰지 않고 떠났으면 지운다. 블럭 사이를 띄우려고 둔 빈 블럭은 두므로 맨 끝일 때만 지운다 */
+  function leftFresh(id: string): void {
+    const check = (): void => {
+      // 다른 앱에 갔다 오거나, 그 블럭에 다시 들어갔거나, 그 블럭의 메뉴를 열었으면 둔다
+      if (fresh !== id || !document.hasFocus() || document.activeElement?.closest(`[data-block="${id}"]`)) return;
+      if (drop || (open !== null && 'id' in open && open.id === id)) return;
+      fresh = null;
+      if (editor.blocks.at(-1)?.id === id) editor.dropBlank(id);
+    };
+    if (!pressing) {
+      setTimeout(check);
+      return;
+    }
+    const stop = new AbortController();
+    const later = (): void => {
+      stop.abort();
+      setTimeout(check);
+    };
+    window.addEventListener('pointerup', later, { signal: stop.signal });
+    window.addEventListener('pointercancel', later, { signal: stop.signal });
+  }
 
   /** 표마다 행마다 칸의 값 */
   function cellShapes(): Map<string, Map<string, string>> {
@@ -1188,7 +1228,10 @@
           range = null;
           if (slash && slash.id !== b.id) slash = null;
         }}
-        onblur={() => (self.writing = null)}
+        onblur={() => {
+          self.writing = null;
+          if (b.id === fresh) leftFresh(b.id);
+        }}
         oncompose={(on) => (on ? self.hold(b.id) : self.release(b.id))}
         onremind={(at, el) => (open = open?.what === 'when' && open.el === el ? null : { what: 'when', id: b.id, at, el })}
         onask={() => void askAi(b.id)}
@@ -1207,7 +1250,7 @@
     {/each}
     {#if drop}<div class="drop" style:top="{drop.y}px"></div>{/if}
   </div>
-  <button type="button" class="rest" tabindex="-1" aria-label="아래에 이어서 쓰기" onclick={() => void go(editor.blankAfter(editor.blocks.at(-1)?.id ?? null))}></button>
+  <button type="button" class="rest" tabindex="-1" aria-label="아래에 이어서 쓰기" onclick={writeBelow}></button>
 </article>
 
 {#if slash?.mark === ':' && rows[slash.id]?.element()}

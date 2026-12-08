@@ -501,6 +501,14 @@ export class Editor {
     return this.insert(after, blank());
   }
 
+  /** 아무것도 쓰지 않은 텍스트 블럭을 지운다. 만들었다가 지운 것이라 되돌리기에 남기지 않는다 */
+  dropBlank(id: string): void {
+    const b = this.#written(id);
+    if (b?.t !== 'text' || !isBlank(b)) return;
+    this.#put(this.blocks.filter((x) => x.id !== id));
+    this.#changed(0);
+  }
+
   /** 이어진 블럭을 이웃 블럭(과 그 안쪽)의 반대편으로 옮긴다. ids 는 안쪽까지 든 것이다 */
   step(ids: readonly string[], by: -1 | 1): void {
     const depths = depthsOf(this.blocks);
