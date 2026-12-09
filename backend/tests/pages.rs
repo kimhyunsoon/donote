@@ -718,6 +718,8 @@ async fn places(c: &Client) {
     assert_eq!(c.get("/api/visits").await["pages"], json!([]));
     for p in ["p_a", "p_box", "p_a", "p_c"] {
         assert_eq!(c.post("/api/visits", json!({ "page": p })).await.0, 200);
+        // 순서는 ms 단위 시각으로 가린다
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     }
     assert_eq!(
         c.post("/api/visits", json!({ "page": "p_none" })).await.0,

@@ -72,7 +72,38 @@ impl Server {
     }
 
     fn start(&mut self, seconds: &str) {
+        self.start_with(seconds, std::env::var_os("PATH").unwrap_or_default());
+    }
+
+    /// git 을 부를 때마다 `git.log` 에 한 줄 남긴다
+    fn start_counting(&mut self, seconds: &str) {
+        let bin = self.dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let real = Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap();
+        let real = String::from_utf8(real.stdout).unwrap();
+        let log = self.dir.join("git.log");
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.trim()
+        );
+        let at = bin.join("git");
+        fs::write(&at, script).unwrap();
+        Command::new("chmod").arg("+x").arg(&at).status().unwrap();
+        let path = std::env::var("PATH").unwrap_or_default();
+        self.start_with(seconds, format!("{}:{path}", bin.display()).into());
+    }
+
+    fn git_calls(&self) -> usize {
+        fs::read_to_string(self.dir.join("git.log")).map_or(0, |s| s.lines().count())
+    }
+
+    fn start_with(&mut self, seconds: &str, path: std::ffi::OsString) {
         let child = Command::new(env!("CARGO_BIN_EXE_donote-backend"))
+            .env("PATH", path)
             .env("PORT", self.port.to_string())
             .env("DATA_DIR", &self.dir)
             .env("COMMIT_SECONDS", seconds)
@@ -180,6 +211,60 @@ fn edits_survive_a_restart() {
     assert!(s.committed().contains("또 고침"));
     assert_eq!(s.pending(), 0);
     assert_eq!(s.log(), ["manual|글: 고침", "manual|처음"]);
+}
+
+#[test]
+fn reads_do_not_run_git() {
+    let mut s = Server::new("reads");
+    s.start_counting("3600");
+    s.write("고침");
+    let read = |s: &Server| {
+        assert_eq!(s.call("GET", "/api/pages/p_a", None).0, 200);
+        assert_eq!(s.call("GET", "/api/home", None).0, 200);
+        assert_eq!(s.call("GET", "/api/search?q=고침", None).0, 200);
+    };
+    read(&s);
+    let before = s.git_calls();
+    assert!(before > 0);
+    for _ in 0..5 {
+        read(&s);
+    }
+    assert_eq!(s.git_calls(), before);
+
+    // 서버 밖에서 한 커밋도 바로 보인다
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    let repo = s.repo();
+    let now = repo.snapshot().unwrap();
+    let text = PAGE.replace("처음", "밖에서");
+    repo.commit(
+        now.commit.as_deref(),
+        &Docs::from([(PATH.into(), text)]),
+        Author::Manual,
+        "밖",
+    )
+    .unwrap();
+    assert_eq!(s.block()["c"], json!(["밖에서"]));
+    // ref 를 한 파일로 모아도 같다
+    let packed = Command::new("git")
+        .arg("-C")
+        .arg(s.dir.join("docs"))
+        .args(["pack-refs", "--all"])
+        .status()
+        .unwrap();
+    assert!(packed.success());
+    assert!(!s.dir.join("docs/.git/refs/heads/main").exists());
+    s.write("다시");
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    assert!(s.committed().contains("다시"));
+    assert_eq!(
+        s.log(),
+        [
+            "manual|글: 고침",
+            "manual|밖",
+            "manual|글: 고침",
+            "manual|처음"
+        ]
+    );
 }
 
 #[test]

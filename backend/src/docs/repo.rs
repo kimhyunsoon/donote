@@ -146,8 +146,15 @@ impl Repo {
         )))
     }
 
-    /// main 의 커밋. 아직 커밋이 없으면 None
+    /// main 의 커밋. 아직 커밋이 없으면 None.
+    /// ref 파일을 바로 읽고, 없거나 커밋 번호 모양이 아니면 git 에 묻는다
     pub fn head(&self) -> Result<Option<String>> {
+        if let Ok(text) = std::fs::read_to_string(self.dir.join(".git").join(BRANCH)) {
+            let id = text.trim();
+            if check_id(id).is_ok() {
+                return Ok(Some(id.to_string()));
+            }
+        }
         let out = self
             .command(&["rev-parse", "--verify", "--quiet", BRANCH])
             .output()?;
