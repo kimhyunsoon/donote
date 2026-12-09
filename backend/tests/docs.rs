@@ -3,7 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use donote_backend::docs::check::{Changes, Docs, Files, Known, check, too_many_deletions};
+use donote_backend::docs::check::{
+    Changes, Docs, Files, Known, check, check_changed, too_many_deletions,
+};
 use donote_backend::docs::library::Snapshot;
 use donote_backend::docs::paths;
 use donote_backend::docs::repo::{Author, Error, Repo};
@@ -40,6 +42,70 @@ fn files_of(docs: &Docs) -> Files {
         .collect()
 }
 
+/// 작업 사본 검사. `check(.., Some(base))` 에 건드리지 않은 문서를 되돌린 것과
+/// `check_changed` 를 base 에 얹은 것이 같아야 한다. 새로 붙은 id 는 가리고 견준다
+fn checked(files: &Files, base: &Docs) -> Result<Docs, Vec<String>> {
+    let old = check(files, Some(base), &known()).map(|mut docs| {
+        for (path, text) in docs.iter_mut() {
+            if let (Some(now), Some(was)) = (files.get(path), base.get(path))
+                && now == was.as_bytes()
+            {
+                *text = was.clone();
+            }
+        }
+        docs
+    });
+    let snapshot = Snapshot::new(
+        None,
+        files_of(base)
+            .into_iter()
+            .map(|(p, b)| (p, Some(b)))
+            .collect(),
+    );
+    let new = check_changed(files.clone(), &snapshot, &known()).map(|changes| {
+        let mut docs = base.clone();
+        for (path, text) in changes {
+            match text {
+                Some(t) => docs.insert(path, t),
+                None => docs.remove(&path),
+            };
+        }
+        docs
+    });
+    let sorted = |mut e: Vec<String>| {
+        e.sort();
+        e
+    };
+    match (&old, new) {
+        (Ok(a), Ok(b)) => assert_eq!(masked(a, base), masked(&b, base)),
+        (Err(a), Err(b)) => assert_eq!(sorted(a.clone()), sorted(b)),
+        (a, b) => panic!("결과가 다름\n{a:?}\n{b:?}"),
+    }
+    old
+}
+
+/// base 에 없던 id 를 가린다
+fn masked(docs: &Docs, base: &Docs) -> Docs {
+    let all: String = base.values().cloned().collect();
+    docs.iter()
+        .map(|(p, text)| {
+            let lines: Vec<String> = text
+                .lines()
+                .map(|l| {
+                    let mut v: Value = serde_json::from_str(l).unwrap();
+                    if let Some(id) = v.get("id").and_then(Value::as_str)
+                        && !all.contains(&format!("\"{id}\""))
+                    {
+                        v["id"] = json!("새");
+                    }
+                    v.to_string()
+                })
+                .collect();
+            (p.clone(), lines.join("\n"))
+        })
+        .collect()
+}
+
 fn page(lines: &str) -> Vec<u8> {
     format!("{HEAD}{lines}\n").into_bytes()
 }
@@ -66,7 +132,7 @@ fn examples_pass_and_keep_their_shape() {
     let docs = valid();
     assert_eq!(docs.len(), 4);
     assert_eq!(files_of(&docs), examples(), "예시는 저장 모양 그대로다");
-    let again = check(&files_of(&docs), Some(&docs), &known()).unwrap();
+    let again = checked(&files_of(&docs), &docs).unwrap();
     assert_eq!(again, docs);
 }
 
@@ -131,6 +197,7 @@ fn add(path: &str, bytes: &[u8]) -> Bad {
 
 #[test]
 fn bad_documents_are_rejected() {
+    let base = valid();
     let big = page(&format!(
         r#"{{"t":"text","c":["{}"]}}"#,
         "가".repeat(400_000)
@@ -497,6 +564,10 @@ fn bad_documents_are_rejected() {
         };
         let errors = check(&files, None, &known()).expect_err(&what);
         assert!(
+            checked(&files, &base).is_err(),
+            "{what}: 작업 사본 검사가 통과함"
+        );
+        assert!(
             errors.iter().any(|e| e.contains(want)),
             "{what}\n기대: {want}\n{errors:?}"
         );
@@ -582,7 +653,7 @@ fn changed_ids_are_rejected() {
         let mut files = files_of(&base);
         assert!(base[path].contains(from), "{from}");
         files.insert(path.into(), base[path].replacen(from, to, 1).into_bytes());
-        check(&files, Some(&base), &known())
+        checked(&files, &base)
     };
     for (path, from, to, want) in [
         (WORK, "\"b_w2\"", "\"b_zz\"", "원래 없던 id"),
@@ -600,7 +671,46 @@ fn changed_ids_are_rejected() {
     let mut files = files_of(&base);
     files.insert(WORK.into(), base[WORK].replacen(line, "", 1).into_bytes());
     files.insert(TRIP.into(), format!("{}{line}", base[TRIP]).into_bytes());
-    assert!(check(&files, Some(&base), &known()).is_ok());
+    assert!(checked(&files, &base).is_ok());
+}
+
+#[test]
+fn only_changed_documents_are_checked_by_the_same_rules() {
+    let base = valid();
+    // 건드리지 않은 문서가 작업이 지운 문서를 가리킨다
+    let mut files = files_of(&base);
+    files.remove(TRIP);
+    let errors = checked(&files, &base).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.starts_with(WORK) && e.contains("없는 페이지")),
+        "{errors:?}"
+    );
+    // 건드리지 않은 문서의 블럭 id 를 바뀐 문서에 적었다
+    let mut files = files_of(&base);
+    let line = base[HOUSE].lines().nth(1).unwrap();
+    files.insert(TRIP.into(), format!("{}{line}\n", base[TRIP]).into_bytes());
+    let errors = checked(&files, &base).unwrap_err();
+    assert!(errors.iter().any(|e| e.contains("b_h1")), "{errors:?}");
+    // 모양만 바꾼 문서는 바뀐 것이 없다
+    let mut files = files_of(&base);
+    files.insert(
+        TRIP.into(),
+        base[TRIP].replacen("\"t\":", "\"t\": ", 1).into_bytes(),
+    );
+    assert_eq!(checked(&files, &base).unwrap(), base);
+    // 지우고 같은 글로 새 경로에
+    let mut base = base;
+    base.insert(
+        "/pages/p_solo.jsonl".into(),
+        format!("{HEAD}{{\"id\":\"b_s1\",\"t\":\"text\",\"c\":[\"혼자\"]}}\n"),
+    );
+    let mut files = files_of(&base);
+    let text = files.remove("/pages/p_solo.jsonl").unwrap();
+    files.insert("/pages/p_solo2.jsonl".into(), text);
+    let docs = checked(&files, &base).unwrap();
+    assert!(docs.contains_key("/pages/p_solo2.jsonl") && !docs.contains_key("/pages/p_solo.jsonl"));
 }
 
 #[test]
@@ -617,7 +727,7 @@ fn new_items_get_ids_and_documents_are_rewritten() {
         "{\"cols\":[{\"name\":\"내용\",\"t\":\"content\",\"id\":\"c_1\",\"alias\":\"\"},{\"id\":\"c_2\",\"t\":\"check\",\"name\":\"상태\"}],\"v\":1}\n{\"c_2\":false,\"c_1\":[\"첫째\"]}\n{\"c_1\":[],\"c_2\":true}\n"
             .into(),
     );
-    let docs = check(&files, Some(&base), &known()).unwrap();
+    let docs = checked(&files, &base).unwrap();
     let ids = |text: &str| -> Vec<String> {
         text.lines()
             .skip(1)
@@ -840,7 +950,7 @@ fn styled_text_is_stored_in_one_shape() {
         page(r#"{"t":"text","c":[{"code":true,"s":"a","b":false},{"s":"b","code":true},{"s":"c"},"d",{"s":"","b":true},{"b":true,"s":"e","code":true}]}
 {"t":"code","c":[{"s":"x","b":true},"y"]}"#),
     );
-    let docs = check(&files, Some(&base), &known()).unwrap();
+    let docs = checked(&files, &base).unwrap();
     let blocks: Vec<Value> = docs["/pages/p_new.jsonl"]
         .lines()
         .skip(1)
