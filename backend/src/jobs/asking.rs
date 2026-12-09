@@ -24,19 +24,16 @@ pub fn typed(c: &[Value]) -> String {
 
 /// 조사 실행으로 넘겨도 되는 질문인가
 pub fn allowed(question: &str, typed: &str) -> bool {
-    let given: HashSet<&str> = runs(typed).filter(|r| is_address(r)).collect();
+    let given: HashSet<&str> = addresses(typed).map(|(_, r)| r).collect();
     let mut rest = String::with_capacity(question.len());
     let mut last = 0;
-    for r in runs(question) {
-        let start = r.as_ptr() as usize - question.as_ptr() as usize;
-        if is_address(r) {
-            if !given.contains(r) {
-                return false;
-            }
-            rest.push_str(&question[last..start]);
-            rest.push(' ');
-            last = start + r.len();
+    for (start, r) in addresses(question) {
+        if !given.contains(r) {
+            return false;
         }
+        rest.push_str(&question[last..start]);
+        rest.push(' ');
+        last = start + r.len();
     }
     rest.push_str(&question[last..]);
     longest_alnum(&rest) < LONG_RUN
@@ -46,11 +43,22 @@ fn url_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || "-._~:/?#[]@!$&'*+,;=%".contains(c)
 }
 
-/// 주소에 쓰이는 글자가 이어진 덩어리. 끝의 문장 부호는 뗀다
-fn runs(s: &str) -> impl Iterator<Item = &str> {
+/// 주소로 보이는 덩어리와 그 자리. 끝의 문장 부호는 뗀다.
+/// 다른 글자 바로 뒤에 점, 빗금, 쌍점으로 시작해 영숫자가 이어지는 덩어리는 그 글자로 쓴 호스트에 붙은 것으로 본다
+fn addresses(s: &str) -> impl Iterator<Item = (usize, &str)> {
     s.split(|c: char| !url_char(c))
         .map(|r| r.trim_end_matches(['.', ',', ';', ':', '!', '?', '\'']))
         .filter(|r| !r.is_empty())
+        .map(move |r| (r.as_ptr() as usize - s.as_ptr() as usize, r))
+        .filter(move |&(start, r)| {
+            let joined = s[..start]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() && !c.is_ascii());
+            let tail =
+                r.starts_with(['.', '/', ':']) && r.bytes().any(|b| b.is_ascii_alphanumeric());
+            (joined && tail) || is_address(r)
+        })
 }
 
 fn is_address(run: &str) -> bool {
@@ -58,27 +66,37 @@ fn is_address(run: &str) -> bool {
     if lower.contains("://") || lower.starts_with("www.") {
         return true;
     }
-    lower.split('@').any(host_like)
+    // 호스트에 쓰이는 글자로 자른 조각마다 본다. 조각 뒤에 덩어리가 이어지면 경로가 붙은 것이다
+    let host = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '-';
+    let mut rest = lower.as_str();
+    while !rest.is_empty() {
+        let end = rest.find(|c: char| !host(c)).unwrap_or(rest.len());
+        let (piece, after) = rest.split_at(end);
+        if host_like(piece, after.starts_with(['/', '?', '#', ':'])) {
+            return true;
+        }
+        rest = after.trim_start_matches(|c: char| !host(c));
+    }
+    false
 }
 
-/// `이름.이름` 모양으로 시작하고, 뒤에 경로가 붙었거나 점이 둘 이상이거나 흔한 끝 이름이다
-fn host_like(s: &str) -> bool {
-    let end = s.find(['/', '?', '#', ':']).unwrap_or(s.len());
-    let (host, after) = s.split_at(end);
-    let labels: Vec<&str> = host.split('.').collect();
-    if labels.len() < 2
-        || labels
-            .iter()
-            .any(|l| l.is_empty() || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
-    {
+/// `이름.이름` 모양이고, 뒤에 경로가 붙었거나 이름이 셋 이상이거나 흔한 끝 이름이다.
+/// 경로가 붙은 것은 끝 이름에 영문자가 있거나 IPv4 모양이어야 한다.
+/// 앞이 점이면 그 앞에 다른 글자의 이름이 있던 것으로 센다
+fn host_like(piece: &str, path: bool) -> bool {
+    let lead = piece.starts_with('.');
+    let labels: Vec<&str> = piece.trim_start_matches('.').split('.').collect();
+    let count = labels.len() + usize::from(lead);
+    if count < 2 || labels.iter().any(|l| l.is_empty()) {
         return false;
     }
-    if !after.is_empty() {
-        return true;
-    }
     let tail = labels[labels.len() - 1];
+    if path {
+        let ip = count == 4 && labels.iter().all(|l| l.bytes().all(|b| b.is_ascii_digit()));
+        return ip || tail.bytes().any(|b| b.is_ascii_alphabetic());
+    }
     let named = tail.len() >= 2 && tail.chars().all(|c| c.is_ascii_alphabetic());
-    named && (labels.len() > 2 || NAMES.contains(&tail))
+    named && (count > 2 || NAMES.contains(&tail))
 }
 
 fn longest_alnum(s: &str) -> usize {
@@ -102,6 +120,9 @@ mod tests {
             "1.5kg 는 몇 파운드?",
             "e.g. 같은 줄임말의 뜻",
             "USB-C PD 3.1 규격",
+            "3.5:1 비율과 1.5/2 컵",
+            "10:30 에 여는 곳",
+            "사과/배 값, 서울.부산 거리",
             &"가".repeat(500),
         ] {
             assert!(allowed(q, ""), "{q}");
@@ -121,6 +142,16 @@ mod tests {
             "localhost.test:8080 열기",
             "me@example.com 에게",
             "ftp://x.y",
+            "'example.com/x'",
+            "[example.com/x]",
+            "url=example.com/x",
+            "//example.com/x",
+            "http:/example.com/x",
+            "예.com/x",
+            "(example.com/x)",
+            "\"example.com\" 확인",
+            "예시.한국/aa/bb 열기",
+            "예시.한국:8080",
         ] {
             assert!(!allowed(q, ""), "{q}");
         }
