@@ -1,5 +1,5 @@
 //! 올린 파일. 내용은 데이터 폴더의 files/<id>, 이름과 종류는 DB 에 있다
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -196,6 +196,17 @@ pub fn find(id: &str) -> db::Result<Option<Row>> {
         &format!("SELECT {SHOWN} FROM files WHERE id = ?"),
         params![id],
     )
+}
+
+/// 여러 파일을 한 번에. 없는 것은 빠진다
+pub fn find_all(ids: &BTreeSet<String>) -> db::Result<HashMap<String, Row>> {
+    let list = serde_json::to_string(ids).map_err(|e| DbError::msg(e.to_string()))?;
+    let sql = format!("SELECT {SHOWN} FROM files WHERE id IN (SELECT value FROM json_each(?))");
+    let rows = db::all(&db::conn(), &sql, params![list])?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| Some((db::text(&r, "id")?.to_string(), r)))
+        .collect())
 }
 
 fn current() -> db::Result<std::sync::Arc<Snapshot>> {

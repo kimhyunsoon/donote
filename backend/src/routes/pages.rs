@@ -42,18 +42,20 @@ fn moment(at: Option<i64>) -> Value {
 
 /// 가리키는 파일과 사용자의 이름을 넣는다
 pub(crate) fn with_names(mut v: View) -> Result<Value, Error> {
+    let mut found = files::find_all(&v.files)?;
     let mut list = Map::new();
     for id in &v.files {
-        if let Some(mut f) = files::find(id)? {
+        if let Some(mut f) = found.remove(id) {
             f.shift_remove("id");
             list.insert(id.clone(), Value::Object(f));
         }
     }
     v.page["files"] = Value::Object(list);
+    let mut found = users::names(&db::conn(), &v.users)?;
     let mut names = Map::new();
     for id in &v.users {
-        if let Some(u) = users::name(&db::conn(), *id)? {
-            names.insert(id.to_string(), u.into());
+        if let Some(name) = found.remove(id) {
+            names.insert(id.to_string(), name.into());
         }
     }
     v.page["users"] = Value::Object(names);

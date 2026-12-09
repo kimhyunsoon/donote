@@ -1,7 +1,9 @@
 //! 화면에 보이는 사용자 이름. 로그인 아이디(username)와 따로 있고 문서의 멘션은 사용자 번호로 가리킨다
+use std::collections::{BTreeSet, HashMap};
+
 use rusqlite::Connection;
 
-use crate::core::db::{self, Result};
+use crate::core::db::{self, DbError, Result};
 use crate::params;
 
 pub const MAX_NAME: usize = 20;
@@ -27,6 +29,17 @@ pub fn clean(raw: &str) -> Option<String> {
 pub fn name(c: &Connection, id: i64) -> Result<Option<String>> {
     let row = db::get(c, "SELECT name FROM users WHERE id = ?", params![id])?;
     Ok(row.and_then(|r| db::text(&r, "name").map(String::from)))
+}
+
+/// 여러 사용자의 이름을 한 번에. 없는 것은 빠진다
+pub fn names(c: &Connection, ids: &BTreeSet<i64>) -> Result<HashMap<i64, String>> {
+    let list = serde_json::to_string(ids).map_err(|e| DbError::msg(e.to_string()))?;
+    let sql = "SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?))";
+    let rows = db::all(c, sql, params![list])?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| Some((db::int(r, "id")?, db::text(r, "name")?.to_string())))
+        .collect())
 }
 
 /// 바꾼 이름. 같은 이름이면 그대로 돌려준다
