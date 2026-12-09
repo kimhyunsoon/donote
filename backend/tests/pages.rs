@@ -818,6 +818,7 @@ async fn files(c: &Client, dir: &std::path::Path) {
         let h = res.headers();
         assert_eq!(h[header::CONTENT_TYPE], kind);
         assert_eq!(h["x-content-type-options"], "nosniff");
+        assert_eq!(h["content-security-policy"], "sandbox");
         assert!(h["content-disposition"].to_str().unwrap().starts_with(how));
     }
     let res = c.send("GET", &at(&png), "", vec![]).await;
@@ -1194,6 +1195,7 @@ async fn shares(c: &Client) {
     let res = out.send("GET", &file(&shown), "", vec![]).await;
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-type"], "image/png");
+    assert_eq!(header_of(&res, "content-security-policy"), "sandbox");
     assert_eq!(header_of(&res, "content-length"), PNG.len().to_string());
     assert_eq!(bytes_of(res).await, PNG);
     let res = out

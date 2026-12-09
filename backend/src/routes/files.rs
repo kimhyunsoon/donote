@@ -82,6 +82,7 @@ pub async fn send(req: &Req, id: &str) -> HResult {
     }
     Ok(reply
         .header("x-content-type-options", "nosniff")
+        .header("content-security-policy", "sandbox")
         .header("content-disposition", &disposition))
 }
 
