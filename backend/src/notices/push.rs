@@ -39,6 +39,7 @@ pub fn parse(v: &Value) -> Option<(String, String, String)> {
 /// 브라우저들이 주는 푸시 서비스의 호스트
 const SERVICES: &[&str] = &[
     "fcm.googleapis.com",
+    "jmt17.google.com",
     "updates.push.services.mozilla.com",
     ".push.services.mozilla.com",
     ".push.apple.com",
@@ -243,6 +244,7 @@ mod tests {
     fn known_services_only() {
         for ok in [
             "https://fcm.googleapis.com/fcm/send/abc:def",
+            "https://jmt17.google.com/fcm/send/abc:def",
             "https://updates.push.services.mozilla.com/wpush/v2/abc",
             "https://web.push.apple.com/QK9",
             "https://WEB.push.apple.com/QK9",
@@ -253,6 +255,8 @@ mod tests {
         for bad in [
             "https://example.com/push",
             "https://fcm.googleapis.com.example.com/x",
+            "https://a.jmt17.google.com/x",
+            "https://jmt17.google.com.example.com/x",
             "https://fcm.googleapis.com@example.com/x",
             "https://user@fcm.googleapis.com/x",
             "https://fcm.googleapis.com:8443/x",
