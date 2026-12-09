@@ -232,7 +232,8 @@ pub fn save(_lock: &Lock, next: &Arc<Snapshot>, paths: &[String]) -> Result<()> 
     Ok(())
 }
 
-/// 쌓인 편집을 커밋 하나로 묶는다. 커밋한 뒤 지우기 전에 꺼져도 다시 하면 바뀐 것이 없다
+/// 쌓인 편집을 커밋 하나로 묶는다. 바뀐 문서만 쓰고, 커밋한 문서는 다시 읽지 않는다.
+/// 커밋한 뒤 지우기 전에 꺼져도 다시 하면 바뀐 것이 없다
 pub fn flush(_lock: &Lock) -> Result<()> {
     let repo = store::repo();
     loop {
@@ -251,9 +252,9 @@ pub fn flush(_lock: &Lock) -> Result<()> {
                 return Err(format!("edits do not fit: {}", problems.join(" / ")).into());
             }
         }
-        let docs = now.to_docs();
+        let paths = now.differ_from(&head);
         let message = message(&head, &now);
-        match repo.commit(head.commit.as_deref(), &docs, Author::Manual, &message) {
+        match repo.commit_changes(&now, &paths, Author::Manual, &message) {
             Ok(_) => return Ok(put(None, &[])?),
             Err(Git::Stale) => continue,
             Err(e) => {
@@ -267,7 +268,7 @@ pub fn flush(_lock: &Lock) -> Result<()> {
 /// 바뀐 페이지의 제목
 pub fn message(before: &Snapshot, after: &Snapshot) -> String {
     let mut titles: Vec<String> = vec![];
-    for (path, _) in diff(before, &after.to_docs()) {
+    for path in after.differ_from(before) {
         let title = after.title(&path).or_else(|| before.title(&path));
         let title = title
             .filter(|t| !t.is_empty())

@@ -101,6 +101,22 @@ impl Server {
         fs::read_to_string(self.dir.join("git.log")).map_or(0, |s| s.lines().count())
     }
 
+    /// 경로 없이 커밋의 파일 전체를 읽은 git 호출
+    fn full_reads(&self) -> Vec<String> {
+        let log = fs::read_to_string(self.dir.join("git.log")).unwrap_or_default();
+        log.lines()
+            .filter(|l| {
+                let words: Vec<&str> = l.split_whitespace().collect();
+                words.contains(&"ls-tree") && words.last() == Some(&"--")
+            })
+            .map(String::from)
+            .collect()
+    }
+
+    fn clear_git_log(&self) {
+        let _ = fs::remove_file(self.dir.join("git.log"));
+    }
+
     fn start_with(&mut self, seconds: &str, path: std::ffi::OsString) {
         let child = Command::new(env!("CARGO_BIN_EXE_donote-backend"))
             .env("PATH", path)
@@ -336,6 +352,84 @@ fn reads_do_not_run_git() {
             "manual|처음"
         ]
     );
+}
+
+#[test]
+fn commits_do_not_read_every_document_again() {
+    let mut s = Server::new("changed");
+    // 받을 페이지와, 저장할 모양이 아닌 채로 사람이 커밋한 다른 페이지
+    let to = "/pages/p_y.jsonl";
+    let other = "/pages/p_z.jsonl";
+    let raw = "{\"v\":1, \"title\":\"따로\",\"icon\":null,\"parent\":null}\n{\"id\":\"b_z\", \"t\":\"text\",\"c\":[\"그대로\"]}\n";
+    let repo = s.repo();
+    let now = repo.snapshot().unwrap();
+    let docs = Docs::from([
+        (PATH.into(), PAGE.into()),
+        (
+            to.into(),
+            PAGE.replace("글", "받는 곳").replace("b_1", "b_y"),
+        ),
+        (other.into(), raw.into()),
+    ]);
+    repo.commit(now.commit.as_deref(), &docs, Author::Manual, "셋")
+        .unwrap();
+    s.start_counting("3600");
+    s.call("GET", "/api/home", None);
+    s.clear_git_log();
+    let look = |s: &Server| {
+        assert_eq!(s.call("GET", "/api/home", None).0, 200);
+        assert_eq!(s.call("GET", "/api/pages/p_a", None).0, 200);
+        assert_eq!(s.call("GET", "/api/search?q=고침", None).0, 200);
+    };
+
+    // 페이지를 떠나며 커밋
+    s.write("고침");
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    look(&s);
+    // 남긴 편집을 커밋하고 다른 페이지로 보내는 묶음을 바로 커밋
+    s.write("또 고침");
+    let b = s.block();
+    let send = json!({ "ops": [{ "op": "send", "id": b["id"], "to": "p_y" }] });
+    let (status, v) = s.call("POST", "/api/pages/p_a/ops", Some(send));
+    assert_eq!(status, 200, "{v}");
+    look(&s);
+    assert_eq!(s.pending(), 0);
+    assert_eq!(s.full_reads(), Vec::<String>::new());
+    assert_eq!(
+        s.log(),
+        [
+            "manual|글 외 1: 고침",
+            "manual|글: 고침",
+            "manual|글: 고침",
+            "manual|셋",
+            "manual|처음"
+        ]
+    );
+    let y = s.repo().snapshot().unwrap().docs[to].text.clone();
+    assert!(y.contains("또 고침") && y.contains("b_1"));
+    assert!(!s.committed().contains("b_1"));
+    // 건드리지 않은 문서는 글자 하나도 바뀌지 않는다
+    assert_eq!(s.repo().snapshot().unwrap().docs[other].text, raw);
+
+    // 커밋하며 둔 문서는 저장소에서 다시 읽은 것과 같다
+    let rev = |s: &Server, path: &str| s.call("GET", path, None).1["rev"].clone();
+    let home = rev(&s, "/api/home");
+    let a = rev(&s, "/api/pages/p_a");
+    let y = rev(&s, "/api/pages/p_y");
+    s.kill();
+    s.start_counting("1");
+    assert_eq!(rev(&s, "/api/home"), home);
+    assert_eq!(rev(&s, "/api/pages/p_a"), a);
+    assert_eq!(rev(&s, "/api/pages/p_y"), y);
+
+    // 편집이 멈춰 커밋해도 같다
+    s.clear_git_log();
+    s.write_on("p_y", "멈춤");
+    until("커밋", || (s.log().len() == 6).then_some(()));
+    until("비우기", || (s.pending() == 0).then_some(()));
+    look(&s);
+    assert_eq!(s.full_reads(), Vec::<String>::new());
+    assert_eq!(s.log()[0], "manual|받는 곳: 고침");
 }
 
 #[test]

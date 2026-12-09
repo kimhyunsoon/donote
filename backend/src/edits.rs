@@ -69,9 +69,10 @@ pub fn apply(
             tell(&now, &next, tab, user);
             return Ok(saved(now, next));
         }
+        // 남긴 편집을 막 커밋했으므로 `now` 는 지금 커밋 그대로다
         let message = pending::message(&now, &next);
-        let docs = next.to_docs();
-        match store::repo().commit(now.commit.as_deref(), &docs, Author::Manual, &message) {
+        let paths = next.differ_from(&now);
+        match store::repo().commit_changes(&next, &paths, Author::Manual, &message) {
             Ok(_) => {
                 tell(&now, &next, tab, user);
                 return Ok(saved(now, next));
