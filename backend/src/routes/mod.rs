@@ -20,7 +20,8 @@ pub fn build() -> Routes {
     pages::register(&mut r);
     jobs::register(&mut r);
     notices::register(&mut r);
-    r.enable_multipart();
+    // 파일 하나와 multipart 머리에 여유를 둔다
+    r.enable_multipart(crate::files::MAX_SIZE + 1024 * 1024);
     files::register(&mut r);
     share::register(&mut r);
     r

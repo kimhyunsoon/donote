@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::http::{HeaderMap, HeaderName, Uri, header};
+use axum::http::{HeaderMap, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
 use serde_json::json;
@@ -14,7 +14,7 @@ use tokio::sync::{broadcast, watch};
 use tokio::time::{Instant, MissedTickBehavior, interval_at, timeout};
 
 use crate::config::CONFIG;
-use crate::core::app::{App, handle};
+use crate::core::app::{App, handle, same_origin};
 use crate::core::session;
 use crate::docs::notice::Notice;
 
@@ -134,33 +134,6 @@ fn connect(
 pub fn tab_id(s: &str) -> Option<String> {
     let fits = !s.is_empty() && s.len() <= MAX_TAB && s.bytes().all(|b| b.is_ascii_alphanumeric());
     fits.then(|| s.to_string())
-}
-
-/// 하나뿐인 값
-fn only(headers: &HeaderMap, name: HeaderName) -> Option<&str> {
-    let mut all = headers.get_all(name).iter();
-    let first = all.next()?.to_str().ok()?;
-    all.next().is_none().then_some(first)
-}
-
-/// 이 주소에서 연 화면인지
-fn same_origin(headers: &HeaderMap) -> bool {
-    let (Some(origin), Some(host)) = (
-        only(headers, header::ORIGIN),
-        only(headers, header::HOST).filter(|h| !h.is_empty()),
-    ) else {
-        return false;
-    };
-    let forwarded = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .map(|p| p.split(',').next().unwrap_or("").trim());
-    let scheme = if forwarded == Some("https") {
-        "https"
-    } else {
-        "http"
-    };
-    origin.eq_ignore_ascii_case(&format!("{scheme}://{host}"))
 }
 
 struct Who {

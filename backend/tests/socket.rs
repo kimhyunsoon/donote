@@ -629,17 +629,22 @@ async fn sessions(port: u16) {
     assert_eq!(closed(&mut y).await, 4401);
     quiet(&mut z).await;
 
-    // 같은 세션에 다른 계정이 로그인하면 끊는다
+    // 같은 세션에 다른 계정이 로그인하면 끊고, 새 세션 id 를 준다
     let mut y = Device::login(port, "tester", "two").await;
     let mut w = y.open().await;
     let body = json!({ "username": "other", "password": "secret-pw" }).to_string();
     let kind = format!("Content-Type: application/json\r\nCookie: {}\r\n", y.cookie);
-    assert_eq!(
-        http(port, "POST", "/api/auth/login", &kind, &body).await.0,
-        200
-    );
+    let (status, answer) = http(port, "POST", "/api/auth/login", &kind, &body).await;
+    assert_eq!(status, 200);
     assert_eq!(closed(&mut w).await, 4401);
     quiet(&mut z).await;
+    let headers = [("cookie", y.cookie.as_str()), ("origin", &origin)];
+    assert_eq!(connect(port, "t", &headers).await.err(), Some(401));
+    let line = answer
+        .lines()
+        .find(|l| l.to_lowercase().starts_with("set-cookie"));
+    let fresh = line.unwrap().split_once(": ").unwrap().1;
+    y.cookie = fresh.split(';').next().unwrap().to_string();
     y.tab = "three";
     y.open().await;
 
