@@ -17,7 +17,7 @@ const TRIES: usize = 5;
 /// 저장하기 전과 뒤의 문서
 pub struct Saved {
     pub before: Arc<Snapshot>,
-    pub after: Snapshot,
+    pub after: Arc<Snapshot>,
 }
 
 pub enum Outcome {
@@ -55,7 +55,7 @@ pub fn apply(
             Err(r) => return Ok(Outcome::Refused(r)),
         };
         let paths: Vec<String> = changes.iter().map(|c| c.0.clone()).collect();
-        let next = now.with(changes);
+        let next = Arc::new(now.with(changes));
         let missing = next.missing_files(paths.iter(), &known);
         if !missing.is_empty() {
             return Ok(Outcome::Refused(Refused::NoFile(missing)));
@@ -65,7 +65,7 @@ pub fn apply(
             return Ok(Outcome::Invalid(problems));
         }
         if !commit {
-            pending::save(&lock, &next)?;
+            pending::save(&lock, &next, &paths)?;
             tell(&now, &next, tab, user);
             return Ok(saved(now, next));
         }
@@ -94,7 +94,7 @@ fn tell(before: &Snapshot, after: &Snapshot, tab: Option<&str>, user: Option<i64
     }
 }
 
-fn saved(before: Arc<Snapshot>, after: Snapshot) -> Outcome {
+fn saved(before: Arc<Snapshot>, after: Arc<Snapshot>) -> Outcome {
     Outcome::Saved(Box::new(Saved { before, after }))
 }
 

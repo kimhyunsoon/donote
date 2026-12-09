@@ -151,10 +151,16 @@ impl Server {
     }
 
     fn write(&self, s: &str) {
-        let rev = self.block()["rev"].clone();
-        let block = json!({ "id": "b_1", "t": "text", "c": [s] });
+        self.write_on("p_a", s);
+    }
+
+    fn write_on(&self, page: &str, s: &str) {
+        let path = format!("/api/pages/{page}");
+        let first = self.call("GET", &path, None).1["blocks"][0].clone();
+        let block = json!({ "id": first["id"], "t": "text", "c": [s] });
+        let rev = first["rev"].clone();
         let body = json!({ "ops": [{ "op": "set", "rev": rev, "block": block }] });
-        let (status, v) = self.call("POST", "/api/pages/p_a/ops", Some(body));
+        let (status, v) = self.call("POST", &format!("{path}/ops"), Some(body));
         assert_eq!(status, 200, "{v}");
     }
 
@@ -211,6 +217,71 @@ fn edits_survive_a_restart() {
     assert!(s.committed().contains("또 고침"));
     assert_eq!(s.pending(), 0);
     assert_eq!(s.log(), ["manual|글: 고침", "manual|처음"]);
+}
+
+#[test]
+fn only_touched_rows_change() {
+    let mut s = Server::new("rows");
+    let repo = s.repo();
+    let now = repo.snapshot().unwrap();
+    let other = PAGE.replace("글", "둘째").replace("b_1", "b_2");
+    let docs = Docs::from([
+        (PATH.into(), PAGE.into()),
+        ("/pages/p_z.jsonl".into(), other),
+    ]);
+    repo.commit(now.commit.as_deref(), &docs, Author::Manual, "둘")
+        .unwrap();
+    s.start("3600");
+    let row = |path: &str| -> Option<(i64, Option<String>, i64)> {
+        let db = rusqlite::Connection::open(s.dir.join("donote.db")).unwrap();
+        db.query_row(
+            "SELECT rowid, text, at FROM pending WHERE path = ?",
+            [path],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()
+    };
+    // 경로 순서가 뒤인 문서를 먼저 고친다
+    s.write_on("p_z", "뒤");
+    let z = row("/pages/p_z.jsonl").unwrap();
+    std::thread::sleep(Duration::from_millis(1100));
+    s.write("앞");
+    assert_eq!(row("/pages/p_z.jsonl"), Some(z.clone()));
+    let a = row(PATH).unwrap();
+    assert!(a.1.as_deref().unwrap().contains("앞") && a.2 > z.2);
+    // 같은 글을 다시 넣어도 시각은 그대로다
+    s.write_on("p_z", "뒤");
+    assert_eq!(row("/pages/p_z.jsonl"), Some(z.clone()));
+
+    // 커밋과 같은 글로 되돌리면 행이 사라진다
+    s.write("처음");
+    assert_eq!(row(PATH), None);
+    assert_eq!(s.pending(), 1);
+    // 지운 문서는 본문 없이 남는다
+    assert_eq!(s.call("DELETE", "/api/pages/p_z", None).0, 200);
+    let gone = row("/pages/p_z.jsonl").unwrap();
+    assert_eq!((gone.0, gone.1.as_deref()), (z.0, None));
+    assert_eq!(s.call("GET", "/api/pages/p_z", None).0, 404);
+
+    // 다시 켜도 이어서 쓰고, 커밋 하나로 묶인다
+    s.kill();
+    s.start("3600");
+    assert_eq!(s.call("GET", "/api/pages/p_z", None).0, 404);
+    s.write("또");
+    assert_eq!(s.pending(), 2);
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    assert_eq!(s.pending(), 0);
+    let head = s.repo().snapshot().unwrap();
+    assert!(!head.docs.contains_key("/pages/p_z.jsonl"));
+    assert!(s.committed().contains("또"));
+    assert_eq!(s.log().len(), 3);
+
+    // 모두 되돌리면 커밋하지 않는다
+    s.write("다시");
+    s.write("또");
+    assert_eq!(s.pending(), 0);
+    assert_eq!(s.call("POST", "/api/pages/p_a/leave", None).0, 200);
+    assert_eq!(s.log().len(), 3);
 }
 
 #[test]

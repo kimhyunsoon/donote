@@ -59,6 +59,26 @@ fn rows() -> db::Result<Rows> {
     })
 }
 
+/// 문서마다 남긴 편집의 시각. 본문은 읽지 않는다
+fn row_times() -> db::Result<BTreeMap<String, i64>> {
+    let rows = db::all(&db::conn(), "SELECT path, at FROM pending", &[])?;
+    Ok(rows
+        .iter()
+        .filter_map(|r| Some((db::text(r, "path")?.to_string(), db::int(r, "at")?)))
+        .collect())
+}
+
+/// 남긴 편집이 얹힌 커밋. 남긴 것이 없으면 None
+fn stored_base() -> db::Result<Option<Option<String>>> {
+    let row = db::get(&db::conn(), "SELECT base FROM pending LIMIT 1", &[])?;
+    Ok(row.map(|r| db::text(&r, "base").map(String::from)))
+}
+
+fn has_rows() -> db::Result<bool> {
+    Ok(db::get(&db::conn(), "SELECT 1 FROM pending LIMIT 1", &[])?.is_some())
+}
+
+/// 남긴 편집 전체를 바꾼다
 fn put(base: Option<&str>, changes: &[(String, Option<String>)]) -> db::Result<()> {
     let before = rows()?;
     let now = chrono::Utc::now().timestamp();
@@ -82,6 +102,38 @@ fn put(base: Option<&str>, changes: &[(String, Option<String>)]) -> db::Result<(
     }
     VERSION.fetch_add(1, Ordering::SeqCst);
     touch((!changes.is_empty()).then(Instant::now));
+    Ok(())
+}
+
+/// 고친 문서의 행만 바꾼다. 커밋과 같아진 문서는 행을 지운다
+fn patch(head: &Snapshot, next: &Snapshot, paths: &BTreeSet<&String>) -> db::Result<()> {
+    let now = chrono::Utc::now().timestamp();
+    let text = |s: &Snapshot, p: &str| s.docs.get(p).map(|d| d.text.clone());
+    {
+        let c = db::conn();
+        db::transaction::<_, DbError>(&c, |c| {
+            for path in paths {
+                let after = text(next, path);
+                if after == text(head, path) {
+                    db::run(
+                        c,
+                        "DELETE FROM pending WHERE path = ?",
+                        params![path.as_str()],
+                    )?;
+                    continue;
+                }
+                db::run(
+                    c,
+                    "INSERT INTO pending (path, text, base, at) VALUES (?, ?, ?, ?) \
+                     ON CONFLICT (path) DO UPDATE SET base = excluded.base, \
+                     at = CASE WHEN pending.text IS excluded.text THEN pending.at ELSE excluded.at END, \
+                     text = excluded.text",
+                    params![path.as_str(), after, head.commit.clone(), now],
+                )?;
+            }
+            Ok(())
+        })?;
+    }
     Ok(())
 }
 
@@ -147,7 +199,7 @@ pub fn current() -> Result<Arc<Snapshot>> {
 
 /// 문서마다 마지막으로 고친 때(초). 커밋과 아직 커밋하지 않은 편집에서 본다
 pub fn times() -> Result<BTreeMap<String, i64>> {
-    let rows = rows()?;
+    let rows = row_times()?;
     let mut out = match store::repo().head().map_err(|e| e.to_string())? {
         Some(head) => {
             let times = store::repo().times(&head).map_err(|e| e.to_string())?;
@@ -155,15 +207,29 @@ pub fn times() -> Result<BTreeMap<String, i64>> {
         }
         None => BTreeMap::new(),
     };
-    out.extend(rows.at);
+    out.extend(rows);
     Ok(out)
 }
 
-/// 검사를 통과한 문서를 남긴다. 커밋과 같아졌으면 남는 것이 없다
-pub fn save(_lock: &Lock, next: &Snapshot) -> Result<()> {
+/// 검사를 통과한 문서를 남긴다. 커밋과 같아졌으면 남는 것이 없다.
+/// `next` 는 지금 보이는 문서에서 `paths` 만 고친 것이다
+pub fn save(_lock: &Lock, next: &Arc<Snapshot>, paths: &[String]) -> Result<()> {
     let head = store::repo().snapshot().map_err(|e| e.to_string())?;
-    let changes = diff(&head, &next.to_docs());
-    Ok(put(head.commit.as_deref(), &changes)?)
+    if stored_base()?.is_some_and(|base| base != head.commit) {
+        // 편집을 시작한 뒤에 커밋이 들어왔다. 지금 커밋에 맞춰 모두 다시 쓴다
+        let changes = diff(&head, &next.to_docs());
+        return Ok(put(head.commit.as_deref(), &changes)?);
+    }
+    let paths: BTreeSet<&String> = paths.iter().collect();
+    patch(&head, next, &paths)?;
+    let version = VERSION.fetch_add(1, Ordering::SeqCst) + 1;
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Cached {
+        version,
+        head: head.commit.clone(),
+        now: next.clone(),
+    });
+    touch(has_rows()?.then(Instant::now));
+    Ok(())
 }
 
 /// 쌓인 편집을 커밋 하나로 묶는다. 커밋한 뒤 지우기 전에 꺼져도 다시 하면 바뀐 것이 없다
@@ -219,7 +285,7 @@ pub fn message(before: &Snapshot, after: &Snapshot) -> String {
 
 /// 편집이 멈추면 커밋한다. 서버가 꺼지기 전에 남은 편집도 이어서 센다
 pub fn start() -> db::Result<()> {
-    if !rows()?.changes.is_empty() {
+    if has_rows()? {
         touch(Some(Instant::now()));
     }
     let idle = Duration::from_secs(CONFIG.commit_seconds);
