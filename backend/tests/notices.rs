@@ -560,6 +560,8 @@ async fn pushed(a: &Device, b: &Device) {
     for bad in [
         json!({}),
         json!({ "endpoint": "ftp://x", "keys": keys }),
+        json!({ "endpoint": "https://example.com/push", "keys": keys }),
+        json!({ "endpoint": "https://fcm.googleapis.com.example.com/x", "keys": keys }),
         json!({ "endpoint": url("x"), "keys": {} }),
     ] {
         assert_eq!(a.call("POST", "/api/push", Some(bad)).await.0, 400);

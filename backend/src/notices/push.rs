@@ -25,8 +25,8 @@ pub fn parse(v: &Value) -> Option<(String, String, String)> {
             .map(String::from)
     };
     let endpoint = text(&v["endpoint"])?;
-    let secure = endpoint.starts_with("https://");
-    if !secure && (config::production() || !endpoint.starts_with("http://")) {
+    let known = endpoint.strip_prefix("https://").is_some_and(known_service);
+    if !known && (config::production() || !endpoint.starts_with("http://")) {
         return None;
     }
     Some((
@@ -34,6 +34,32 @@ pub fn parse(v: &Value) -> Option<(String, String, String)> {
         text(&v["keys"]["p256dh"])?,
         text(&v["keys"]["auth"])?,
     ))
+}
+
+/// 브라우저들이 주는 푸시 서비스의 호스트
+const SERVICES: &[&str] = &[
+    "fcm.googleapis.com",
+    "updates.push.services.mozilla.com",
+    ".push.services.mozilla.com",
+    ".push.apple.com",
+    ".notify.windows.com",
+];
+
+/// `https://` 뒤의 주소가 알려진 푸시 서비스인가. 점으로 시작하는 것은 그 아래 호스트다
+fn known_service(rest: &str) -> bool {
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = rest[..end].to_ascii_lowercase();
+    if host.is_empty()
+        || !host
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+    {
+        return false;
+    }
+    SERVICES.iter().any(|s| match s.strip_prefix('.') {
+        Some(_) => host.ends_with(s) && host.len() > s.len(),
+        None => host == *s,
+    })
 }
 
 /// 같은 기기를 다른 사용자가 쓰면 그 사용자의 것이 된다
@@ -203,4 +229,41 @@ fn ended(r: &Row, failed: Option<u16>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sub(endpoint: &str) -> Value {
+        json!({ "endpoint": endpoint, "keys": { "p256dh": "k", "auth": "a" } })
+    }
+
+    #[test]
+    fn known_services_only() {
+        for ok in [
+            "https://fcm.googleapis.com/fcm/send/abc:def",
+            "https://updates.push.services.mozilla.com/wpush/v2/abc",
+            "https://web.push.apple.com/QK9",
+            "https://WEB.push.apple.com/QK9",
+            "https://wns2-bl2p.notify.windows.com/w/?token=abc",
+        ] {
+            assert!(parse(&sub(ok)).is_some(), "{ok}");
+        }
+        for bad in [
+            "https://example.com/push",
+            "https://fcm.googleapis.com.example.com/x",
+            "https://fcm.googleapis.com@example.com/x",
+            "https://user@fcm.googleapis.com/x",
+            "https://fcm.googleapis.com:8443/x",
+            "https://push.apple.com/x",
+            "https://evilpush.apple.com/x",
+            "https://notify.windows.com.evil/x",
+            "https://10.0.0.1/x",
+            "https:///x",
+            "ftp://fcm.googleapis.com/x",
+        ] {
+            assert!(parse(&sub(bad)).is_none(), "{bad}");
+        }
+    }
 }
