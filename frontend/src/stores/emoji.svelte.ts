@@ -20,17 +20,23 @@ class EmojiData {
   ready = $state(false);
 
   load(): Promise<void> {
-    this.#loading ??= import('../icons/emoji-data').then((d: Data) => {
-      const by: string[][] = d.GROUPS.map(() => []);
-      for (const [name, group, label, words] of d.EMOJI) {
-        by[group]?.push(name);
-        this.#labels.set(name, label);
-        this.#words.set(name, [label, ...words.split('|')]);
-      }
-      this.groups = d.GROUPS;
-      this.byGroup = by;
-      this.ready = true;
-    });
+    this.#loading ??= import('../icons/emoji-data').then(
+      (d: Data) => {
+        const by: string[][] = d.GROUPS.map(() => []);
+        for (const [name, group, label, words] of d.EMOJI) {
+          by[group]?.push(name);
+          this.#labels.set(name, label);
+          this.#words.set(name, [label, ...words.split('|')]);
+        }
+        this.groups = d.GROUPS;
+        this.byGroup = by;
+        this.ready = true;
+      },
+      () => {
+        // 읽지 못하면 이름 없이 보이고 다음에 다시 불러 본다
+        this.#loading = null;
+      },
+    );
     return this.#loading;
   }
 
