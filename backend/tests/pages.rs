@@ -48,6 +48,23 @@ impl Client {
         router.oneshot(req).await.unwrap()
     }
 
+    /// 본문 없이 헤더를 붙여 보낸다
+    async fn with(&self, method: &str, path: &str, headers: &[(&str, &str)]) -> Response<Body> {
+        let mut b = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::COOKIE, &self.cookie);
+        for (k, v) in headers {
+            b = b.header(*k, *v);
+        }
+        let (_stop, rx) = watch::channel(false);
+        let router = server::router(self.app.clone(), rx);
+        router
+            .oneshot(b.body(Body::empty()).unwrap())
+            .await
+            .unwrap()
+    }
+
     async fn get(&self, path: &str) -> Value {
         let res = self.send("GET", path, "", vec![]).await;
         assert_eq!(res.status(), 200, "{path}");
@@ -220,6 +237,7 @@ async fn pages_blocks_and_files() {
     places(&c).await;
     commits(&c).await;
     files(&c, &dir).await;
+    ranges(&c).await;
     shares(&c).await;
     broken(&c).await;
     let _ = std::fs::remove_dir_all(&dir);
@@ -1035,6 +1053,79 @@ async fn file_blocks(c: &Client, file: &str) {
     assert_eq!((status, &v["files"]), (422, &json!([up["id"]])));
 }
 
+fn header_of<'a>(res: &'a Response<Body>, k: &str) -> &'a str {
+    res.headers()
+        .get(k)
+        .map(|v| v.to_str().unwrap())
+        .unwrap_or("")
+}
+
+/// 파일은 나눠 읽어 보내고, 구간 하나만 206 으로 준다
+async fn ranges(c: &Client) {
+    let data: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    let n = data.len();
+    let (status, v) = c.upload("큰.bin", &data).await;
+    assert_eq!(status, 201, "{v}");
+    let at = format!("/api/files/{}", v["id"].as_str().unwrap());
+
+    let res = c.with("GET", &at, &[]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(header_of(&res, "content-length"), n.to_string());
+    assert_eq!(header_of(&res, "accept-ranges"), "bytes");
+    let etag = header_of(&res, "etag").to_string();
+    assert_eq!(bytes_of(res).await, data);
+
+    let last = n - 1;
+    for (range, start, end) in [
+        ("bytes=0-99".to_string(), 0, 99),
+        ("bytes=100000-200000".to_string(), 100_000, 200_000),
+        ("bytes=-500".to_string(), n - 500, last),
+        (format!("bytes={}-", n - 10), n - 10, last),
+        (format!("bytes={}-{}", n - 5, n + 100), n - 5, last),
+    ] {
+        let res = c.with("GET", &at, &[("range", &range)]).await;
+        assert_eq!(res.status(), 206, "{range}");
+        assert_eq!(
+            header_of(&res, "content-range"),
+            format!("bytes {start}-{end}/{n}"),
+            "{range}"
+        );
+        assert_eq!(
+            header_of(&res, "content-length"),
+            (end - start + 1).to_string()
+        );
+        assert_eq!(bytes_of(res).await, &data[start..=end], "{range}");
+    }
+    for range in [format!("bytes={n}-"), "bytes=5-3".into(), "bytes=-0".into()] {
+        let res = c.with("GET", &at, &[("range", &range)]).await;
+        assert_eq!(res.status(), 416, "{range}");
+        assert_eq!(header_of(&res, "content-range"), format!("bytes */{n}"));
+    }
+    // 여러 구간은 전체를 준다
+    let res = c.with("GET", &at, &[("range", "bytes=0-1,5-6")]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(header_of(&res, "content-range"), "");
+    assert_eq!(bytes_of(res).await, data);
+
+    let res = c.with("HEAD", &at, &[]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(header_of(&res, "content-length"), n.to_string());
+    assert_eq!(
+        header_of(&res, "content-disposition"),
+        "attachment; filename*=UTF-8''%ED%81%B0.bin"
+    );
+    assert!(bytes_of(res).await.is_empty());
+    let res = c.with("HEAD", &at, &[("range", "bytes=10-19")]).await;
+    assert_eq!(res.status(), 206);
+    assert_eq!(header_of(&res, "content-length"), "10");
+    assert_eq!(header_of(&res, "content-range"), format!("bytes 10-19/{n}"));
+    assert!(bytes_of(res).await.is_empty());
+
+    let res = c.with("GET", &at, &[("if-none-match", &etag)]).await;
+    assert_eq!(res.status(), 304);
+    assert!(bytes_of(res).await.is_empty());
+}
+
 async fn shares(c: &Client) {
     let new = json!({ "id": "p_sh", "title": "나눔", "icon": "house" });
     assert_eq!(c.post("/api/pages", new).await.0, 201);
@@ -1103,7 +1194,24 @@ async fn shares(c: &Client) {
     let res = out.send("GET", &file(&shown), "", vec![]).await;
     assert_eq!(res.status(), 200);
     assert_eq!(res.headers()["content-type"], "image/png");
+    assert_eq!(header_of(&res, "content-length"), PNG.len().to_string());
     assert_eq!(bytes_of(res).await, PNG);
+    let res = out
+        .with("GET", &file(&shown), &[("range", "bytes=1-3")])
+        .await;
+    assert_eq!(res.status(), 206);
+    assert_eq!(header_of(&res, "x-robots-tag"), "noindex");
+    assert_eq!(
+        header_of(&res, "content-range"),
+        format!("bytes 1-3/{}", PNG.len())
+    );
+    assert_eq!(bytes_of(res).await, &PNG[1..=3]);
+    let res = out.with("HEAD", &file(&shown), &[]).await;
+    assert_eq!(res.status(), 200);
+    assert_eq!(header_of(&res, "content-length"), PNG.len().to_string());
+    assert!(bytes_of(res).await.is_empty());
+    let res = out.with("HEAD", &file(&other), &[]).await;
+    assert_eq!(res.status(), 404);
     for path in [
         file(&other),
         file("../donote.db"),

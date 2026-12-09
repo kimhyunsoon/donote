@@ -126,11 +126,30 @@ impl Req {
 
 // ───────── 응답 ─────────
 
+/// 응답 본문. 파일은 메모리에 올리지 않고 길이를 아는 스트림으로 보낸다
+pub enum Content {
+    Bytes(Bytes),
+    Stream { len: u64, body: AxBody },
+}
+
+impl Content {
+    pub fn len(&self) -> u64 {
+        match self {
+            Content::Bytes(b) => b.len() as u64,
+            Content::Stream { len, .. } => *len,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
 pub struct Reply {
     pub status: u16,
     pub headers: Vec<(String, String)>,
     pub content_type: Option<String>,
-    pub body: Bytes,
+    pub body: Content,
 }
 
 impl Reply {
@@ -140,7 +159,7 @@ impl Reply {
             status,
             headers: vec![],
             content_type: Some("application/json; charset=utf-8".into()),
-            body: Bytes::from(js::stringify(&v)),
+            body: Content::Bytes(Bytes::from(js::stringify(&v))),
         }
     }
 
@@ -155,7 +174,7 @@ impl Reply {
             status,
             headers: vec![],
             content_type: None,
-            body: Bytes::new(),
+            body: Content::Bytes(Bytes::new()),
         }
     }
 
@@ -165,7 +184,17 @@ impl Reply {
             status,
             headers: vec![],
             content_type: Some(content_type.into()),
-            body: body.into(),
+            body: Content::Bytes(body.into()),
+        }
+    }
+
+    /// 길이가 `len` 인 스트림 본문
+    pub fn stream(status: u16, content_type: &str, len: u64, body: AxBody) -> Reply {
+        Reply {
+            status,
+            headers: vec![],
+            content_type: Some(content_type.into()),
+            body: Content::Stream { len, body },
         }
     }
 
@@ -738,10 +767,10 @@ fn finish_response(
         reply.status,
         started.elapsed().as_millis()
     );
-    let body = if *method == Method::HEAD {
-        AxBody::empty()
-    } else {
-        AxBody::from(reply.body)
+    let body = match reply.body {
+        _ if *method == Method::HEAD => AxBody::empty(),
+        Content::Bytes(b) => AxBody::from(b),
+        Content::Stream { body, .. } => body,
     };
     b.body(body).unwrap()
 }

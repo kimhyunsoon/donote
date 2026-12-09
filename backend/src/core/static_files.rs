@@ -1,14 +1,23 @@
 // dogroo·docook 공통 사본 - 고칠 때 두 곳을 같이 고친다.
 //
 // @fastify/static 8 (send) 의 파일 응답: Accept-Ranges, Cache-Control, Last-Modified, ETag W/"<크기hex>-<mtime ms hex>",
-// Content-Type(확장자), If-None-Match/If-Modified-Since → 304, 단일 Range → 206.
+// Content-Type(확장자), If-None-Match/If-Modified-Since → 304, 단일 Range → 206, 여러 구간은 200 전체.
 // 없는 파일·폴더는 Fastify 404, '..' 는 403.
+// 본문은 파일을 조금씩 읽는 스트림이라 큰 파일도 메모리에 올리지 않는다.
+use std::io::SeekFrom;
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+use axum::body::Body;
+use axum::http::Method;
 use serde_json::json;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio_util::io::ReaderStream;
 
 use super::app::{Reply, Req};
+
+/// 한 번에 읽는 크기
+const CHUNK: usize = 64 * 1024;
 
 pub enum Served {
     File(Reply),
@@ -51,7 +60,11 @@ pub async fn serve(req: &Req, root: &Path, rel: &str, cache_control: &str) -> Se
         return Served::NotFound;
     }
     let path = root.join(rel);
-    let Ok(meta) = tokio::fs::metadata(&path).await else {
+    // 연 파일에서 크기를 읽어 그 사이에 바뀌어도 길이와 본문이 어긋나지 않게 한다
+    let Ok(mut file) = tokio::fs::File::open(&path).await else {
+        return Served::NotFound;
+    };
+    let Ok(meta) = file.metadata().await else {
         return Served::NotFound;
     };
     if !meta.is_file() {
@@ -88,10 +101,8 @@ pub async fn serve(req: &Req, root: &Path, rel: &str, cache_control: &str) -> Se
     if not_modified {
         return Served::File(base(Reply::empty(304)));
     }
-    let Ok(data) = tokio::fs::read(&path).await else {
-        return Served::NotFound;
-    };
     let ty = mime(rel);
+    let head = req.method == Method::HEAD;
     if let Some(range) = req.header("range").and_then(|r| r.strip_prefix("bytes="))
         && !range.contains(',')
     {
@@ -107,11 +118,24 @@ pub async fn serve(req: &Req, root: &Path, rel: &str, cache_control: &str) -> Se
                 base(Reply::empty(416)).header("content-range", &format!("bytes */{size}")),
             );
         }
-        let part = data[start as usize..=end as usize].to_vec();
+        let len = end - start + 1;
+        let body = if head {
+            Body::empty()
+        } else {
+            if file.seek(SeekFrom::Start(start)).await.is_err() {
+                return Served::NotFound;
+            }
+            Body::from_stream(ReaderStream::with_capacity(file.take(len), CHUNK))
+        };
         return Served::File(
-            base(Reply::bytes(206, ty, part))
+            base(Reply::stream(206, ty, len, body))
                 .header("content-range", &format!("bytes {start}-{end}/{size}")),
         );
     }
-    Served::File(base(Reply::bytes(200, ty, data)))
+    let body = if head {
+        Body::empty()
+    } else {
+        Body::from_stream(ReaderStream::with_capacity(file.take(size), CHUNK))
+    };
+    Served::File(base(Reply::stream(200, ty, size, body)))
 }
