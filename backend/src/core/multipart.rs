@@ -1,4 +1,4 @@
-// dogroo·docook 공통 사본 - 고칠 때 두 곳을 같이 고친다.
+// donote, dogroo, docook 공통 사본 - 고칠 때 세 곳을 같이 고친다.
 //
 // @fastify/multipart 9 와 같은 동작:
 // - multipart 가 아니면 406 FST_INVALID_MULTIPART_CONTENT_TYPE 'the request is not multipart'

@@ -1,4 +1,4 @@
-// 4개 앱 공통 사본 - 고칠 때 네 곳을 같이 고친다.
+// 다섯 앱(donote, dogroo, donoti, docook, doquiz) 공통 사본 - 고칠 때 다섯 곳을 같이 고친다.
 //
 // node `argon2` 0.41 기본값과 같은 argon2id (m=65536, t=3, p=4, 출력 32바이트, salt 16바이트).
 // 기존 해시는 PHC 문자열의 파라미터대로 검증된다. CPU 와 메모리를 쓰므로 blocking 스레드에서 동시에 SLOTS 개까지.

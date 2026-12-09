@@ -1,4 +1,4 @@
-// 4개 앱 공통 사본 - 고칠 때 네 곳을 같이 고친다.
+// 다섯 앱(donote, dogroo, donoti, docook, doquiz) 공통 사본 - 고칠 때 다섯 곳을 같이 고친다.
 //
 // @fastify/session 11.1.2 + @fastify/cookie 11.1.2 (cookie 2.0.1) 이식. 기존 쿠키·sessions 행과 호환:
 // - 쿠키 `sessionId` = `<sid>.<HMAC-SHA256(sid, secret) base64, '=' 제거>` (값은 인코딩 없이: cookie-octet 문자만이라)

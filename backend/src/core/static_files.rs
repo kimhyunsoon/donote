@@ -1,4 +1,4 @@
-// dogroo·docook 공통 사본 - 고칠 때 두 곳을 같이 고친다.
+// donote, dogroo, docook 공통 사본 - 고칠 때 세 곳을 같이 고친다.
 //
 // @fastify/static 8 (send) 의 파일 응답: Accept-Ranges, Cache-Control, Last-Modified, ETag W/"<크기hex>-<mtime ms hex>",
 // Content-Type(확장자), If-None-Match/If-Modified-Since → 304, 단일 Range → 206, 여러 구간은 200 전체.
