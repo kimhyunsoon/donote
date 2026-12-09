@@ -9,6 +9,7 @@ use tokio::time::{Instant, sleep};
 
 use super::agent::{self, Kind};
 use super::apply;
+use super::asking;
 use super::copy::{self, Attached};
 use super::prompt;
 use super::table::{self, Job};
@@ -277,10 +278,13 @@ impl Runner {
                 && asked <= MAX_RESEARCH
             {
                 asked += 1;
-                if asked <= MAX_RESEARCH {
+                if asked > MAX_RESEARCH {
+                    prompt::no_more_research()
+                } else if asking::allowed(&q, &asking::typed(&self.job.c)) {
                     self.research(&q).await?
                 } else {
-                    prompt::no_more_research()
+                    self.event("web", "웹에서 찾지 않고 이어 가는 중");
+                    prompt::research_refused()
                 }
             } else {
                 self.event("check", "형식을 확인하는 중");

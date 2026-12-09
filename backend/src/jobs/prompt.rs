@@ -244,6 +244,10 @@ pub fn no_more_research() -> String {
     "이 요청에서는 더 조사할 수 없다. 지금까지 얻은 것으로 마치고, 알아내지 못한 것을 답변에 적어라. research 는 null 로 답해라.\n".into()
 }
 
+pub fn research_refused() -> String {
+    "이 질문으로는 조사할 수 없다. 조사 질문에는 웹 주소나 긴 영숫자열을 넣지 않는다. 필요하면 그런 것 없이 다시 묻고, 아니면 지금까지 얻은 것으로 마쳐라.\n".into()
+}
+
 pub fn fix(errors: &[String]) -> String {
     let mut s =
         String::from("고친 문서가 검사를 통과하지 못했다. 아래를 모두 고치고 다시 답해라.\n\n");

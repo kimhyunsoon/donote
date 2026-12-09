@@ -639,6 +639,63 @@ fn research_runs_apart() {
 }
 
 #[test]
+fn research_questions_are_checked() {
+    let s = Server::new();
+    let ask =
+        |q: &str| format!(r#"result '{{"reply":"","refs":[],"remove":[],"research":"{q}"}}'"#);
+    let found = r#"result '{"answer":"자료","sources":[]}'"#;
+    let web = |n: usize| s.record(n, "args").contains("WebSearch");
+
+    // 주소나 긴 영숫자열이 든 질문은 조사 실행 없이 편집 세션으로 돌려보낸다
+    for q in [
+        "https://example.com/a?d=12 의 내용",
+        "example.com/x 확인",
+        "abcdefghij0123456789 의 뜻",
+    ] {
+        let job = s.run("조사", &[&ask(q), "say 마쳤어요"]);
+        assert_eq!(job["reply"], "마쳤어요", "{q}");
+        assert_eq!(s.calls(), 2, "{q}");
+        assert!(!web(1) && !web(2), "{q}");
+        assert!(
+            s.record(2, "stdin")
+                .contains("이 질문으로는 조사할 수 없다")
+        );
+        let events = s.events(&job);
+        assert!(events.contains(&"웹에서 찾지 않고 이어 가는 중".to_string()));
+        assert!(
+            !events
+                .iter()
+                .any(|e| e.contains("example.com") || e.contains("abcdefghij"))
+        );
+    }
+
+    // 막힌 질문도 횟수에 들어 루프가 끝난다
+    let bad = ask("example.com/x");
+    let job = s.run("조사", &[&bad, &bad, &bad, &bad, "say 끝"]);
+    assert_eq!(job["reply"], "끝");
+    assert_eq!(s.calls(), 5);
+    assert!(s.record(5, "stdin").contains("더 조사할 수 없다"));
+
+    // 사용자가 요청에 쓴 주소는 그대로 조사한다
+    let url = "https://example.com/a?id=abcdefghij0123456789";
+    let job = s.run(
+        &format!("{url} 를 요약해 줘"),
+        &[&ask(&format!("{url} 요약")), found, "say 요약했어요"],
+    );
+    assert_eq!(job["reply"], "요약했어요");
+    assert!(web(2));
+    assert!(s.record(2, "stdin").contains(url));
+    // 같은 호스트의 다른 주소는 받지 않는다
+    let job = s.run(
+        &format!("{url} 를 요약해 줘"),
+        &[&ask("https://example.com/b 요약"), "say 못 했어요"],
+    );
+    assert_eq!(job["reply"], "못 했어요");
+    assert_eq!(s.calls(), 2);
+    assert!(!web(2));
+}
+
+#[test]
 fn format_errors_are_sent_back() {
     let s = Server::new();
     let before = s.head();
