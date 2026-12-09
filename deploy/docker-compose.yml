@@ -14,6 +14,8 @@ services:
       WORK_DIR: /work
       AGENT_URL: http://donote-agent:4448
       BACKUP_SSH_DIR: /backup
+      # 1MB 넘는 할당은 따로 받아 다 쓰면 바로 돌려준다
+      MALLOC_MMAP_THRESHOLD_: "1048576"
     # 사본의 주인을 바꾸므로 CHOWN 과 DAC_OVERRIDE 를 쓴다
     security_opt:
       - no-new-privileges:true
