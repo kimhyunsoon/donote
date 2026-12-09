@@ -469,6 +469,15 @@ result '{"reply":"고쳤어요","refs":["docs/pages/p_todo.jsonl","p_none","p_to
         one["job"]["spots"],
         json!([{ "page": "p_todo", "blocks": ["b_1"], "rows": [] }])
     );
+    // 뒤에 다른 커밋이 생겨도 그 요청이 바꾼 것만 보인다
+    let later = s.run(
+        "또 고쳐 줘",
+        &[r#"sed -i 's/하나 고침/하나 또 고침/' pages/p_todo.jsonl; say 고쳤어요"#],
+    );
+    assert_eq!(later["status"], "done");
+    let again = s.get(&format!("/api/jobs/{}", job["id"]));
+    assert_eq!(again["job"]["spots"], one["job"]["spots"]);
+    assert_eq!(s.get(&format!("/api/jobs/{}/diff", job["id"])), diff);
     // 사본은 남지 않는다
     until("사본 비우기", || {
         (!s.dir.join("work/docs").exists()).then_some(())

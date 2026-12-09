@@ -277,8 +277,15 @@ impl Repo {
 
     /// 커밋의 파일. 일반 파일이 아닌 것은 내용이 None
     pub fn read(&self, commit: &str) -> Result<Tree> {
+        self.read_some(commit, &[])
+    }
+
+    /// 지난 커밋의 몇 파일. 빈 목록이면 전체다
+    pub fn read_some(&self, commit: &str, paths: &[&str]) -> Result<Tree> {
         check_id(commit)?;
-        let list = self.git(&["ls-tree", "-r", "-z", commit])?;
+        let mut args = vec!["ls-tree", "-r", "-z", commit, "--"];
+        args.extend(paths.iter().map(|p| p.trim_start_matches('/')));
+        let list = self.git(&args)?;
         let mut entries = vec![];
         let mut files = Tree::new();
         for e in list.split(|b| *b == 0).filter(|e| !e.is_empty()) {
