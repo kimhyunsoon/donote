@@ -117,9 +117,45 @@ impl Server {
             cookie: String::new(),
             seconds,
         };
+        s.install_git();
         s.start_agent();
         s.start_backend();
         s
+    }
+
+    /// backend 가 git 을 부를 때마다 `git.log` 에 한 줄 남긴다
+    fn install_git(&self) {
+        let bin = self.dir.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let real = Command::new("sh")
+            .args(["-c", "command -v git"])
+            .output()
+            .unwrap();
+        let real = String::from_utf8(real.stdout).unwrap();
+        let script = format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\nexec '{}' \"$@\"\n",
+            self.dir.join("git.log").display(),
+            real.trim()
+        );
+        let at = bin.join("git");
+        fs::write(&at, script).unwrap();
+        Command::new("chmod").arg("+x").arg(&at).status().unwrap();
+    }
+
+    /// 경로 없이 커밋의 파일 전체를 읽은 git 호출
+    fn full_reads(&self) -> Vec<String> {
+        let log = fs::read_to_string(self.dir.join("git.log")).unwrap_or_default();
+        log.lines()
+            .filter(|l| {
+                let words: Vec<&str> = l.split_whitespace().collect();
+                words.contains(&"ls-tree") && words.last() == Some(&"--")
+            })
+            .map(String::from)
+            .collect()
+    }
+
+    fn clear_git_log(&self) {
+        let _ = fs::remove_file(self.dir.join("git.log"));
     }
 
     fn start_agent(&mut self) {
@@ -141,7 +177,9 @@ impl Server {
     }
 
     fn start_backend(&mut self) {
+        let path = std::env::var("PATH").unwrap_or_default();
         let child = Command::new(env!("CARGO_BIN_EXE_donote-backend"))
+            .env("PATH", format!("{}:{path}", self.dir.join("bin").display()))
             .env("PORT", self.ports[0].to_string())
             .env("DATA_DIR", self.dir.join("data"))
             .env("WORK_DIR", self.dir.join("work"))
@@ -368,6 +406,22 @@ impl Server {
         let text = docs[TABLE_PATH].replacen(from, to, 1);
         docs.insert(TABLE_PATH.into(), text);
         repo.commit(now.commit.as_deref(), &docs, Author::Manual, "표")
+            .unwrap()
+            .unwrap();
+    }
+
+    /// 문서 몇 개를 그대로 커밋한다. None 은 지운다
+    fn put(&self, list: &[(&str, Option<String>)]) {
+        let repo = self.repo();
+        let now = repo.snapshot().unwrap();
+        let mut docs = now.to_docs();
+        for (path, text) in list {
+            match text {
+                Some(t) => docs.insert(path.to_string(), t.clone()),
+                None => docs.remove(*path),
+            };
+        }
+        repo.commit(now.commit.as_deref(), &docs, Author::Manual, "사람")
             .unwrap()
             .unwrap();
     }
@@ -1811,4 +1865,68 @@ fn sockets_tell_of_requests() {
         .chain(seen)
         .any(|v| v["page"] == "p_todo" && v["blocks"] == json!(["b_1"]));
     assert!(page);
+}
+
+#[test]
+fn only_changed_documents_are_read_and_written() {
+    let mut s = Server::new();
+    // 저장할 모양이 아닌 채로 사람이 커밋한 다른 페이지
+    let other = "/pages/p_other.jsonl";
+    let raw = "{\"v\":1, \"title\":\"따로\",\"icon\":null,\"parent\":null}\n{\"id\":\"b_o\", \"t\":\"text\",\"c\":[\"그대로\"]}\n{\"t\":\"text\",\"c\":[\"아이디 없음\"]}\n";
+    s.put(&[(other, Some(raw.to_string()))]);
+    s.get("/api/home");
+    s.clear_git_log();
+
+    let job = s.run("고쳐", &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 네"]);
+    assert_eq!(job["changed"], true);
+    assert!(s.text(TODO_PATH).contains("[\"일\"]"));
+    // 건드리지 않은 문서는 글자 하나도 바뀌지 않는다
+    assert_eq!(s.text(other), raw);
+    let at = s.get("/api/home")["rev"].clone();
+    s.get(&format!("/api/jobs/{}", job["id"]));
+    let (status, _) = s.revert(&job);
+    assert_eq!(status, 200);
+    assert!(s.text(TODO_PATH).contains("[\"하나\"]"));
+    assert_eq!(s.text(other), raw);
+    // 지금 커밋이 아닌 요청 읽기
+    let v = s.get(&format!("/api/jobs/{}", job["id"]));
+    assert_eq!(v["job"]["spots"][0]["blocks"], json!(["b_1"]));
+    let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));
+    assert!(diff["docs"].to_string().contains("하나"));
+    // 요청 끝, 되돌리기, 읽기 모두 커밋 전체를 다시 읽지 않는다
+    assert_eq!(s.full_reads(), Vec::<String>::new());
+
+    // 커밋하며 둔 문서는 저장소에서 다시 읽은 것과 같다
+    let home = s.get("/api/home")["rev"].clone();
+    let page = s.get("/api/pages/p_todo")["rev"].clone();
+    assert_ne!(home, at);
+    s.kill_backend();
+    s.start_backend();
+    assert_eq!(s.get("/api/home")["rev"], home);
+    assert_eq!(s.get("/api/pages/p_todo")["rev"], page);
+}
+
+#[test]
+fn reverts_follow_blocks_moved_to_other_pages() {
+    let s = Server::new();
+    let job = s.run("고쳐", &["sed -i 's/하나/일/' pages/p_todo.jsonl; say 네"]);
+    // 그 뒤 사람이 고친 블럭을 작업이 건드리지 않은 페이지로 옮겼다
+    let todo = s.text(TODO_PATH);
+    let line = todo
+        .lines()
+        .find(|l| l.contains("\"b_1\""))
+        .unwrap()
+        .to_string();
+    let home = format!("{}{line}\n", s.text("/pages/p_home.jsonl"));
+    s.put(&[
+        (TODO_PATH, Some(todo.replace(&format!("{line}\n"), ""))),
+        ("/pages/p_home.jsonl", Some(home)),
+    ]);
+    let (status, v) = s.revert(&job);
+    assert_eq!(status, 200, "{v}");
+    assert!(!s.text(TODO_PATH).contains("b_1"));
+    assert!(
+        s.text("/pages/p_home.jsonl")
+            .contains("{\"id\":\"b_1\",\"t\":\"check\",\"on\":false,\"c\":[\"하나\"]}")
+    );
 }

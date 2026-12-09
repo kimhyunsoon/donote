@@ -134,35 +134,21 @@ fn load(id: i64, spots: bool) -> Result<Option<Value>, Error> {
     Ok(Some(v))
 }
 
-/// 커밋하기 전과 뒤의 문서. 뒤가 지금 커밋이면 들고 있는 것을 쓰고,
-/// 앞은 뒤에서 그 커밋이 바꾼 문서만 앞 커밋의 것으로 바꿔 만든다
+/// 커밋하기 전과 뒤의 문서. 뒤가 지금 커밋이면 들고 있는 것을 쓰고, 아니면 지금 문서에서
+/// 그 커밋과 다른 문서만 읽어 바꾼다. 앞은 뒤에서 그 커밋이 바꾼 문서만 앞 커밋의 것으로 바꾼다
 fn around(commit: &str) -> Result<(Snapshot, Arc<Snapshot>), Error> {
     let repo = store::repo();
-    let now = repo.snapshot().map_err(|e| e.to_string())?;
+    let git = |e: crate::docs::repo::Error| e.to_string();
+    let now = repo.snapshot().map_err(git)?;
     let after = if now.commit.as_deref() == Some(commit) {
         now
     } else {
-        Arc::new(repo.snapshot_at(commit).map_err(|e| e.to_string())?)
+        Arc::new(repo.snapshot_near(&now, commit).map_err(git)?)
     };
-    let Some(parent) = repo.parent(commit).map_err(|e| e.to_string())? else {
-        return Ok((Snapshot::new(None, Default::default()), after));
+    let before = match repo.parent(commit).map_err(git)? {
+        Some(parent) => repo.snapshot_near(&after, &parent).map_err(git)?,
+        None => Snapshot::empty(),
     };
-    let paths = repo
-        .touched(Some(&parent), commit)
-        .map_err(|e| e.to_string())?;
-    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
-    let mut old = if paths.is_empty() {
-        Default::default()
-    } else {
-        repo.read_some(&parent, &paths).map_err(|e| e.to_string())?
-    };
-    let before = after.with(paths.iter().map(|p| {
-        let text = old
-            .remove(*p)
-            .flatten()
-            .and_then(|b| String::from_utf8(b).ok());
-        (p.to_string(), text)
-    }));
     Ok((before, after))
 }
 

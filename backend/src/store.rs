@@ -1,10 +1,10 @@
 //! 문서 저장소와 쓰기 잠금
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use crate::config::CONFIG;
 use crate::core::db;
-use crate::docs::check::{Docs, Known};
+use crate::docs::check::Known;
 use crate::docs::library::Snapshot;
 use crate::docs::notice;
 use crate::docs::repo::{Author, Repo, Result};
@@ -51,28 +51,35 @@ impl Writer {
         repo().snapshot()
     }
 
-    pub fn commit(
+    /// `next` 가 `paths` 에서만 지금 문서와 다를 때 그 문서만 커밋한다
+    pub fn commit_changes(
         &self,
-        base: Option<&str>,
-        docs: &Docs,
+        next: &Snapshot,
+        paths: &BTreeSet<String>,
         author: Author,
         message: &str,
         change: Change,
     ) -> Result<Option<String>> {
         let before = repo().snapshot()?;
-        let done = repo().commit(base, docs, author, message)?;
+        let done = repo().commit_changes(next, paths, author, message)?;
         if done.is_some() {
-            let after = repo().snapshot()?;
-            socket::notify(None, &notice::between(&before, &after));
-            if let Err(e) = files::reused(&after) {
-                tracing::error!("files: {e}");
-            }
-            if let Err(e) = mentions::saved(&before, &after, change) {
-                tracing::error!("mentions: {e}");
-            }
+            tell(&before, change)?;
         }
         Ok(done)
     }
+}
+
+/// 커밋한 것을 화면과 파일, 멘션에 알린다
+fn tell(before: &Snapshot, change: Change) -> Result<()> {
+    let after = repo().snapshot()?;
+    socket::notify(None, &notice::between(before, &after));
+    if let Err(e) = files::reused(&after) {
+        tracing::error!("files: {e}");
+    }
+    if let Err(e) = mentions::saved(before, &after, change) {
+        tracing::error!("mentions: {e}");
+    }
+    Ok(())
 }
 
 /// 지금 문서가 가리킬 수 있는 파일과 사용자

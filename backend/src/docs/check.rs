@@ -1,10 +1,11 @@
 //! 저장소 전체 검사. 수동 수정과 작업 결과가 모두 여기를 지나야 저장된다.
 //! 오류는 고칠 수 있게 항목별 문장으로 모은다
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::json;
 
 use super::content::{self, Target};
+use super::library::Snapshot;
 use super::paths::{self, Kind, MAX_BYTES};
 use super::{Body, Object, Parsed, id_of, item_prefix, parse, table};
 
@@ -12,6 +13,8 @@ use super::{Body, Object, Parsed, id_of, item_prefix, parse, table};
 pub type Files = BTreeMap<String, Vec<u8>>;
 /// 검사를 통과해 저장할 모양으로 다시 쓴 문서
 pub type Docs = BTreeMap<String, String>;
+/// 바뀐 문서만. None 은 지운 것이다
+pub type Changes = BTreeMap<String, Option<String>>;
 
 const MAX_ERRORS: usize = 100;
 /// 작업 한 번에 지울 수 있는 문서 수
@@ -45,19 +48,128 @@ pub fn check(files: &Files, base: Option<&Docs>, known: &Known) -> Result<Docs, 
     let all: BTreeMap<&str, &Parsed> = parsed.iter().map(|(p, d)| (p.as_str(), d)).collect();
     let complete = all.len() == files.len();
     errors.extend(whole(&all, complete, &|p| texts.contains_key(p), known));
-    if let Some(base) = base {
-        check_ids(base, &parsed, &mut errors);
+    let before = base.map(self::parsed).unwrap_or_default();
+    let ids = ids_in(before.values());
+    if base.is_some() {
+        check_ids(&ids, &|p| before.get(p), &parsed, &mut errors);
     }
     if !errors.is_empty() {
         return Err(cap(errors));
     }
 
-    fill_ids(base, &mut parsed);
+    let mut taken: HashSet<String> = ids.into_iter().map(String::from).collect();
+    taken.extend(ids_in(parsed.values()).into_iter().map(String::from));
+    fill_ids(&mut taken, &mut parsed);
     let out: Docs = parsed
         .into_iter()
         .map(|(path, p)| (path, p.to_text()))
         .collect();
     let errors = sizes(out.iter().map(|(p, t)| (p.as_str(), t.len())));
+    if errors.is_empty() {
+        Ok(out)
+    } else {
+        Err(cap(errors))
+    }
+}
+
+/// 작업 사본을 검사한다. 규칙은 `check(found, Some(base))` 와 같지만
+/// `base` 와 글이 다른 문서만 읽고 다시 쓰며, 바뀐 것만 돌려준다
+pub fn check_changed(found: Files, base: &Snapshot, known: &Known) -> Result<Changes, Vec<String>> {
+    let mut errors = vec![];
+    let count = found.len();
+    let mut texts: BTreeMap<String, String> = BTreeMap::new();
+    for (raw, bytes) in found {
+        match accept_one(&raw, bytes) {
+            Ok((path, text)) => {
+                texts.insert(path, text);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+    let gone: BTreeSet<&str> = base
+        .docs
+        .keys()
+        .filter(|p| !texts.contains_key(*p))
+        .map(String::as_str)
+        .collect();
+    let changed: Docs = texts
+        .into_iter()
+        .filter(|(p, t)| base.docs.get(p).is_none_or(|d| d.text != *t))
+        .collect();
+    let mut parsed: BTreeMap<String, Parsed> = BTreeMap::new();
+    let mut broken: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (path, text) in &changed {
+        let Some(kind) = Kind::of(path) else { continue };
+        match parse(kind, text) {
+            Ok(p) => {
+                parsed.insert(path.clone(), p);
+            }
+            Err(list) => {
+                broken.insert(path, list);
+            }
+        }
+    }
+    let exists =
+        |p: &str| changed.contains_key(p) || (base.docs.contains_key(p) && !gone.contains(p));
+    let paths: BTreeSet<&str> = base
+        .docs
+        .keys()
+        .map(String::as_str)
+        .filter(|p| !gone.contains(p))
+        .chain(changed.keys().map(String::as_str))
+        .collect();
+    let mut all: BTreeMap<&str, &Parsed> = BTreeMap::new();
+    for path in paths {
+        if let Some(p) = parsed.get(path) {
+            all.insert(path, p);
+        } else if let Some(list) = broken.get(path) {
+            errors.extend(list.iter().map(|e| format!("{path}: {e}")));
+        } else if !changed.contains_key(path)
+            && let Some(d) = base.docs.get(path)
+        {
+            match &d.parsed {
+                Ok(p) => {
+                    all.insert(path, p);
+                }
+                Err(list) => errors.extend(list.iter().map(|e| format!("{path}: {e}"))),
+            }
+        }
+    }
+    let complete = all.len() == count;
+    errors.extend(whole(&all, complete, &exists, known));
+    drop(all);
+    let before = |p: &str| base.docs.get(p)?.parsed.as_ref().ok();
+    let ids = ids_in(base.docs.values().filter_map(|d| d.parsed.as_ref().ok()));
+    check_ids(&ids, &before, &parsed, &mut errors);
+    if !errors.is_empty() {
+        return Err(cap(errors));
+    }
+
+    if parsed
+        .values()
+        .any(|p| p.items().iter().any(|i| id_of(i).is_none()))
+    {
+        let mut taken: HashSet<String> = ids.into_iter().map(String::from).collect();
+        taken.extend(ids_in(parsed.values()).into_iter().map(String::from));
+        fill_ids(&mut taken, &mut parsed);
+    }
+    let mut out: Changes = parsed
+        .into_iter()
+        .map(|(path, p)| (path, p.to_text()))
+        .filter(|(path, text)| base.docs.get(path).is_none_or(|d| d.text != *text))
+        .map(|(path, text)| (path, Some(text)))
+        .collect();
+    out.extend(gone.into_iter().map(|p| (p.to_string(), None)));
+    let lens = base
+        .docs
+        .iter()
+        .filter(|(p, _)| !out.contains_key(*p))
+        .map(|(p, d)| (p.as_str(), d.text.len()))
+        .chain(
+            out.iter()
+                .filter_map(|(p, t)| Some((p.as_str(), t.as_ref()?.len()))),
+        );
+    let errors = sizes(lens);
     if errors.is_empty() {
         Ok(out)
     } else {
@@ -208,24 +320,29 @@ fn cap(mut errors: Vec<String>) -> Vec<String> {
 fn accept(files: &Files, errors: &mut Vec<String>) -> BTreeMap<String, String> {
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     for (raw, bytes) in files {
-        let path = match paths::normalize(raw) {
-            Ok(p) => p,
-            Err(e) => {
-                errors.push(format!("{raw}: {e}"));
-                continue;
+        match accept_one(raw, bytes.clone()) {
+            Ok((path, text)) => {
+                out.insert(path, text);
             }
-        };
-        if bytes.len() > MAX_BYTES {
-            errors.push(format!("{path}: 파일이 1MB 를 넘어요"));
-            continue;
+            Err(e) => errors.push(e),
         }
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            errors.push(format!("{path}: UTF-8 글자가 아니에요"));
-            continue;
-        };
-        out.insert(path, text.to_string());
     }
     out
+}
+
+fn accept_one(raw: &str, bytes: Vec<u8>) -> Result<(String, String), String> {
+    let path = paths::normalize(raw).map_err(|e| format!("{raw}: {e}"))?;
+    if bytes.len() > MAX_BYTES {
+        return Err(format!("{path}: 파일이 1MB 를 넘어요"));
+    }
+    match String::from_utf8(bytes) {
+        Ok(text) => Ok((path, text)),
+        Err(_) => Err(format!("{path}: UTF-8 글자가 아니에요")),
+    }
+}
+
+fn ids_in<'a>(docs: impl Iterator<Item = &'a Parsed>) -> HashSet<&'a str> {
+    docs.flat_map(|p| p.items()).filter_map(id_of).collect()
 }
 
 fn parsed(docs: &Docs) -> BTreeMap<&str, Parsed> {
@@ -263,14 +380,14 @@ fn name_of(p: &Parsed, item: &Object) -> Option<String> {
     }
 }
 
-/// 저장소에 없던 id 를 적거나(바꾼 id, 지어낸 id), 있던 항목의 id 를 지우면 거부한다
-fn check_ids(base: &Docs, now: &BTreeMap<String, Parsed>, errors: &mut Vec<String>) {
-    let before = parsed(base);
-    let known: HashSet<&str> = before
-        .values()
-        .flat_map(|p| p.items())
-        .filter_map(id_of)
-        .collect();
+/// 저장소에 없던 id 를 적거나(바꾼 id, 지어낸 id), 있던 항목의 id 를 지우면 거부한다.
+/// `known` 은 저장소의 모든 id, `before` 는 경로마다 저장소의 문서다
+fn check_ids<'a>(
+    known: &HashSet<&str>,
+    before: &dyn Fn(&str) -> Option<&'a Parsed>,
+    now: &BTreeMap<String, Parsed>,
+    errors: &mut Vec<String>,
+) {
     for (path, p) in now {
         let items = p.items();
         for (i, item) in items.iter().enumerate() {
@@ -281,7 +398,7 @@ fn check_ids(base: &Docs, now: &BTreeMap<String, Parsed>, errors: &mut Vec<Strin
                 ));
             }
         }
-        let Some(old) = before.get(path.as_str()) else {
+        let Some(old) = before(path) else {
             continue;
         };
         let kept: HashSet<&str> = items.iter().filter_map(id_of).collect();
@@ -313,27 +430,20 @@ fn check_ids(base: &Docs, now: &BTreeMap<String, Parsed>, errors: &mut Vec<Strin
     }
 }
 
-fn fill_ids(base: Option<&Docs>, now: &mut BTreeMap<String, Parsed>) {
-    let before = base.map(parsed).unwrap_or_default();
-    let mut taken: HashSet<String> = before
-        .values()
-        .chain(now.values())
-        .flat_map(|p| p.items())
-        .filter_map(id_of)
-        .map(String::from)
-        .collect();
+/// id 가 없는 항목에 `taken` 에 없는 id 를 준다
+fn fill_ids(taken: &mut HashSet<String>, now: &mut BTreeMap<String, Parsed>) {
     for (path, p) in now.iter_mut() {
         let Some(prefix) = Kind::of(path).map(item_prefix) else {
             continue;
         };
         for item in p.items_mut().iter_mut().filter(|i| id_of(i).is_none()) {
-            let id = new_id(prefix, &mut taken);
+            let id = new_id(prefix, taken);
             item.shift_insert(0, "id".into(), json!(id));
         }
     }
 }
 
-fn new_id(prefix: char, taken: &mut HashSet<String>) -> String {
+pub fn new_id(prefix: char, taken: &mut HashSet<String>) -> String {
     loop {
         let id = random_id(prefix);
         if taken.insert(id.clone()) {
@@ -354,15 +464,17 @@ pub fn random_id(prefix: char) -> String {
 }
 
 /// 작업 결과에서만 본다. 내용이 그대로 다른 경로로 옮겨진 문서는 지운 것으로 세지 않는다
-pub fn too_many_deletions(base: &Docs, now: &Docs) -> Option<String> {
-    let kept: HashSet<&String> = now
+pub fn too_many_deletions(base: &Snapshot, changes: &Changes) -> Option<String> {
+    let kept: HashSet<&String> = changes
         .iter()
-        .filter(|(p, _)| !base.contains_key(*p))
-        .map(|(_, t)| t)
+        .filter(|(p, _)| !base.docs.contains_key(*p))
+        .filter_map(|(_, t)| t.as_ref())
         .collect();
-    let gone = base
+    let gone = changes
         .iter()
-        .filter(|(p, t)| !now.contains_key(*p) && !kept.contains(t))
+        .filter(|(_, t)| t.is_none())
+        .filter_map(|(p, _)| base.docs.get(p))
+        .filter(|d| !kept.contains(&d.text))
         .count();
     (gone > MAX_DELETIONS)
         .then(|| format!("한 번에 문서 {gone}개를 지우려고 했어요. 나눠서 요청해 주세요"))

@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use donote_backend::docs::check::{Docs, Files, Known, check, too_many_deletions};
+use donote_backend::docs::check::{Changes, Docs, Files, Known, check, too_many_deletions};
 use donote_backend::docs::library::Snapshot;
 use donote_backend::docs::paths;
 use donote_backend::docs::repo::{Author, Error, Repo};
@@ -705,12 +705,31 @@ fn special_files_are_rejected() {
 
 #[test]
 fn many_deletions_are_stopped() {
-    let base: Docs = (0..12)
-        .map(|i| (paths::page(&format!("p_{i}")), format!("{i}")))
-        .collect();
-    let keep = |n: usize| base.iter().skip(n).map(|(p, t)| (p.clone(), t.clone()));
-    assert!(too_many_deletions(&base, &keep(10).collect()).is_none());
-    assert!(too_many_deletions(&base, &keep(11).collect()).is_some());
+    let base = Snapshot::new(
+        None,
+        (0..12)
+            .map(|i| {
+                (
+                    paths::page(&format!("p_{i}")),
+                    Some(format!("{i}").into_bytes()),
+                )
+            })
+            .collect(),
+    );
+    let gone = |n: usize| -> Changes {
+        base.docs
+            .keys()
+            .take(n)
+            .map(|p| (p.clone(), None))
+            .collect()
+    };
+    assert!(too_many_deletions(&base, &gone(10)).is_none());
+    assert!(too_many_deletions(&base, &gone(11)).is_some());
+    // 내용 그대로 다른 경로로 옮긴 것은 지운 것으로 세지 않는다
+    let mut moved = gone(11);
+    let first = base.docs.values().next().unwrap();
+    moved.insert(paths::page("p_moved"), Some(first.text.clone()));
+    assert!(too_many_deletions(&base, &moved).is_none());
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {

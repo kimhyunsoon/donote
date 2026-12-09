@@ -5,7 +5,6 @@ use std::os::unix::fs::{MetadataExt, lchown};
 use std::path::{Path, PathBuf};
 
 use crate::config::CONFIG;
-use crate::docs::check::Docs;
 use crate::files;
 
 pub fn dir() -> PathBuf {
@@ -71,7 +70,8 @@ pub fn detach() -> io::Result<()> {
 }
 
 /// 사본을 비우고 이 문서들만 둔다
-pub fn fill(docs: &Docs) -> io::Result<()> {
+/// 경로와 글
+pub fn fill<'a>(docs: impl Iterator<Item = (&'a str, &'a str)>) -> io::Result<()> {
     let root = Path::new(&CONFIG.work_dir);
     fs::create_dir_all(root)?;
     clear()?;

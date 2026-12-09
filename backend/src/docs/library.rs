@@ -177,6 +177,66 @@ impl Snapshot {
         }
     }
 
+    /// 문서가 없는 때
+    pub fn empty() -> Snapshot {
+        Snapshot::new(None, Tree::new())
+    }
+
+    /// 같은 문서에 다른 커밋 번호
+    pub fn at(&self, commit: Option<String>) -> Snapshot {
+        Snapshot {
+            commit,
+            docs: self.docs.clone(),
+            other: self.other.clone(),
+            plains: Mutex::new(None),
+        }
+    }
+
+    /// `paths` 를 `files` 의 것으로 바꾼 다른 커밋. `files` 에 없는 경로는 없는 것이다
+    pub fn replaced(
+        &self,
+        commit: Option<String>,
+        paths: &BTreeSet<String>,
+        files: Tree,
+    ) -> Snapshot {
+        let mut next = self.at(commit);
+        for p in paths {
+            next.docs.remove(p);
+        }
+        next.other.retain(|p| !paths.contains(p));
+        for (path, bytes) in files {
+            let text = bytes.and_then(|b| String::from_utf8(b).ok());
+            match (paths::split(&path), text) {
+                (Some((kind, id)), Some(text)) => {
+                    let doc = Doc::new(kind, id, text);
+                    next.docs.insert(path, Arc::new(doc));
+                }
+                _ => next.other.push(path),
+            }
+        }
+        next.other.sort();
+        next
+    }
+
+    /// 글이 다른 문서의 경로. 한쪽에만 있는 것도 든다
+    pub fn differ_from(&self, other: &Snapshot) -> BTreeSet<String> {
+        let same = |a: &Arc<Doc>, b: &Arc<Doc>| Arc::ptr_eq(a, b) || a.text == b.text;
+        let mut out: BTreeSet<String> = self
+            .docs
+            .iter()
+            .filter(|(p, d)| other.docs.get(*p).is_none_or(|o| !same(d, o)))
+            .map(|(p, _)| p.clone())
+            .collect();
+        out.extend(
+            other
+                .docs
+                .keys()
+                .filter(|p| !self.docs.contains_key(*p))
+                .cloned(),
+        );
+        out
+    }
+
     /// 저장소 전체 규칙에 어긋난 것
     pub fn problems(&self, known: &Known) -> Vec<String> {
         let mut errors = vec![];

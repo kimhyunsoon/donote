@@ -450,12 +450,11 @@ async fn moved(a: &Device, b: &Device) {
 fn commit(id: &str, change: Change) {
     let w = store::writer().unwrap();
     let now = w.snapshot().unwrap();
-    let mut docs = now.to_docs();
-    let text = docs.get_mut("/pages/p_a.jsonl").unwrap();
-    text.push_str(&format!(
-        "{{\"id\":\"{id}\",\"t\":\"text\",\"c\":[\"{id} \",{{\"user\":2}}]}}\n"
-    ));
-    w.commit(now.commit.as_deref(), &docs, Author::Claude, "x", change)
+    let path = "/pages/p_a.jsonl".to_string();
+    let text = now.docs[&path].text.clone()
+        + &format!("{{\"id\":\"{id}\",\"t\":\"text\",\"c\":[\"{id} \",{{\"user\":2}}]}}\n");
+    let next = now.with([(path.clone(), Some(text))]);
+    w.commit_changes(&next, &[path].into(), Author::Claude, "x", change)
         .unwrap()
         .unwrap();
 }

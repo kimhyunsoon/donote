@@ -14,7 +14,7 @@ use super::copy::{self, Attached};
 use super::prompt;
 use super::table::{self, Job};
 use crate::core::db;
-use crate::docs::check::{self, Docs};
+use crate::docs::check::{self, Changes};
 use crate::docs::library::Snapshot;
 use crate::docs::paths::{self, Kind as DocKind, nfc};
 use crate::docs::scan;
@@ -104,8 +104,8 @@ pub struct Finished {
     pub refs: Value,
     pub session: String,
     pub base: Arc<Snapshot>,
-    /// 바뀐 것이 없으면 None
-    pub docs: Option<Docs>,
+    /// 바뀐 문서. 바뀐 것이 없으면 None
+    pub docs: Option<Changes>,
 }
 
 pub struct Runner {
@@ -257,7 +257,7 @@ impl Runner {
         let base = blocking(move || {
             let s = store::writer()?.snapshot().map_err(|e| e.to_string())?;
             table::set_base(id, s.commit.as_deref())?;
-            copy::fill(&s.to_docs())?;
+            copy::fill(s.docs.iter().map(|(p, d)| (p.as_str(), d.text.as_str())))?;
             Ok(s)
         })
         .await
@@ -424,35 +424,31 @@ impl Runner {
     }
 
     /// 사본을 읽어 검사한다. 바뀐 것이 없으면 안쪽이 None
-    async fn check(&self, base: &Arc<Snapshot>) -> Outcome<Result<Option<Docs>, Vec<String>>> {
+    async fn check(&self, base: &Arc<Snapshot>) -> Outcome<Result<Option<Changes>, Vec<String>>> {
         let base = base.clone();
         let checked = blocking(move || {
-            let before = base.to_docs();
             let (found, mut errors) = scan::scan(&copy::dir(), Some(copy::FILES))?;
-            if errors.is_empty() && found == apply::to_files(&before) {
+            let same = found.len() == base.docs.len()
+                && found
+                    .iter()
+                    .all(|(p, b)| base.docs.get(p).is_some_and(|d| d.text.as_bytes() == b));
+            if errors.is_empty() && same {
                 return Ok(Ok(None));
             }
             let known = store::known()?;
-            let mut docs = match check::check(&found, Some(&before), &known) {
-                Ok(d) if errors.is_empty() => d,
+            // 건드리지 않은 문서는 글자 하나도 바꾸지 않는다
+            let changes = match check::check_changed(found, &base, &known) {
+                Ok(c) if errors.is_empty() => c,
                 Ok(_) => return Ok(Err(errors)),
                 Err(more) => {
                     errors.extend(more);
                     return Ok(Err(errors));
                 }
             };
-            // 건드리지 않은 문서는 글자 하나도 바꾸지 않는다
-            for (path, text) in docs.iter_mut() {
-                if let (Some(now), Some(was)) = (found.get(path), before.get(path))
-                    && now == was.as_bytes()
-                {
-                    *text = was.clone();
-                }
-            }
-            if let Some(why) = check::too_many_deletions(&before, &docs) {
+            if let Some(why) = check::too_many_deletions(&base, &changes) {
                 return Err(TooMany(why).into());
             }
-            Ok(Ok((docs != before).then_some(docs)))
+            Ok(Ok((!changes.is_empty()).then_some(changes)))
         })
         .await;
         match checked {
@@ -469,7 +465,7 @@ impl Runner {
         out: Value,
         session: String,
         base: Arc<Snapshot>,
-        docs: Option<Docs>,
+        docs: Option<Changes>,
     ) -> Outcome<Finished> {
         let reply: String = out["reply"]
             .as_str()

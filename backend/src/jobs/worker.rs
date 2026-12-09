@@ -166,7 +166,7 @@ fn save(job: &Job, f: Finished) -> apply::Result<Option<Failure>> {
     let (mut commit, mut left) = (None, 0);
     table::set_reply(job.id, &f.reply, &f.refs)?;
     if let Some(docs) = &f.docs {
-        match apply::apply(job, base, &f.base.to_docs(), docs)? {
+        match apply::apply(job, &f.base, docs)? {
             Applied::Saved { commit: c, kept } => (commit, left) = (c, kept as i64),
             Applied::Conflict => {
                 table::set_thread(job.thread_id, None, None)?;

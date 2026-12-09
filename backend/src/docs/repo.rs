@@ -193,6 +193,38 @@ impl Repo {
         Ok(Snapshot::new(Some(commit.to_string()), files))
     }
 
+    /// 다른 커밋의 문서 전체. `near` 와 그 커밋 사이에 다른 문서만 읽는다
+    pub fn snapshot_near(&self, near: &Snapshot, commit: &str) -> Result<Snapshot> {
+        check_id(commit)?;
+        let Some(from) = near.commit.as_deref() else {
+            return self.snapshot_at(commit);
+        };
+        if from == commit {
+            return Ok(near.at(Some(commit.to_string())));
+        }
+        let paths = self.differ(from, commit)?;
+        let files = if paths.is_empty() {
+            Tree::new()
+        } else {
+            let list: Vec<&str> = paths.iter().map(String::as_str).collect();
+            self.read_some(commit, &list)?
+        };
+        Ok(near.replaced(Some(commit.to_string()), &paths, files))
+    }
+
+    /// 두 커밋에서 내용이 다른 경로
+    pub fn differ(&self, a: &str, b: &str) -> Result<BTreeSet<String>> {
+        check_id(a)?;
+        check_id(b)?;
+        let out = self.git(&["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b])?;
+        Ok(out
+            .split(|c| *c == 0)
+            .filter_map(|p| std::str::from_utf8(p).ok())
+            .filter(|p| !p.is_empty())
+            .map(|p| format!("/{p}"))
+            .collect())
+    }
+
     /// 앞 커밋. 첫 커밋이면 None
     pub fn parent(&self, commit: &str) -> Result<Option<String>> {
         check_id(commit)?;
@@ -352,6 +384,50 @@ impl Repo {
         self.write_tree(base, docs, author, message)
     }
 
+    /// `next` 가 `paths` 에서만 지금 커밋과 다를 때, 그 문서만 써서 커밋한다. 바뀐 것이 없으면 None.
+    /// `next` 의 커밋이 지금 커밋과 다르면 아무것도 바꾸지 않고 `Stale`.
+    /// 커밋한 문서는 다시 읽지 않고 `next` 를 지금 문서로 둔다
+    pub fn commit_changes(
+        &self,
+        next: &Snapshot,
+        paths: &BTreeSet<String>,
+        author: Author,
+        message: &str,
+    ) -> Result<Option<String>> {
+        let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
+        let now = self.snapshot()?;
+        if now.commit != next.commit {
+            return Err(Error::Stale);
+        }
+        if !now.other.is_empty() {
+            return Err(Error::Foreign(now.other.clone()));
+        }
+        let changes: Vec<(&str, Option<&str>)> = paths
+            .iter()
+            .filter(|p| text(&now, p) != text(next, p))
+            .map(|p| (p.as_str(), text(next, p)))
+            .collect();
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let mut s = Vec::new();
+        self.write_head(&mut s, now.commit.as_deref(), author, message)?;
+        for (path, text) in changes {
+            let name = path.trim_start_matches('/');
+            match text {
+                Some(text) => {
+                    writeln!(s, "M 100644 inline {name}")?;
+                    write!(s, "data {}\n{text}\n", text.len())?;
+                }
+                None => writeln!(s, "D {name}")?,
+            }
+        }
+        let head = self.import(s)?;
+        let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        *cache = Some(Arc::new(next.at(head.clone())));
+        Ok(head)
+    }
+
     /// 옛 형식의 저장소를 새 형식으로 바꾼 커밋
     pub fn replace(&self, base: &str, docs: &Docs, message: &str) -> Result<Option<String>> {
         let _guard = self.write.lock().unwrap_or_else(|e| e.into_inner());
@@ -368,9 +444,26 @@ impl Repo {
         author: Author,
         message: &str,
     ) -> Result<Option<String>> {
-        // fast-import 는 전부 쓴 뒤에 ref 를 한 번에 옮기므로 중간에 끊겨도 원본이 남는다
-        let when = chrono::Utc::now().timestamp();
         let mut s = Vec::new();
+        self.write_head(&mut s, base, author, message)?;
+        writeln!(s, "deleteall")?;
+        for (path, text) in docs {
+            let name = path.trim_start_matches('/');
+            writeln!(s, "M 100644 inline {name}")?;
+            write!(s, "data {}\n{text}\n", text.len())?;
+        }
+        self.import(s)
+    }
+
+    /// fast-import 에 줄 커밋의 머리. `base` 가 없으면 빈 트리에서 시작한다
+    fn write_head(
+        &self,
+        s: &mut Vec<u8>,
+        base: Option<&str>,
+        author: Author,
+        message: &str,
+    ) -> Result<()> {
+        let when = chrono::Utc::now().timestamp();
         let who = author.ident();
         write!(
             s,
@@ -380,17 +473,20 @@ impl Repo {
         if let Some(b) = base {
             writeln!(s, "from {b}")?;
         }
-        writeln!(s, "deleteall")?;
-        for (path, text) in docs {
-            let name = path.trim_start_matches('/');
-            writeln!(s, "M 100644 inline {name}")?;
-            write!(s, "data {}\n{text}\n", text.len())?;
-        }
+        Ok(())
+    }
+
+    /// fast-import 는 전부 쓴 뒤에 ref 를 한 번에 옮기므로 중간에 끊겨도 원본이 남는다
+    fn import(&self, mut s: Vec<u8>) -> Result<Option<String>> {
         writeln!(s, "done")?;
         self.git_with_input(&["fast-import", "--quiet", "--done"], s)?;
         self.git(&["reset", "-q", "--hard", BRANCH])?;
         self.head()
     }
+}
+
+fn text<'a>(s: &'a Snapshot, path: &str) -> Option<&'a str> {
+    s.docs.get(path).map(|d| d.text.as_str())
 }
 
 /// 커밋 번호만 git 의 인자로 넘긴다
