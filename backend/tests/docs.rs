@@ -849,6 +849,11 @@ fn search_finds_file_names() {
         .collect();
     assert_eq!(found, ["p_work"]);
     assert!(s.search("자작나무", &Default::default()).is_empty());
+    // 같은 시점의 문서라도 파일 이름 목록이 바뀌면 다시 펼친다
+    assert_eq!(s.search("자작나무", &names).len(), 1);
+    let renamed = HashMap::from([("f1".to_string(), "참나무.png".to_string())]);
+    assert!(s.search("자작나무", &renamed).is_empty());
+    assert_eq!(s.search("참나무", &renamed).len(), 1);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! 한 시점의 문서를 화면에 줄 모양으로 바꾼다
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -93,6 +94,18 @@ pub struct Snapshot {
     pub docs: BTreeMap<String, Arc<Doc>>,
     /// 문서가 아닌 파일
     pub other: Vec<String>,
+    /// 검색에 쓰는 페이지마다 펼친 글. 파일 이름 목록이 같은 동안 쓴다
+    plains: Mutex<Option<(u64, Arc<Plains>)>>,
+}
+
+/// 페이지 id → 펼친 글
+type Plains = HashMap<String, Plain>;
+
+/// 검색에 쓰는 페이지 하나의 글. 접은 글은 글자 수가 펼친 글과 같다
+struct Plain {
+    text: String,
+    title: Vec<char>,
+    body: Vec<char>,
 }
 
 /// 페이지 하나와 그것을 그리는 데 드는 것
@@ -136,6 +149,7 @@ impl Snapshot {
             commit,
             docs,
             other,
+            plains: Mutex::new(None),
         }
     }
 
@@ -159,6 +173,7 @@ impl Snapshot {
             commit: self.commit.clone(),
             docs,
             other: self.other.clone(),
+            plains: Mutex::new(None),
         }
     }
 
@@ -547,30 +562,68 @@ impl Snapshot {
         if words.is_empty() {
             return vec![];
         }
+        let plains = self.plains(files);
         let mut out = vec![];
         for d in self.docs.values() {
-            let Some(page) = d.page() else { continue };
-            let title = fold(&page.title);
-            let plain: Vec<char> = self.plain(page, files).chars().collect();
-            let body = fold(&plain.iter().collect::<String>());
-            let in_title = words.iter().all(|w| find(&title, w).is_some());
+            let (Some(page), Some(p)) = (d.page(), plains.get(&d.id)) else {
+                continue;
+            };
+            let in_title = words.iter().all(|w| find(&p.title, w).is_some());
             let found = words
                 .iter()
-                .all(|w| find(&title, w).is_some() || find(&body, w).is_some());
+                .all(|w| find(&p.title, w).is_some() || find(&p.body, w).is_some());
             if !found {
                 continue;
             }
-            let at = words.iter().find_map(|w| find(&body, w));
+            let at = words.iter().find_map(|w| find(&p.body, w));
             out.push(Hit {
                 id: &d.id,
                 title: &page.title,
                 in_title,
-                plain,
+                plain: at.map(|_| p.text.chars().collect()).unwrap_or_default(),
                 at,
             });
         }
         out
     }
+
+    /// 페이지마다 펼친 글. 처음 찾을 때 만들어 이 시점의 문서와 함께 둔다
+    fn plains(&self, files: &HashMap<String, String>) -> Arc<Plains> {
+        let key = files_key(files);
+        let mut cache = self.plains.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((k, p)) = cache.as_ref()
+            && *k == key
+        {
+            return p.clone();
+        }
+        let list: Plains = self
+            .docs
+            .values()
+            .filter_map(|d| {
+                let page = d.page()?;
+                let text = self.plain(page, files);
+                let body = fold(&text);
+                let plain = Plain {
+                    title: fold(&page.title),
+                    body,
+                    text,
+                };
+                Some((d.id.clone(), plain))
+            })
+            .collect();
+        let list = Arc::new(list);
+        *cache = Some((key, list.clone()));
+        list
+    }
+}
+
+/// 파일 이름 목록의 지문. 순서와 상관없다
+fn files_key(files: &HashMap<String, String>) -> u64 {
+    files.iter().fold(files.len() as u64, |sum, pair| {
+        let mut h = DefaultHasher::new();
+        pair.hash(&mut h);
+        sum.wrapping_add(h.finish())
+    })
 }
 
 /// 찾은 페이지 하나
