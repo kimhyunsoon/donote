@@ -22,9 +22,11 @@
     unread: number;
     /** AI 를 쓸 수 없다 */
     alert?: boolean;
+    /** 이 기기에서 알림을 꺼 두었다 */
+    muted?: boolean;
     onpick: (id: DockId) => void;
   }
-  let { items, active, unread, alert = false, onpick }: Props = $props();
+  let { items, active, unread, alert = false, muted = false, onpick }: Props = $props();
 
   const badge = $derived(unread > 99 ? '99+' : String(unread));
 </script>
@@ -37,12 +39,13 @@
       data-dock={id}
       class:on={id === active}
       aria-pressed={id === 'new' ? undefined : id === active}
-      aria-label={id === 'notices' && unread > 0 ? `${look.label}, 읽지 않은 것 ${unread}개` : id === 'ai' && alert ? `${look.label}, 지금은 쓸 수 없음` : look.label}
+      aria-label={id === 'notices' && unread > 0 ? `${look.label}, 읽지 않은 것 ${unread}개` : id === 'notices' && muted ? `${look.label}, 이 기기에서 받지 않음` : id === 'ai' && alert ? `${look.label}, 지금은 쓸 수 없음` : look.label}
       title={look.label}
       onclick={() => onpick(id)}
     >
       <Icon name={look.icon} size={24} />
       {#if id === 'notices' && unread > 0}<span class="badge num" aria-hidden="true">{badge}</span>
+      {:else if id === 'notices' && muted}<span class="badge dot" aria-hidden="true"></span>
       {:else if id === 'ai' && alert}<span class="badge alert" aria-hidden="true">!</span>{/if}
     </button>
   {/each}
@@ -55,6 +58,7 @@
   .on { background: var(--acc); color: var(--on); }
   .badge { position: absolute; top: 3px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger); color: var(--ond); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--raise); animation: pop var(--t) var(--ease); }
   .alert { min-width: 18px; padding: 0; }
+  .dot { top: 7px; right: 11px; min-width: 10px; width: 10px; height: 10px; padding: 0; }
   .on .badge { box-shadow: 0 0 0 2px var(--acc); }
   @keyframes pop { from { opacity: 0; transform: scale(0.6); } }
   @media (hover: hover) {

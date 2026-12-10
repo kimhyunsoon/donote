@@ -45,19 +45,14 @@
     if (now !== on) toast.show('로그인 시 실행을 바꾸지 못했어요.');
   }
 
-  let turning = $state(false);
-
   async function turn(on: boolean): Promise<void> {
     if (push.state === 'desktop') return push.setDesktop(on);
-    if (turning) return;
+    if (push.turning) return;
     if (!on) {
       await push.disable().catch(() => toast.show('알림을 끄지 못했어요.'));
       return;
     }
-    turning = true;
-    const why = await push.enable();
-    turning = false;
-    toast.show(why === '' ? '이 기기로 알림을 보내 드려요.' : why);
+    await push.unmute();
   }
 
   let theme = $state(currentTheme());
@@ -110,7 +105,7 @@
 
 {#if only !== 'files'}
   <SettingsView
-    push={push.state === 'desktop' ? push.desktopOn : push.state === 'on' ? true : push.state === 'off' ? turning : null}
+    push={push.state === 'desktop' ? push.desktopOn : push.state === 'on' ? true : push.state === 'off' ? push.turning : null}
     pushNote={NOTES[push.state] ?? ''}
     {autostart}
     onautostart={(on) => void setAutostart(on)}

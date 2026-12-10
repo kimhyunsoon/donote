@@ -13,6 +13,7 @@
   import PageMenu from '../shell/PageMenu.svelte';
   import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { push } from '../stores/push.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
   import { fade } from '../lib/motion';
@@ -141,7 +142,7 @@
   <div class="bottom" class:away data-bottom inert={away}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
     <DownloadCards />
-    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} /></div>
   </div>
   {#if writing}
     <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->
@@ -160,7 +161,7 @@
     {#if panel === 'search'}
       <SearchPanel focus={false} onpick={() => {}} />
     {:else if panel === 'notices'}
-      <NoticeList notices={notices.list} onopen={pickNotice} onreadall={() => void notices.read()} />
+      <NoticeList notices={notices.list} muted={push.muted} onunmute={() => void push.unmute()} onopen={pickNotice} onreadall={() => void notices.read()} />
     {:else}
       <!-- 쓰는 칸은 제자리에 두고 지난 요청만 시트 높이 안에서 스크롤한다 -->
       <div class="ask"><AskPanel focus={false} onclose={shut} /></div>

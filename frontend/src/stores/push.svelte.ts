@@ -1,6 +1,7 @@
 import { ApiError, api } from '../lib/api';
 import { desktop, inDesktop } from '../lib/desktop';
 import { load as loadStored, save as saveStored } from '../lib/storage';
+import { toast } from './toast.svelte';
 
 /** 이 PC 의 데스크톱 앱이 윈도우 알림을 띄우는지 */
 const DESKTOP_KEY = 'donote.desktop.notify';
@@ -34,7 +35,35 @@ class Push {
   state = $state<State>('checking');
   /** 데스크톱 앱에서 윈도우 알림을 띄운다. 꺼도 화면 안의 알림과 다른 기기의 푸시는 그대로다 */
   desktopOn = $state(loadStored(DESKTOP_KEY, true));
+  /** 켜는 중 */
+  turning = $state(false);
   #endpoint: string | null = null;
+
+  /** 켤 수 있는데 꺼 두었다. 막혔거나 설치가 필요하거나 지원하지 않으면 아니다 */
+  get muted(): boolean {
+    return this.state === 'off' || (this.state === 'desktop' && !this.desktopOn);
+  }
+
+  /** 켠다. 권한을 물어야 하므로 누름 안에서 부른다. 켜지 못하면 까닭 */
+  async turnOn(): Promise<string> {
+    if (this.state === 'desktop') {
+      this.setDesktop(true);
+      return '';
+    }
+    if (this.turning) return '';
+    this.turning = true;
+    try {
+      return await this.enable();
+    } finally {
+      this.turning = false;
+    }
+  }
+
+  /** 켜고 결과를 알린다 */
+  async unmute(): Promise<void> {
+    const why = await this.turnOn();
+    toast.show(why === '' ? '이 기기로 알림을 보내 드려요.' : why);
+  }
 
   /** 로그인한 뒤에 부른다. 켜 두었으면 이 사용자의 것으로 다시 적는다 */
   async load(): Promise<void> {

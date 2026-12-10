@@ -12,6 +12,7 @@
   import { newPage } from '../stores/new-page';
   import { notices } from '../stores/notices.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { push } from '../stores/push.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { router } from '../stores/route.svelte';
   import AskPanel from '../shell/AskPanel.svelte';
@@ -124,11 +125,11 @@
       {:else if panel === 'search'}
         <SearchPanel onpick={() => (panel = null)} />
       {:else}
-        <NoticeList notices={notices.list} onopen={(n) => ((panel = null), void notices.open(n.id))} onreadall={() => void notices.read()} />
+        <NoticeList notices={notices.list} muted={push.muted} onunmute={() => void push.unmute()} onopen={(n) => ((panel = null), void notices.open(n.id))} onreadall={() => void notices.read()} />
       {/if}
     </div>
   {/if}
-  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} alert={claude.blocked} onpick={pick} />
+  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} />
 </div>
 
 {#if settings}<SettingsModal onclosed={() => (settings = false)} />{/if}

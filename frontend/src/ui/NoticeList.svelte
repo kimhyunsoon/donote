@@ -24,8 +24,11 @@
     titled?: boolean;
     onopen: (notice: T) => void;
     onreadall: () => void;
+    /** 이 기기에서 알림을 꺼 두었다 */
+    muted?: boolean;
+    onunmute?: () => void;
   }
-  let { notices, titled = true, onopen, onreadall }: Props = $props();
+  let { notices, titled = true, onopen, onreadall, muted = false, onunmute }: Props = $props();
 
   const unread = $derived(notices.filter((n) => !n.read).length);
   let root: HTMLElement | undefined = $state();
@@ -46,6 +49,13 @@
     {#if titled}<h2 class="disp">알림</h2>{/if}
     <span class="grow"></span>
     {#if unread > 0}<Button small variant="ghost" onclick={onreadall}>모두 읽음</Button>{/if}
+  </div>
+{/if}
+{#if muted && onunmute}
+  <div class="muted">
+    <Icon name="bell" />
+    <span class="say">이 기기에서 알림을 받지 않고 있어요</span>
+    <Button small onclick={onunmute}>켜기</Button>
   </div>
 {/if}
 {#if notices.length === 0}
@@ -83,5 +93,7 @@
   .when { margin-left: 8px; white-space: nowrap; }
   .dot { width: 8px; height: 8px; margin-top: 8px; border-radius: 50%; background: var(--acc); flex-shrink: 0; }
   .gone { opacity: 0; }
+  .muted { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 8px 8px 8px 12px; border-radius: var(--r); background: var(--sel); font-size: var(--fs-menu); }
+  .say { flex: 1; min-width: 0; }
   .empty { padding: 28px 10px 32px; text-align: center; color: var(--sub); }
 </style>
