@@ -1,15 +1,20 @@
 import './styles';
 import { mount } from 'svelte';
 import App from './App.svelte';
+import { startDiag } from './lib/diag';
 import { shareToken, startSharing } from './lib/share';
 import { listenDownloads } from './stores/downloads.svelte';
+import { pages } from './stores/pages.svelte';
+import { session } from './stores/session.svelte';
 import ShareApp from './share/ShareApp.svelte';
 
 const target = document.getElementById('app')!;
 const token = shareToken(location.hash);
 listenDownloads();
-if (token === null) mount(App, { target });
-else {
+if (token === null) {
+  startDiag({ loading: () => session.state === 'checking', dirty: () => pages.dirty });
+  mount(App, { target });
+} else {
   startSharing(token);
   mount(ShareApp, { target, props: { token } });
   // 공유 화면은 다른 주소를 그리지 않는다

@@ -187,6 +187,15 @@ async fn login_then_documents_then_logout() {
     let res = send(&app, "GET", "/api/claude", Some(&cookie), None).await;
     assert_eq!(json_of(res).await["state"], "off");
 
+    // 화면의 진단 기록은 로그인한 사용자에게서만 받는다
+    let diag = json!({ "entries": [{ "kind": "error", "msg": "x" }] });
+    let res = send(&app, "POST", "/api/diag", None, Some(diag.clone())).await;
+    assert_eq!(res.status(), 401);
+    let res = send(&app, "POST", "/api/diag", Some(&cookie), Some(diag)).await;
+    assert_eq!(res.status(), 200);
+    let res = send(&app, "POST", "/api/diag", Some(&cookie), Some(json!({}))).await;
+    assert_eq!(res.status(), 400);
+
     let res = send(&app, "GET", "/api/pages", Some(&cookie), None).await;
     assert_eq!(res.status(), 200);
     assert_eq!(json_of(res).await["nodes"], json!([]));

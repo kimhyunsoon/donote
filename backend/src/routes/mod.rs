@@ -1,5 +1,6 @@
 pub mod auth;
 pub mod backup;
+pub mod diag;
 pub mod files;
 pub mod jobs;
 pub mod notices;
@@ -20,6 +21,7 @@ pub fn build() -> Routes {
     pages::register(&mut r);
     jobs::register(&mut r);
     notices::register(&mut r);
+    diag::register(&mut r);
     // 파일 하나와 multipart 머리에 여유를 둔다
     r.enable_multipart(crate::files::MAX_SIZE + 1024 * 1024);
     files::register(&mut r);
