@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# build-windows.sh 로 만든 운영용 설치 파일과 판 정보를 운영 서버에 올린다.
+# build-windows.sh 로 만든 운영용 설치 파일과 버전 정보를 운영 서버에 올린다.
 # 서버의 ssh 이름은 desktop/.env 의 DONOTE_SSH 에서 읽는다.
 # 새 exe 를 먼저 두고 latest.json 을 마지막에 바꿔서, 깔린 앱이 아직 없는 파일을 받으러 가는 일이 없게 한다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 DIR=/root/workspace/donote-desktop
-# 지금 판 말고 남겨 둘 예전 판의 수
+# 지금 버전 말고 남겨 둘 예전 버전의 수
 KEEP=2
 
 host=$(sed -n 's/^DONOTE_SSH=//p' .env 2>/dev/null | tail -1)
@@ -32,7 +32,7 @@ ok = info["version"] == version and all(
     p["signature"] == sig and p["url"].endswith(f"/desktop/{name}") for p in info["platforms"].values()
 )
 if not ok:
-    sys.exit("out/latest.json 이 지금 판의 exe 와 맞지 않아요. ./build-windows.sh 를 다시 돌려 주세요.")
+    sys.exit("out/latest.json 이 지금 버전의 exe 와 맞지 않아요. ./build-windows.sh 를 다시 돌려 주세요.")
 PY
 
 if ! ssh "$host" test -d "$DIR"; then
@@ -60,4 +60,4 @@ for old in $(ls donote_*_x64-setup.exe | grep -vxF "$name" | sort -V | head -n "
 done
 ls -l
 SH
-echo "판 $version 을 올렸어요."
+echo "버전 $version 을 올렸어요."

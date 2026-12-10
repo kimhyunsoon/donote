@@ -1,5 +1,5 @@
-//! 새 판 확인과 설치. 켜질 때와 6시간마다, 그리고 트레이의 '업데이트 확인'에서 본다.
-//! 새 판이 있으면 창을 보이고 묻는다. 아니오면 다음 확인 때 다시 묻는다.
+//! 새 버전 확인과 설치. 켜질 때와 6시간마다, 그리고 트레이의 '업데이트 확인'에서 본다.
+//! 새 버전이 있으면 창을 보이고 묻는다. 아니오면 다음 확인 때 다시 묻는다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -11,6 +11,8 @@ use tauri_plugin_dialog::{
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_plugin_window_state::AppHandleExt as _;
 
+use tauri::Webview;
+
 use crate::links;
 
 const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
@@ -21,7 +23,7 @@ const TIMEOUT: Duration = Duration::from_secs(120);
 /// 확인이나 묻는 창이 겹치지 않게 한다.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
-/// 시험 빌드는 주소 목록을 비워 새 판을 받지 않는다.
+/// 시험 빌드는 주소 목록을 비워 새 버전을 받지 않는다.
 pub fn enabled(app: &AppHandle) -> bool {
     app.config()
         .plugins
@@ -44,13 +46,13 @@ pub fn watch(app: &AppHandle) {
     });
 }
 
-/// 트레이의 '업데이트 확인'. 새 판이 없거나 확인하지 못해도 알린다.
+/// 트레이와 설정의 '업데이트 확인'. 새 버전이 없거나 확인하지 못해도 알린다.
 pub fn check_now(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || tauri::async_runtime::block_on(check(&app, true)));
 }
 
-/// 판 정보를 읽지 못했으면 false. 다른 확인이 도는 중이면 그쪽에 맡기고 true.
+/// 버전 정보를 읽지 못했으면 false. 다른 확인이 도는 중이면 그쪽에 맡기고 true.
 async fn check(app: &AppHandle, manual: bool) -> bool {
     if BUSY.swap(true, Ordering::SeqCst) {
         if manual {
@@ -65,7 +67,7 @@ async fn check(app: &AppHandle, manual: bool) -> bool {
         Ok(None) => {
             if manual {
                 let version = &app.package_info().version;
-                message(app, &format!("지금 판({version})이 최신이에요."));
+                message(app, &format!("지금 버전({version})이 최신이에요."));
             }
         }
         Err(e) => {
@@ -73,7 +75,7 @@ async fn check(app: &AppHandle, manual: bool) -> bool {
             if manual {
                 message(
                     app,
-                    "새 판을 확인하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.",
+                    "새 버전을 확인하지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.",
                 );
             }
         }
@@ -101,12 +103,12 @@ async fn find(app: &AppHandle) -> tauri_plugin_updater::Result<Option<Update>> {
 async fn ask(app: &AppHandle, update: Update) {
     crate::show_main(app);
     let question = format!(
-        "새 판({})이 있어요. 지금 바꿀까요?\n바꾸는 동안 두노트가 잠시 꺼졌다 다시 켜져요.",
+        "새 버전({})이 있어요. 지금 업데이트할까요?\n업데이트하는 동안 두노트가 잠시 꺼졌다 다시 켜져요.",
         update.version
     );
     let yes = dialog(app, question)
         .buttons(MessageDialogButtons::OkCancelCustom(
-            "지금 바꾸기".into(),
+            "지금 업데이트".into(),
             "나중에".into(),
         ))
         .blocking_show();
@@ -116,7 +118,7 @@ async fn ask(app: &AppHandle, update: Update) {
     // 윈도우에서는 받은 설치 프로그램을 띄운 뒤 앱을 끝내므로 돌아오면 실패한 것이다.
     if let Err(e) = update.download_and_install(|_, _| {}, || {}).await {
         links::note(|| format!("업데이트 설치 실패 {e}"));
-        dialog(app, "새 판을 받지 못했어요. 다음에 다시 물어볼게요.")
+        dialog(app, "새 버전을 받지 못했어요. 다음에 다시 물어볼게요.")
             .kind(MessageDialogKind::Warning)
             .blocking_show();
     }
@@ -134,4 +136,22 @@ fn dialog(app: &AppHandle, text: impl Into<String>) -> MessageDialogBuilder<Wry>
         Some(window) => dialog.parent(&window),
         None => dialog,
     }
+}
+
+#[tauri::command]
+pub fn desktop_version(webview: Webview) -> Result<String, String> {
+    links::allow(&webview, true)?;
+    Ok(webview.app_handle().package_info().version.to_string())
+}
+
+/// 설정의 '업데이트 확인'. 결과는 앱의 창으로 알린다. 업데이트를 받지 않는 시험 빌드면 거절한다.
+#[tauri::command]
+pub fn desktop_check_update(webview: Webview) -> Result<(), String> {
+    links::allow(&webview, true)?;
+    let app = webview.app_handle();
+    if !enabled(app) {
+        return Err("disabled".into());
+    }
+    check_now(app);
+    Ok(())
 }

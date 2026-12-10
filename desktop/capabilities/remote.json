@@ -13,6 +13,8 @@
     "allow-desktop-autostart",
     "allow-desktop-set-autostart",
     "allow-desktop-open-file",
-    "allow-desktop-open-folder"
+    "allow-desktop-open-folder",
+    "allow-desktop-version",
+    "allow-desktop-check-update"
   ]
 }

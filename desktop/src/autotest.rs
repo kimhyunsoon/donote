@@ -603,7 +603,7 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     let mut out = String::new();
     let first = rows.first().map(|r| &r.page);
     out.push_str("두노트 데스크톱 자동 시험\n");
-    out.push_str(&format!("판: {}\n", app.package_info().version));
+    out.push_str(&format!("버전: {}\n", app.package_info().version));
     out.push_str(&format!("잰 시각: {}\n", windows::local_time()));
     out.push_str(&format!(
         "로그인 시 실행 등록: {}\n",

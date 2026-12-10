@@ -2,8 +2,8 @@
 # 윈도우 설치 프로그램(NSIS setup.exe)을 만들어 desktop/out/ 에 둔다.
 #   DONOTE_URL=https://...  다른 서버 주소를 여는 exe 를 만든다
 #   DONOTE_TEST=1           트레이에 '자동 시험'이 있는 exe 를 만든다
-# 둘 다 없으면 운영용이다. 업데이트 서명(.sig)과 판 정보(latest.json)도 만들어 release.sh 로 올릴 수 있다.
-# 둘 가운데 하나라도 있으면 새 판을 받지 않고 올리지도 않는다.
+# 둘 다 없으면 운영용이다. 업데이트 서명(.sig)과 버전 정보(latest.json)도 만들어 release.sh 로 올릴 수 있다.
+# 둘 가운데 하나라도 있으면 새 버전을 받지 않고 올리지도 않는다.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -48,7 +48,7 @@ if [ -n "${DONOTE_URL:-}" ]; then
   esac
 fi
 if [ "$release" = 0 ]; then
-  # 업데이트 주소를 비워 새 판을 받지 않게 한다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
+  # 업데이트 주소를 비워 새 버전을 받지 않게 한다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
   # 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
   python3 - "$url" > gen/conf.json <<'PY'
 import json, sys
@@ -67,7 +67,7 @@ if [ "${DONOTE_TEST:-}" = 1 ]; then
   args+=(--features autotest)
 fi
 
-# 판 정보를 exe 에 새기는 단계가 링크 때마다 한 번만 되므로 exe 를 지워 다시 링크하게 한다.
+# 버전 정보를 exe 에 새기는 단계가 링크 때마다 한 번만 되므로 exe 를 지워 다시 링크하게 한다.
 rm -f "target/$TARGET/release/donote.exe" "target/$TARGET/release/deps/"donote-*.exe
 cargo tauri build "${args[@]}"
 
@@ -83,7 +83,7 @@ fi
 cp "$setup" "out/$name"
 if [ "$release" = 1 ]; then
   cp "$setup.sig" "out/$name.sig"
-  # 깔린 앱이 읽는 판 정보. 설치 종류를 붙인 이름을 먼저 찾으므로 같은 것을 두 이름에 둔다.
+  # 깔린 앱이 읽는 버전 정보. 설치 종류를 붙인 이름을 먼저 찾으므로 같은 것을 두 이름에 둔다.
   python3 - "$version" "$name" "out/$name.sig" > out/latest.json <<'PY'
 import datetime, json, sys
 version, name, sig = sys.argv[1:]

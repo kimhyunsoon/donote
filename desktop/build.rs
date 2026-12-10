@@ -7,6 +7,8 @@ const COMMANDS: &[&str] = &[
     "desktop_set_autostart",
     "desktop_open_file",
     "desktop_open_folder",
+    "desktop_version",
+    "desktop_check_update",
 ];
 
 fn main() {

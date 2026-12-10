@@ -61,6 +61,8 @@ fn main() {
             settings::desktop_set_autostart,
             downloads::desktop_open_file,
             downloads::desktop_open_folder,
+            update::desktop_version,
+            update::desktop_check_update,
         ])
         .setup(move |app| {
             let app = app.handle();
