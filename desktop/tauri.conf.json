@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "두노트",
+  "mainBinaryName": "donote",
+  "version": "0.1.0",
+  "identifier": "org.sudosoon.donote",
+  "build": {},
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "title": "두노트",
+        "url": "https://donote.sudosoon.org/",
+        "width": 1200,
+        "height": 800,
+        "minWidth": 360,
+        "minHeight": 500,
+        "center": true
+      }
+    ],
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "publisher": "sudosoon",
+    "shortDescription": "두노트",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "Korean"
+        ]
+      }
+    }
+  }
+}

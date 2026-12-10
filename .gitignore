@@ -5,3 +5,9 @@ dist/
 backend/data/
 *.log
 target/
+desktop/out/
+desktop/gen/
+desktop/icons/*
+!desktop/icons/source.svg
+*.exe
+*.msi
