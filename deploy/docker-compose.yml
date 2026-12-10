@@ -76,6 +76,9 @@ services:
     build: ../frontend
     container_name: donote-frontend
     restart: unless-stopped
+    # 데스크톱 앱 설치 파일과 판 정보(desktop/release.sh 가 올림)
+    volumes:
+      - /root/workspace/donote-desktop:/srv/desktop:ro
     mem_limit: 256m
     memswap_limit: 256m
     pids_limit: 256

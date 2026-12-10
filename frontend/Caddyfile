@@ -23,6 +23,13 @@
 		file_server
 	}
 
+	# 데스크톱 앱 설치 파일과 판 정보. 판 정보와 고정 이름의 설치 파일은 같은 주소로 새 판이 오므로 매번 확인한다
+	handle /desktop/* {
+		@fresh path /desktop/latest.json /desktop/donote-setup.exe
+		header @fresh Cache-Control no-cache
+		file_server
+	}
+
 	# 화면과 서비스 워커는 배포 뒤 바로 새 것을 받게 매번 확인한다
 	handle {
 		header Cache-Control no-cache
