@@ -81,13 +81,14 @@ function file(src: string): string {
   return src.split('/').pop() ?? '';
 }
 
-/** 앱 화면이 비었다. 그려진 것이 없거나 화면 가운데에 아무것도 없다 */
+/** 앱 화면이 비었다. 뿌리가 비었거나 셸, 로그인, 연결 없음 화면이 없거나 크기가 없다 */
 function blank(): boolean {
   const root = document.getElementById('app');
   if (!root || root.childElementCount === 0) return true;
-  if (!root.querySelector('.shell, main, form, .screen')) return true;
-  const at = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
-  return at === null || at === document.documentElement || at === document.body || at === root;
+  const shell = root.querySelector('.shell, main, form, .screen');
+  if (!shell) return true;
+  const r = shell.getBoundingClientRect();
+  return r.width === 0 || r.height === 0;
 }
 
 function reloadsNow(): number[] {
@@ -115,8 +116,8 @@ function recover(hooks: DiagHooks, hidden: number): void {
   location.reload();
 }
 
-/** 다시 보인 뒤 처음 그리기까지와 끊김을 잰다 */
-function measure(hidden: number): void {
+/** 다시 보인 뒤 처음 그리기까지와 끊김을 잰다. 다시 숨으면 그때까지의 값으로 닫는다 */
+function measure(hidden: number): () => void {
   const start = performance.now();
   let paint = -1;
   let last = start;
@@ -136,23 +137,32 @@ function measure(hidden: number): void {
   } catch {
     observer = undefined;
   }
-  const frame = (t: number): void => {
+  let raf = 0;
+  let over = false;
+  const frame = (): void => {
+    const t = performance.now();
     if (paint < 0) paint = t - start;
     const gap = t - last;
     last = t;
     maxGap = Math.max(maxGap, gap);
     if (gap > 200) gaps++;
-    if (t - start < WATCH && document.visibilityState === 'visible') requestAnimationFrame(frame);
+    if (t - start < WATCH) raf = requestAnimationFrame(frame);
     else done();
   };
   const done = (): void => {
+    if (over) return;
+    over = true;
+    cancelAnimationFrame(raf);
     observer?.disconnect();
-    if (hidden < LONG_HIDDEN && paint < SLOW) return;
+    const shown = performance.now() - start;
+    // 그리기 전에 다시 숨었으면 paint 는 -1 이다. 잠깐 스친 것은 남기지 않는다
+    if (paint < 0 ? shown < SLOW : hidden < LONG_HIDDEN && paint < SLOW) return;
     const mem = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
     add({
       kind: 'resume',
       hidden,
       paint: Math.round(paint),
+      shown: Math.round(shown),
       maxGap: Math.round(maxGap),
       gaps,
       longs,
@@ -161,7 +171,8 @@ function measure(hidden: number): void {
       ...(mem && { heapMb: Math.round(mem.usedJSHeapSize / 1048576) }),
     });
   };
-  requestAnimationFrame(frame);
+  raf = requestAnimationFrame(frame);
+  return done;
 }
 
 export function startDiag(hooks: DiagHooks): void {
@@ -184,10 +195,13 @@ export function startDiag(hooks: DiagHooks): void {
   }
 
   let hiddenAt = 0;
+  /** 다시 보인 뒤의 측정과 빈 화면 확인. 다시 숨으면 끝낸다 */
+  let stop = (): void => undefined;
   /** 문서를 떠나는 중. 떠날 때는 pagehide 뒤에 숨음을 알린다 */
   let leaving = false;
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
+      stop();
       hiddenAt = Date.now();
       try {
         if (!leaving) sessionStorage.setItem(HIDDEN_KEY, String(hiddenAt));
@@ -203,10 +217,12 @@ export function startDiag(hooks: DiagHooks): void {
       // 위와 같다
     }
     const hidden = hiddenAt > 0 ? Date.now() - hiddenAt : 0;
-    measure(hidden);
-    setTimeout(() => {
-      if (document.visibilityState === 'visible') recover(hooks, hidden);
-    }, CHECK);
+    const close = measure(hidden);
+    const check = setTimeout(() => recover(hooks, hidden), CHECK);
+    stop = () => {
+      close();
+      clearTimeout(check);
+    };
   });
   // 문서를 떠날 때도 숨음을 알리므로 떠나는 것이면 표시를 지운다. 꺼져서 다시 읽은 것만 남는다
   window.addEventListener('pagehide', (e) => {
