@@ -172,8 +172,9 @@ impl Repo {
 
     /// 지금 커밋의 문서 전체. 커밋이 그대로면 읽어 둔 것을 쓴다
     pub fn snapshot(&self) -> Result<Arc<Snapshot>> {
-        let head = self.head()?;
+        // 커밋이 HEAD 와 캐시를 함께 바꾸는 동안 기다려 둘이 어긋난 때를 읽지 않는다
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let head = self.head()?;
         if let Some(s) = cache.as_ref().filter(|s| s.commit == head) {
             return Ok(s.clone());
         }
@@ -422,8 +423,8 @@ impl Repo {
                 None => writeln!(s, "D {name}")?,
             }
         }
-        let head = self.import(s)?;
         let mut cache = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        let head = self.import(s)?;
         *cache = Some(Arc::new(next.at(head.clone())));
         Ok(head)
     }
