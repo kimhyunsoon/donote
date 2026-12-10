@@ -1,5 +1,6 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from 'svelte';
+  import { emojiOf } from '../icons/emoji';
   import { CELL_ITEMS } from '../lib/block-menu';
   import { type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
@@ -70,7 +71,7 @@
   let caret = 0;
   let before: CellValue | undefined;
 
-  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.name, icon: 'user' })));
+  const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.name, ...(emojiOf(u.emoji) ? { emoji: u.emoji } : { icon: 'user' }) })));
   const items = $derived(slash ? filterItems(slash.mark === '/' ? CELL_ITEMS : names, slash.query) : []);
   const busy = $derived(editing || open !== null);
 

@@ -2,6 +2,8 @@
   import PageTree from '../shell/tree/PageTree.svelte';
   import { treeFilter } from '../stores/tree-filter.svelte';
   import { href } from '../stores/route.svelte';
+  import { session } from '../stores/session.svelte';
+  import Avatar from '../ui/Avatar.svelte';
   import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
 
@@ -20,7 +22,10 @@
 </script>
 
 <aside aria-label="페이지">
-  <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
+  <div class="top">
+    <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
+    <button type="button" class="me" aria-label="프로필, 설정 열기" title={session.name} onclick={onsettings}><Avatar emoji={session.emoji} size={30} /></button>
+  </div>
   <div class="find">
     <label class="pill">
       <Icon name="magnifying-glass" size={16} />
@@ -33,7 +38,10 @@
 
 <style>
   aside { position: fixed; left: 0; top: 0; bottom: 0; z-index: 40; display: flex; flex-direction: column; width: var(--side); background: var(--panel); border-right: 1px solid var(--line); }
-  .brand { display: flex; align-items: center; align-self: flex-start; min-height: 44px; margin: 10px 14px 14px; padding: 0 8px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
+  .top { display: flex; align-items: center; justify-content: space-between; margin: 10px 14px 14px; }
+  .brand { display: flex; align-items: center; min-height: 44px; padding: 0 8px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
+  .me { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; transition: background-color var(--t-fast) var(--ease); }
+  .me:active { transform: scale(var(--press)); }
   .find { padding: 0 8px 8px; }
   .pill { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .pill:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
@@ -44,5 +52,6 @@
   .set:active { transform: scale(var(--press)); }
   @media (hover: hover) {
     .brand:hover, .set:hover { background: var(--sel); color: var(--ink); }
+    .me:hover :global(.avatar) { box-shadow: 0 0 0 2px var(--line); }
   }
 </style>

@@ -6,7 +6,17 @@
   import IconGrid from './IconGrid.svelte';
   import TextField from './TextField.svelte';
 
-  let { value, onpick }: { value: string | undefined; onpick: (icon: string) => void } = $props();
+  interface Props {
+    value: string | undefined;
+    onpick: (icon: string) => void;
+    /** 고르는 칸의 이름 */
+    label?: string;
+    /** 찾는 칸의 이름 */
+    search?: string;
+    /** 있으면 고른 것을 없애는 단추를 둔다 */
+    onclear?: () => void;
+  }
+  let { value, onpick, label = '페이지 아이콘', search = '아이콘 찾기', onclear }: Props = $props();
 
   let query = $state('');
   let group = $state(0);
@@ -30,7 +40,7 @@
   }
 </script>
 
-<TextField label="아이콘 찾기" type="search" icon="magnifying-glass" bind:value={query} bind:el={input} onkeydown={(e) => grid?.handleKey(e)} />
+<TextField label={search} type="search" icon="magnifying-glass" bind:value={query} bind:el={input} onkeydown={(e) => grid?.handleKey(e)} />
 {#if query.trim() === ''}
   <div class="tabs" role="tablist" aria-label="분류" tabindex="-1" onkeydown={ontabkey}>
     {#each emoji.groups as g, i (g.key)}
@@ -40,13 +50,14 @@
 {/if}
 <div class="list">
   {#if emoji.ready}
-    <IconGrid bind:this={grid} {icons} {value} label="페이지 아이콘" {onpick} />
+    <IconGrid bind:this={grid} {icons} {value} {label} {onpick} />
   {:else}
     <p class="sub wait">불러오는 중</p>
   {/if}
 </div>
 <div class="row">
   <Button icon="arrows-clockwise" onclick={() => onpick(randomEmoji(value))}>랜덤</Button>
+  {#if onclear}<Button icon="x" onclick={onclear}>없애기</Button>{/if}
 </div>
 
 <style>

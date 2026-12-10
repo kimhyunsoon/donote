@@ -13,6 +13,8 @@
 </script>
 
 <script lang="ts">
+  import Avatar from './Avatar.svelte';
+  import { emojiOf } from '../icons/emoji';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -24,9 +26,11 @@
     alert?: boolean;
     /** 이 기기에서 알림을 꺼 두었다 */
     muted?: boolean;
+    /** 내 프로필 이모지. 있으면 페이지와 설정 단추에 아이콘 대신 보인다 */
+    profile?: string | null;
     onpick: (id: DockId) => void;
   }
-  let { items, active, unread, alert = false, muted = false, onpick }: Props = $props();
+  let { items, active, unread, alert = false, muted = false, profile = null, onpick }: Props = $props();
 
   const badge = $derived(unread > 99 ? '99+' : String(unread));
 </script>
@@ -43,7 +47,7 @@
       title={look.label}
       onclick={() => onpick(id)}
     >
-      <Icon name={look.icon} size={24} />
+      {#if id === 'tree' && emojiOf(profile)}<Avatar emoji={profile} size={30} />{:else}<Icon name={look.icon} size={24} />{/if}
       {#if id === 'notices' && unread > 0}<span class="badge num" aria-hidden="true">{badge}</span>
       {:else if id === 'notices' && muted}<span class="badge dot" aria-hidden="true"></span>
       {:else if id === 'ai' && alert}<span class="badge alert" aria-hidden="true">!</span>{/if}

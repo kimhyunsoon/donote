@@ -13,7 +13,9 @@
 
 <script lang="ts">
   import type { Theme } from '../lib/theme';
+  import Avatar from './Avatar.svelte';
   import Button from './Button.svelte';
+  import IconPicker from './IconPicker.svelte';
   import Icon from './Icon.svelte';
   import NameField from './NameField.svelte';
   import Segmented from './Segmented.svelte';
@@ -38,6 +40,10 @@
     appVersion?: string;
     theme: Theme;
     name: string;
+    /** 프로필 이모지. 없으면 기본 모양 */
+    emoji?: string | null;
+    /** 프로필 이모지를 바꾸거나 null 로 없앤다 */
+    onemoji?: (emoji: string | null) => void;
     /** 이 쪽만 보인다. 없으면 모두 */
     only?: SettingsPart;
     /** 모두 보일 때 쪽마다 제목을 단다 */
@@ -53,9 +59,17 @@
     /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
     onrename: (name: string) => Promise<string>;
   }
-  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
+  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, emoji = null, onemoji, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
+
+  /** 프로필 이모지를 고르는 칸을 열었다 */
+  let picking = $state(false);
+
+  function pickEmoji(next: string | null): void {
+    picking = false;
+    onemoji?.(next);
+  }
 </script>
 
 {#snippet status(s: Status)}
@@ -73,6 +87,10 @@
 <div class="frame" class:grouped>
   {#if show('general')}
     {@render head('general')}
+    <SettingRow label="프로필"><Avatar {emoji} size={32} /><Button small onclick={() => (picking = !picking)}>{picking ? '닫기' : '바꾸기'}</Button></SettingRow>
+    {#if picking}
+      <div class="picker"><IconPicker value={emoji ?? undefined} label="프로필 이모지" search="이모지 찾기" onpick={(e) => pickEmoji(e)} onclear={emoji ? () => pickEmoji(null) : undefined} /></div>
+    {/if}
     <SettingRow label="이름"><NameField {name} onsave={onrename} /></SettingRow>
     <SettingRow label="화면">
       <Segmented round label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
@@ -98,6 +116,8 @@
 <style>
   .frame { padding: 8px 20px; }
   .note { font-size: var(--fs-small); }
+  .picker { padding: 4px 0 12px; }
+  .picker + :global(.row) { border-top: 1px solid var(--line); }
   .out { display: flex; justify-content: flex-end; padding: 12px 0 4px; }
   .group { display: flex; align-items: center; gap: 8px; padding: 20px 0 2px; color: var(--sub); font-size: var(--fs-small); font-weight: 600; }
   .frame.grouped { padding: 0; border: 0; }

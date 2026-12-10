@@ -14,6 +14,7 @@
   import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
   import { prefs } from '../stores/prefs.svelte';
+  import { session } from '../stores/session.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import { push } from '../stores/push.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
@@ -148,7 +149,7 @@
   <div class="bottom" class:away data-bottom inert={away}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
     <DownloadCards />
-    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} profile={session.emoji} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} /></div>
   </div>
   {#if writing}
     <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->

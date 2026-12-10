@@ -80,6 +80,14 @@
     backup = await api<Backup>('/api/backup').catch(() => 'failed' as const);
   }
 
+  async function setEmoji(emoji: string | null): Promise<void> {
+    try {
+      await users.setEmoji(emoji);
+    } catch (e) {
+      toast.show(e instanceof ApiError && e.status === 0 ? e.message : '프로필을 바꾸지 못했어요.');
+    }
+  }
+
   async function rename(name: string): Promise<string> {
     const got = await users.rename(name);
     if ('error' in got) return got.error;
@@ -120,6 +128,8 @@
     onupdate={() => void desktop.checkUpdate()}
     {theme}
     name={session.name}
+    emoji={session.emoji}
+    onemoji={(e) => void setEmoji(e)}
     {only}
     {grouped}
     claude={claudeStatus}
