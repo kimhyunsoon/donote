@@ -63,6 +63,17 @@ fn open_notice(app: &AppHandle, id: Option<u64>) {
     }
 }
 
+/// 시험 기록에 남기는 주 창의 상태.
+fn window_state(app: &AppHandle) -> &'static str {
+    match app.get_webview_window("main") {
+        Some(main) if !main.is_visible().unwrap_or(false) => "창 숨음",
+        Some(main) if main.is_minimized().unwrap_or(false) => "창 최소화",
+        Some(main) if main.is_focused().unwrap_or(false) => "창 초점",
+        Some(_) => "창 보임",
+        None => "창 없음",
+    }
+}
+
 /// 앞에 있지 않을 때만 토스트를 띄우고 띄웠는지 돌려준다.
 pub fn notify(app: &AppHandle, id: Option<u64>, title: &str, body: &str) -> bool {
     if front(app) {
@@ -77,12 +88,12 @@ pub fn notify(app: &AppHandle, id: Option<u64>, title: &str, body: &str) -> bool
             links::note(|| format!("알림 누름 {id:?}"));
             open_notice(&handle, id)
         });
-        links::note(|| format!("알림 띄움 {id:?} {title}: {shown:?}"));
+        links::note(|| format!("알림 띄움 {id:?} {title}, {}: {shown:?}", window_state(app)));
         shown.is_ok()
     }
     #[cfg(not(windows))]
     {
-        let _ = (title, body, open_notice);
+        let _ = (title, body, open_notice, window_state);
         false
     }
 }

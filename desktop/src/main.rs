@@ -67,8 +67,12 @@ fn main() {
                 show_main(app);
             }
             #[cfg(all(windows, feature = "autotest"))]
-            if hidden {
-                autotest::measure_hidden_start(app.clone());
+            {
+                links::note(|| format!("앱 시작, 숨은 채 {hidden}"));
+                autotest::watch_clock();
+                if hidden {
+                    autotest::measure_hidden_start(app.clone());
+                }
             }
             Ok(())
         })
@@ -88,6 +92,7 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
             api.prevent_close();
             if let Some(window) = handle.get_webview_window("main") {
                 let _ = window.hide();
+                links::note(|| "창 숨김".to_string());
             }
             // 로그오프나 재부팅으로 끝나면 저장할 기회가 없어 숨길 때마다 남긴다.
             let _ = handle.save_window_state(window_state_flags());
@@ -98,6 +103,9 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
+        if !window.is_visible().unwrap_or(true) {
+            links::note(|| "창 보임".to_string());
+        }
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();

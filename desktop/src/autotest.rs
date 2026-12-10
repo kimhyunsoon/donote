@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -18,7 +18,10 @@ static HIDDEN_START: Mutex<Option<HiddenStart>> = Mutex::new(None);
 static HIDDEN_PENDING: AtomicBool = AtomicBool::new(false);
 /// 새 창 요청, 막은 이동, 받기, 알림 기록. 결과표 끝에 붙인다.
 static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-const LINKS_KEEP: usize = 30;
+const LINKS_KEEP: usize = 300;
+/// 시계를 보는 간격과, 이보다 크게 건너뛰면 절전이나 멈춤으로 보는 기준.
+const CLOCK_EVERY: Duration = Duration::from_secs(5);
+const CLOCK_JUMP: Duration = Duration::from_secs(60);
 
 const SETTLE: Duration = Duration::from_millis(1500);
 /// 숨은 창에서 타이머가 도는지 볼 때 기다리는 시간.
@@ -44,7 +47,15 @@ const PROBE: &str = r#"(function () {
       push: 'PushManager' in window,
       badge: 'setAppBadge' in navigator,
       sw: 'serviceWorker' in navigator,
-      ua: navigator.userAgent
+      ua: navigator.userAgent,
+      notifyOn: localStorage.getItem('donote.desktop.notify'),
+      told: (function () {
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && k.indexOf('donote.desktop.told.') === 0) return localStorage.getItem(k);
+        }
+        return null;
+      })()
     };
   } catch (e) {
     return { error: String(e) };
@@ -52,18 +63,57 @@ const PROBE: &str = r#"(function () {
 })()"#;
 
 /// 페이지에서 앱 명령을 부르고 답을 window.__donoteIpc 에 남긴다. 답은 따로 읽는다.
+/// 명령이 ipc.localhost 로 갔는지 보려고 fetch 를 세고, 세지 않았거나 실패했으면 postMessage 로 간 것이다.
 const IPC_CALL: &str = r#"(function () {
   window.__donoteIpc = null;
   try {
+    if (!window.__donoteFetch) {
+      var count = { n: 0, failed: null };
+      var real = window.fetch;
+      window.fetch = function (input) {
+        var url = typeof input === 'string' ? input : (input && input.url) || '';
+        var p = real.apply(this, arguments);
+        if (String(url).indexOf('ipc.localhost') !== -1) {
+          count.n++;
+          p.catch(function (e) { count.failed = String(e); });
+        }
+        return p;
+      };
+      window.__donoteFetch = count;
+      window.__donoteRealFetch = real;
+    }
+    var before = window.__donoteFetch.n;
+    var path = function () {
+      return window.__donoteFetch.n > before && !window.__donoteFetch.failed ? 'ipc.localhost' : 'postMessage';
+    };
     window.__TAURI_INTERNALS__.invoke('desktop_front').then(
-      function (v) { window.__donoteIpc = { ok: v }; },
-      function (e) { window.__donoteIpc = { error: String(e) }; });
+      function (v) { window.__donoteIpc = { ok: v, path: path() }; },
+      function (e) { window.__donoteIpc = { error: String(e), path: path() }; });
   } catch (e) {
     window.__donoteIpc = { error: String(e) };
   }
   return true;
 })()"#;
 const IPC_READ: &str = "window.__donoteIpc";
+/// 페이지의 CSP 가 ipc.localhost 연결을 막는지 직접 본다. 답은 window.__donoteCsp 로 따로 읽는다.
+/// 명령을 돌리지 않는 GET 을 preflight 없이 보내므로 응답이 오기만 하면 CSP 를 지난 것이다.
+const CSP_CALL: &str = r#"(function () {
+  window.__donoteCsp = null;
+  var seen = [];
+  var listen = function (e) {
+    if (String(e.blockedURI).indexOf('ipc') !== -1) seen.push(e.violatedDirective || e.effectiveDirective);
+  };
+  document.addEventListener('securitypolicyviolation', listen);
+  try {
+    (window.__donoteRealFetch || window.fetch)('http://ipc.localhost/desktop_front', { mode: 'no-cors' }).then(
+      function () { window.__donoteCsp = { ok: true, seen: seen }; },
+      function (e) { window.__donoteCsp = { ok: false, error: String(e), seen: seen }; });
+  } catch (e) {
+    window.__donoteCsp = { ok: false, error: String(e), seen: seen };
+  }
+  return true;
+})()"#;
+const CSP_READ: &str = "window.__donoteCsp";
 /// 다른 사이트에서 명령이 거부되는지 볼 때 여는 주소.
 const OTHER_SITE: &str = "https://example.com/";
 
@@ -185,6 +235,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
     let _ = main.set_focus();
     thread::sleep(SETTLE);
     rows.push(measure(main, "앞"));
+    let csp = csp_check(main);
 
     let mut cover_focused = None;
     match cover(app, main) {
@@ -246,6 +297,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
         main_alive,
         hidden_ticks,
         other_site,
+        csp,
         autostart: app.autolaunch().is_enabled().map_err(|e| e.to_string()),
     };
     report(app, &rows, &app_id, &checks)
@@ -301,10 +353,16 @@ fn cover(app: &AppHandle, main: &WebviewWindow) -> Result<WebviewWindow, String>
 }
 
 fn measure(main: &WebviewWindow, state: &'static str) -> Row {
+    measure_with(main, state, true)
+}
+
+/// `toast` 가 거짓이면 알림을 띄우지 않고 잰다.
+fn measure_with(main: &WebviewWindow, state: &'static str, toast: bool) -> Row {
     Row {
         state,
         ipc: ipc_front(main),
-        notified: crate::notify::notify(main.app_handle(), None, "두노트 자동 시험", state),
+        notified: toast
+            && crate::notify::notify(main.app_handle(), None, "두노트 자동 시험", state),
         page: probe(main),
         visible: main.is_visible().unwrap_or(false),
         minimized: main.is_minimized().unwrap_or(false),
@@ -324,9 +382,39 @@ fn ipc_front(window: &WebviewWindow) -> Value {
 }
 
 fn ipc_text(value: &Value) -> String {
+    let path = value
+        .get("path")
+        .and_then(Value::as_str)
+        .map(|p| format!(" ({p})"))
+        .unwrap_or_default();
     match (value.get("ok"), value.get("error")) {
-        (Some(Value::Bool(v)), _) => yes(*v).to_string(),
+        (Some(Value::Bool(v)), _) => format!("{}{path}", yes(*v)),
         (_, Some(e)) => format!("거부 {}", e.as_str().unwrap_or_default()),
+        _ => "답 없음".to_string(),
+    }
+}
+
+/// 페이지에서 ipc.localhost 로 직접 연결해 CSP 에 막히는지 본다.
+fn csp_check(main: &WebviewWindow) -> String {
+    if let Some(error) = eval(main, CSP_CALL).get("error") {
+        return format!("잴 수 없음 {error}");
+    }
+    thread::sleep(Duration::from_secs(2));
+    let value = eval(main, CSP_READ);
+    let blocked = value
+        .get("seen")
+        .and_then(Value::as_array)
+        .is_some_and(|seen| !seen.is_empty());
+    match (value.get("ok"), blocked) {
+        (_, true) => format!("CSP 에 막힘 {value}"),
+        (Some(Value::Bool(true)), false) => "통과".to_string(),
+        (Some(Value::Bool(false)), false) => format!(
+            "연결 실패 {}",
+            value
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+        ),
         _ => "답 없음".to_string(),
     }
 }
@@ -407,6 +495,7 @@ struct Checks {
     main_alive: bool,
     hidden_ticks: Option<u64>,
     other_site: String,
+    csp: String,
     autostart: Result<bool, String>,
 }
 
@@ -421,6 +510,8 @@ fn ticks_text(ticks: Option<u64>) -> String {
 struct HiddenStart {
     row: Row,
     ticks: Option<u64>,
+    /// 측정이 끝날 때까지 창이 숨어 있었는지. 아니면 숨은 동안의 값이 아니다.
+    stayed_hidden: bool,
 }
 
 /// 로그인 시 실행으로 숨은 채 시작했으면 페이지가 읽힌 뒤 한 번 재어 둔다.
@@ -429,18 +520,70 @@ pub fn measure_hidden_start(app: AppHandle) {
     thread::spawn(move || {
         thread::sleep(HIDDEN_START_WAIT);
         if let Some(main) = app.get_webview_window("main") {
-            let row = measure(&main, "로그인 시 실행으로 숨은 채 시작");
+            // 켤 때 오는 묶음 알림과 헷갈리지 않게 시험 알림은 띄우지 않는다.
+            let row = measure_with(&main, "로그인 시 실행으로 숨은 채 시작", false);
             let ticks = ticks_over(&main, HIDDEN_WAIT);
+            let stayed_hidden = !row.visible && !main.is_visible().unwrap_or(true);
+            let start = HiddenStart {
+                row,
+                ticks,
+                stayed_hidden,
+            };
+            note(format!(
+                "숨은 채 시작 측정 끝, 창이 계속 숨어 있었음 {}",
+                yes(stayed_hidden)
+            ));
+            save_hidden_start(&app, &start);
             if let Ok(mut slot) = HIDDEN_START.lock() {
-                *slot = Some(HiddenStart { row, ticks });
+                *slot = Some(start);
             }
         }
         HIDDEN_PENDING.store(false, Ordering::SeqCst);
     });
 }
 
-/// 링크와 받기 처리에서 일어난 일을 남긴다.
+/// 앱을 끈 뒤에도 볼 수 있게 숨은 시작 측정을 파일로 남긴다.
+fn save_hidden_start(app: &AppHandle, start: &HiddenStart) {
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        let text = format!("{}\n{}\n", windows::local_time(), hidden_start_text(start));
+        let _ = std::fs::write(dir.join("hidden-start.txt"), text);
+    }
+}
+
+fn hidden_start_text(start: &HiddenStart) -> String {
+    format!(
+        "숨은 채 시작: 주소 {}, 앱 화면 {}, 숨은 동안 1초 타이머 {}, 측정 끝까지 창이 숨어 있었음 {}",
+        page_field(&start.row.page, "href"),
+        page_field(&start.row.page, "app"),
+        ticks_text(start.ticks),
+        yes(start.stayed_hidden)
+    )
+}
+
+/// 시계가 크게 건너뛰면 절전이나 멈춤에서 깨어난 것으로 보고 남긴다.
+pub fn watch_clock() {
+    thread::spawn(|| {
+        let mut last = SystemTime::now();
+        loop {
+            thread::sleep(CLOCK_EVERY);
+            let now = SystemTime::now();
+            if let Ok(gap) = now.duration_since(last) {
+                if gap > CLOCK_JUMP {
+                    note(format!(
+                        "절전이나 멈춤에서 깨어남, 시계가 {}분 건너뜀",
+                        gap.as_secs() / 60
+                    ));
+                }
+            }
+            last = now;
+        }
+    });
+}
+
+/// 링크와 받기 처리에서 일어난 일을 시각과 함께 남긴다.
 pub fn note(line: String) {
+    let line = format!("{} {line}", windows::local_time());
     if let Ok(mut links) = LINKS.lock() {
         links.push(line);
         let extra = links.len().saturating_sub(LINKS_KEEP);
@@ -461,6 +604,35 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     let first = rows.first().map(|r| &r.page);
     out.push_str("두노트 데스크톱 자동 시험\n");
     out.push_str(&format!("판: {}\n", app.package_info().version));
+    out.push_str(&format!("잰 시각: {}\n", windows::local_time()));
+    out.push_str(&format!(
+        "로그인 시 실행 등록: {}\n",
+        match &checks.autostart {
+            Ok(v) => yes(*v).to_string(),
+            Err(e) => format!("모름 {e}"),
+        }
+    ));
+    if let Some(page) = first {
+        out.push_str(&format!(
+            "이 기기에서 알림 받기: {}\n",
+            match page.get("notifyOn").and_then(Value::as_str) {
+                Some("false") => "끔",
+                Some(_) => "켬",
+                None => "켬(기본)",
+            }
+        ));
+        out.push_str(&format!(
+            "켤 때 묶음 알림의 기준 번호: {}\n",
+            match page.get("told").and_then(Value::as_str) {
+                Some(n) => n.to_string(),
+                None => "없음(이번에 처음 켠 것이라 묶음 알림 없음)".to_string(),
+            }
+        ));
+    }
+    out.push_str(&format!(
+        "운영 CSP 에서 ipc.localhost 연결: {}\n",
+        checks.csp
+    ));
     out.push_str(&format!("앱 ID: {app_id}\n"));
     if let Some(page) = first {
         out.push_str(&format!("PushManager: {}\n", page_field(page, "push")));
@@ -492,13 +664,6 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
         }
     ));
     out.push_str(&format!(
-        "로그인 시 실행 등록: {}\n",
-        match &checks.autostart {
-            Ok(v) => yes(*v).to_string(),
-            Err(e) => format!("모름 {e}"),
-        }
-    ));
-    out.push_str(&format!(
         "X 뒤에 주 창이 남음: {}\n",
         yes(checks.main_alive)
     ));
@@ -509,11 +674,8 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     let hidden_start = HIDDEN_START.lock().ok().and_then(|slot| slot.clone());
     match &hidden_start {
         Some(start) => {
-            out.push_str(&format!(
-                "숨은 채 시작: 주소 {}, 숨은 동안 1초 타이머: {}\n",
-                page_field(&start.row.page, "href"),
-                ticks_text(start.ticks)
-            ));
+            out.push_str(&hidden_start_text(start));
+            out.push('\n');
         }
         None => out.push_str("숨은 채 시작: 이번 실행은 측정 없음\n"),
     }

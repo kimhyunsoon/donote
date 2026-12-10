@@ -12,6 +12,8 @@ use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, OpenInputDesktop, SwitchDesktop, DESKTOP_SWITCHDESKTOP,
 };
+#[cfg(feature = "autotest")]
+use windows_sys::Win32::System::SystemInformation::GetLocalTime;
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
@@ -75,6 +77,21 @@ pub fn idle_ms() -> u32 {
         }
         GetTickCount().wrapping_sub(info.dwTime)
     }
+}
+
+#[cfg(feature = "autotest")]
+/// 이 PC 의 지금 시각을 `12-10 13:05:22` 꼴로.
+pub fn local_time() -> String {
+    // SAFETY: 돌려받을 구조체를 넘긴다.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    format!(
+        "{:02}-{:02} {:02}:{:02}:{:02}",
+        t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
+    )
 }
 
 #[cfg(feature = "autotest")]
