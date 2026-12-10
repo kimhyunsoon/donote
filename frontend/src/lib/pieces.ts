@@ -1,4 +1,4 @@
-import type { Piece, Styled } from './page';
+import type { Owner, Piece, Styled } from './page';
 
 // 글 조각의 자리는 글자 하나(서식이 있어도)가 1, 글자가 아닌 조각 하나가 1 이다
 
@@ -103,11 +103,11 @@ export function splice(pieces: readonly Piece[], from: number, to: number, put: 
   return tidy([...slice(pieces, 0, from), ...put, ...slice(pieces, to)]);
 }
 
-/** 그 자리의 리마인더를 바꾸거나 뺀다. 리마인더가 아니거나 같으면 null */
-export function swapRemind(pieces: readonly Piece[], at: number, when: string | null): Piece[] | null {
+/** 그 자리의 리마인더를 바꾸거나 뺀다. 바꾼 것은 mine 이 건 것이 된다. 리마인더가 아니거나 같으면 null */
+export function swapRemind(pieces: readonly Piece[], at: number, when: string | null, mine: Owner = {}): Piece[] | null {
   const [p] = slice(pieces, at, at + 1);
   if (p === undefined || typeof p === 'string' || !('remind' in p) || p.remind === when) return null;
-  return splice(pieces, at, at + 1, when === null ? [] : [{ remind: when }]);
+  return splice(pieces, at, at + 1, when === null ? [] : [{ remind: when, ...mine }]);
 }
 
 /** 글자만. 글자가 아닌 조각은 한 글자로 센다 */

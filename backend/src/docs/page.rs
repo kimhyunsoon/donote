@@ -167,12 +167,19 @@ pub fn block(
             }
         }
         "remind" => {
-            known.push("at");
+            known.extend(["at", "by"]);
             match m.get("at").and_then(Value::as_str).filter(|s| is_moment(s)) {
                 Some(s) => {
                     out.insert("at".into(), json!(s));
                 }
                 None => errors.push(format!("{at}: at 은 {REMIND_HELP}")),
+            }
+            match m.get("by") {
+                None => {}
+                Some(by) if content::is_owner(by) => {
+                    out.insert("by".into(), by.clone());
+                }
+                Some(_) => errors.push(format!("{at}: {}", content::BY_HELP)),
             }
         }
         "page" | "pageref" => {

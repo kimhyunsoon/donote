@@ -6,7 +6,16 @@ import type { Kind } from './kinds';
 /** 글 조각. up 은 올리는 중인 파일이고 저장하지 않는다 */
 /** 서식 있는 글자. 켠 서식만 적는다(굵게 b, 글 속 코드 code) */
 export type Styled = { s: string; b?: true; code?: true };
-export type Piece = string | Styled | { user: number } | { page: string } | { file: string } | { remind: string } | { icon: string } | { up: string };
+/** 리마인더. by 는 건 사람이고 예전 것에는 없다 */
+export type Remind = { remind: string; by?: number };
+/** 리마인더를 건 사람 */
+export type Owner = { by?: number };
+
+/** 로그인한 사용자가 건 것. 로그인하지 않았으면 서버가 정한다 */
+export function ownedBy(user: number): Owner {
+  return user > 0 ? { by: user } : {};
+}
+export type Piece = string | Styled | { user: number } | { page: string } | { file: string } | Remind | { icon: string } | { up: string };
 
 interface Base {
   id: string;
@@ -20,7 +29,7 @@ interface Base {
 export type TextBlock = Base & { t: 'text' | 'bullet' | 'number' | 'toggle'; c: Piece[] };
 export type HeadingBlock = Base & { t: 'heading'; level: 1 | 2 | 3; c: Piece[] };
 export type CheckBlock = Base & { t: 'check'; on: boolean; c: Piece[] };
-export type RemindBlock = Base & { t: 'remind'; at: string; c: Piece[] };
+export type RemindBlock = Base & { t: 'remind'; at: string; by?: number; c: Piece[] };
 /** 코드. 글은 글자 조각뿐이고 lang 은 언어 이름이다 */
 export type CodeBlock = Base & { t: 'code'; lang?: string; c: Piece[] };
 export type PageBlock = Base & { t: 'page'; page: string };

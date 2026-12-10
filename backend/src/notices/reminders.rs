@@ -1,10 +1,10 @@
 //! 예약을 따로 적지 않고 지금 문서에서 때가 된 것을 찾는다.
-//! 마지막으로 확인한 때와 알린 것을 함께 적어 한 번만 알린다
-use std::collections::BTreeSet;
+//! 마지막으로 확인한 때와 알린 것을 함께 적어 한 번만 알린다. 건 사람에게만 보내고, 건 사람을 모르는 예전 것은 모두에게 보낸다
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{NaiveDateTime, TimeDelta};
 
-use super::spots::{self, Names};
+use super::spots::{self, Names, Reminder};
 use super::{New, add};
 use crate::core::db::{self, DbError, Result};
 use crate::{params, pending, socket};
@@ -30,6 +30,31 @@ fn last() -> Result<Option<String>> {
     Ok(row.and_then(|r| db::text(&r, "at").map(String::from)))
 }
 
+/// 받는 사람. 모두에게 보낼 것은 None
+type To = Option<BTreeSet<i64>>;
+
+/// `from` 뒤부터 `now` 까지의 것을 (자리, 시각)마다 모은다.
+/// 한 자리에 같은 시각이 여럿이면 건 사람을 모두 합치고, 건 사람을 모르는 것이 있으면 모두에게 보낸다
+fn due(
+    list: impl Iterator<Item = Reminder>,
+    from: &str,
+    now: &str,
+) -> BTreeMap<(String, String), To> {
+    let mut out: BTreeMap<(String, String), To> = BTreeMap::new();
+    for r in list.filter(|r| r.at.as_str() > from && r.at.as_str() <= now) {
+        let to = out
+            .entry((r.place, r.at))
+            .or_insert_with(|| Some(BTreeSet::new()));
+        match (to.as_mut(), r.by) {
+            (Some(set), Some(by)) => {
+                set.insert(by);
+            }
+            _ => *to = None,
+        }
+    }
+    out
+}
+
 /// 1분에 한 번 확인한다. 꺼져 있던 동안 지난 것도 여기서 나온다
 pub fn tick(now: &str) -> Result<()> {
     if last()?.is_some_and(|l| l.as_str() >= now) {
@@ -46,31 +71,31 @@ pub fn check(now: &str) -> Result<()> {
         std::cmp::min(l.to_string(), shift(now, -LATE))
     });
     let docs = pending::current().map_err(|e| DbError::msg(e.to_string()))?;
-    let due: BTreeSet<(String, String)> = docs
-        .docs
-        .values()
-        .flat_map(|d| spots::reminders(d))
-        .filter(|(_, at)| at.as_str() > from.as_str() && at.as_str() <= now)
-        .collect();
+    let due = due(
+        docs.docs.values().flat_map(|d| spots::reminders(d)),
+        &from,
+        now,
+    );
     let names = Names::load()?;
     let found: Vec<_> = due
         .into_iter()
-        .filter_map(|(place, at)| Some((spots::find(&docs, &names, &place)?, place, at)))
+        .filter_map(|((place, at), to)| Some((spots::find(&docs, &names, &place)?, place, at, to)))
         .collect();
     let added = {
         let c = db::conn();
         db::transaction::<_, DbError>(&c, |c| {
             let mut added = vec![];
-            let users: Vec<i64> = db::all(c, "SELECT id FROM users ORDER BY id", &[])?
+            let users: BTreeSet<i64> = db::all(c, "SELECT id FROM users ORDER BY id", &[])?
                 .iter()
                 .filter_map(|r| db::int(r, "id"))
                 .collect();
-            for (found, place, at) in &found {
+            for (found, place, at, to) in &found {
                 let sql = "INSERT OR IGNORE INTO reminded (place, at) VALUES (?, ?)";
                 if db::run(c, sql, params![place.as_str(), at.as_str()])?.changes == 0 {
                     continue;
                 }
-                for user in &users {
+                let to = to.as_ref().map_or(users.clone(), |to| &users & to);
+                for user in &to {
                     let new = New {
                         user: *user,
                         kind: "remind",

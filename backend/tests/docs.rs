@@ -315,6 +315,15 @@ fn bad_documents_are_rejected() {
         (block(r#"{"t":"remind","at":"2026-02-30T10:00"}"#), "at 은"),
         (block(r#"{"t":"remind","at":"2026-12-01T24:00"}"#), "at 은"),
         (block(r#"{"t":"remind","at":"2026-12-01T10:00Z"}"#), "at 은"),
+        (
+            block(r#"{"t":"remind","at":"2026-12-01T10:00","by":"1"}"#),
+            "by 는",
+        ),
+        (
+            block(r#"{"t":"remind","at":"2026-12-01T10:00","by":0}"#),
+            "by 는",
+        ),
+        (block(r#"{"t":"text","by":1,"c":[]}"#), "정의에 없는 키 by"),
         (block(r#"{"t":"file","file":"f1"}"#), "as 는"),
         (block(r#"{"t":"file","as":"file"}"#), "file 은"),
         (
@@ -362,6 +371,12 @@ fn bad_documents_are_rejected() {
         (piece(r#"{"page":"/pages/p_trip.jsonl"}"#), "page 는"),
         (piece(r#"{"file":""}"#), "file 은"),
         (piece(r#"{"remind":"2026-12-01"}"#), "remind 는"),
+        (piece(r#"{"remind":"2026-12-01T10:00","by":-1}"#), "by 는"),
+        (
+            piece(r#"{"remind":"2026-12-01T10:00","by":1,"user":1}"#),
+            "하나만 있는 객체",
+        ),
+        (piece(r#"{"user":1,"by":1}"#), "하나만 있는 객체"),
         (piece(r#"{"icon":"Lamp"}"#), "icon 은"),
         (piece(r#"{"icon":""}"#), "icon 은"),
         (piece(r#"{"icon":1}"#), "icon 은"),

@@ -5,8 +5,8 @@ use serde_json::{Value, json};
 
 use crate::docs::edit::{Draft, Refused};
 use crate::docs::library::Snapshot;
-use crate::docs::notice;
 use crate::docs::repo::{Author, Error as Git};
+use crate::docs::{notice, owner};
 use crate::notices::mentions::{self, Change};
 use crate::{files, pending, socket, store};
 
@@ -50,10 +50,11 @@ pub fn apply(
             return Ok(Outcome::Locked);
         }
         let mut draft = Draft::new(&now);
-        let changes = match change(&mut draft).and_then(|()| draft.finish()) {
+        let mut changes = match change(&mut draft).and_then(|()| draft.finish()) {
             Ok(c) => c,
             Err(r) => return Ok(Outcome::Refused(r)),
         };
+        owner::stamp(&now, changes.iter_mut().map(|(p, t)| (&*p, t)), user);
         let paths: Vec<String> = changes.iter().map(|c| c.0.clone()).collect();
         let next = Arc::new(now.with(changes));
         let missing = next.missing_files(paths.iter(), &known);

@@ -9,14 +9,18 @@ import { applied, diff, keepUps, merge, pin, rebase, sameBlocks, withhold, type 
 import { withIcons } from '../lib/icon-text';
 import { plain, type Part } from '../edit/clipboard';
 import { depthsOf, endOf, MAX_INDENT, withIndent } from '../lib/outline';
-import { own, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
+import { own, ownedBy, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, splice, swapRemind, textOf, tidy } from '../lib/pieces';
 import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
 import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
 import { locks } from './locks.svelte';
 import { network } from './network.svelte';
+import { session } from './session.svelte';
 import { toast } from './toast.svelte';
 import { uploads } from './uploads.svelte';
+
+/** 지금 거는 리마인더의 주인 */
+const mine = () => ownedBy(session.id);
 
 const TYPING = 400;
 /** 한 번에 보내는 연산 */
@@ -627,10 +631,10 @@ export class Editor {
     const b = this.#written(id);
     if (!b) return null;
     if (isBlank(b)) {
-      this.convert(id, { t: 'remind', at: when });
+      this.convert(id, { t: 'remind', at: when, ...mine() });
       return { id, at: 0 };
     }
-    this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, [{ remind: when }]) } as Block));
+    this.#commit(this.#replace(id, { ...b, c: splice(b.c, at, at, [{ remind: when, ...mine() }]) } as Block));
     return { id, at: at + 1 };
   }
 
@@ -638,7 +642,7 @@ export class Editor {
   setRemind(id: string, when: string | null): Target {
     const b = this.#written(id);
     if (b?.t !== 'remind') return null;
-    if (b.at !== when) this.convert(id, when === null ? { t: 'text' } : { t: 'remind', at: when });
+    if (b.at !== when) this.convert(id, when === null ? { t: 'text' } : { t: 'remind', at: when, ...mine() });
     return { id, at: -1 };
   }
 
@@ -646,7 +650,7 @@ export class Editor {
   setRemindAt(id: string, at: number, when: string | null): Target {
     const b = this.#written(id);
     if (!b) return null;
-    const next = swapRemind(b.c, at, when);
+    const next = swapRemind(b.c, at, when, mine());
     if (next) this.#commit(this.#replace(id, { ...b, c: next } as Block));
     return { id, at: when === null ? at : at + 1 };
   }
@@ -861,14 +865,14 @@ export class Editor {
   }
 
   addCellRemind(cell: CellAt, at: number, when: string): number {
-    return this.#insertCell(cell, at, [{ remind: when }]);
+    return this.#insertCell(cell, at, [{ remind: when, ...mine() }]);
   }
 
   /** 칸의 글 사이의 리마인더. null 이면 뺀다 */
   setCellRemind(cell: CellAt, at: number, when: string | null): number {
     const t = this.#table(cell.table);
     if (!t || this.clashed(cell)) return at;
-    const next = swapRemind(piecesOf(cellOf(t, cell.row, cell.col)), at, when);
+    const next = swapRemind(piecesOf(cellOf(t, cell.row, cell.col)), at, when, mine());
     if (next) this.#edit(cell.table, setCell(t, cell.row, cell.col, next));
     return when === null ? at : at + 1;
   }

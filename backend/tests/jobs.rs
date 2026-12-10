@@ -1779,7 +1779,13 @@ sed -i 's/^{"id":"b_ask".*/&\n{"t":"table","view":"calendar","table":"t_cal"}/' 
         (&block["t"], &block["view"]),
         (&json!("table"), &json!("calendar"))
     );
-    assert_eq!(page["tables"]["t_cal"]["rows"].as_array().unwrap().len(), 2);
+    let rows = page["tables"]["t_cal"]["rows"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 2);
+    // AI 가 건 리마인더는 요청한 사람의 것이다
+    assert_eq!(
+        rows[1]["c_a"][1],
+        json!({ "remind": "2099-12-01T09:00", "by": 1 })
+    );
     assert_eq!(ended["spots"][0]["rows"].as_array().unwrap().len(), 2);
     assert_eq!(ended["spots"][0]["blocks"][0], block["id"]);
     let diff = s.get(&format!("/api/jobs/{}/diff", job["id"]));

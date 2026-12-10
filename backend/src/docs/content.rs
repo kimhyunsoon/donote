@@ -27,6 +27,12 @@ pub struct Ref {
 }
 
 pub const REMIND_HELP: &str = "2026-12-01T14:00 모양의 실제 시각이어야 해요";
+pub const BY_HELP: &str = "by 는 리마인더를 건 사용자 번호여야 해요";
+
+/// 리마인더를 건 사람. 없는 사용자여도 문서는 받고 알릴 때 건너뛴다
+pub fn is_owner(v: &Value) -> bool {
+    safe_integer(v).is_some_and(|n| n > 0)
+}
 
 pub fn is_moment(s: &str) -> bool {
     is_date(s) && has_time(s)
@@ -210,7 +216,20 @@ fn text(s: &str, breaks: bool) -> Result<(), &'static str> {
 }
 
 fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
-    const HELP: &str = "글 조각은 글자이거나, s 와 서식(b, code)이 있는 객체이거나, user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요";
+    const HELP: &str = "글 조각은 글자이거나, s 와 서식(b, code)이 있는 객체이거나, user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요. remind 에는 건 사람 by 를 함께 적을 수 있어요";
+    if let Some(at) = m.get("remind") {
+        let by = m.get("by");
+        if m.len() != 1 + usize::from(by.is_some()) {
+            return Err(HELP);
+        }
+        if by.is_some_and(|by| !is_owner(by)) {
+            return Err(BY_HELP);
+        }
+        return match at.as_str().filter(|s| is_moment(s)) {
+            Some(_) => Ok(None),
+            None => Err("remind 는 2026-12-01T14:00 모양의 실제 시각이어야 해요"),
+        };
+    }
     let (Some((k, v)), 1) = (m.iter().next(), m.len()) else {
         return Err(HELP);
     };
@@ -226,10 +245,6 @@ fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
         "file" => match v.as_str().filter(|s| is_file_id(s)) {
             Some(id) => Ok(Some(Target::File(id.into()))),
             None => Err("file 은 파일 id 여야 해요"),
-        },
-        "remind" => match v.as_str().filter(|s| is_moment(s)) {
-            Some(_) => Ok(None),
-            None => Err("remind 는 2026-12-01T14:00 모양의 실제 시각이어야 해요"),
         },
         "icon" => match v.as_str().filter(|s| super::page::is_icon(s)) {
             Some(_) => Ok(None),

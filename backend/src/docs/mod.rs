@@ -9,6 +9,7 @@ pub mod markdown;
 pub mod merge;
 pub mod mix;
 pub mod notice;
+pub mod owner;
 pub mod page;
 pub mod paths;
 pub mod repo;

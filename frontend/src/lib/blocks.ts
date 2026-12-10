@@ -11,7 +11,7 @@ export type Shape =
   | { t: 'text' | 'bullet' | 'number' | 'toggle' }
   | { t: 'heading'; level: 1 | 2 | 3 }
   | { t: 'check'; on: boolean }
-  | { t: 'remind'; at: string }
+  | { t: 'remind'; at: string; by?: number }
   | { t: 'code'; lang?: string };
 
 const CHARS = '0123456789abcdefghijklmnopqrstuvwxyz';
@@ -77,7 +77,7 @@ export function bare(b: Block): Record<string, unknown> {
   return 'c' in rest ? { ...rest, c: settled(rest.c) } : rest;
 }
 
-const FIELDS = ['t', 'indent', 'level', 'on', 'at', 'lang', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
+const FIELDS = ['t', 'indent', 'level', 'on', 'at', 'by', 'lang', 'page', 'file', 'as', 'w', 'view', 'table'] as const;
 
 /** 글을 뺀 값 */
 export function shapeKey(b: Block): string {

@@ -3,10 +3,10 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::docs::check::{self, Changes, Docs, Known};
 use crate::docs::library::Snapshot;
-use crate::docs::mix;
 use crate::docs::paths::Kind;
 use crate::docs::repo::{Author, Error};
 use crate::docs::{Body, Object, id_of, item_prefix, parse};
+use crate::docs::{mix, owner};
 use crate::jobs::table::{self, Job};
 use crate::notices::mentions::Change;
 use crate::store;
@@ -152,6 +152,7 @@ pub fn apply(job: &Job, base: &Snapshot, result: &Changes) -> Result<Applied> {
         {
             changes.insert(path, Some(text));
         }
+        owner::stamp(&now, changes.iter_mut(), job.user);
         let (next, paths) = match settle(&now, changes, &known) {
             Ok(n) => n,
             Err((_, errors)) => {

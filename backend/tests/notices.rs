@@ -257,7 +257,7 @@ async fn notices_are_told_once() {
         (
             "/pages/p_a.jsonl".into(),
             format!(
-                "{PAGE}{{\"id\":\"b_1\",\"t\":\"text\",\"c\":[\"처음\"]}}\n{{\"id\":\"b_old\",\"t\":\"text\",\"c\":[{{\"user\":1}},{{\"remind\":\"2020-01-01T09:00\"}}]}}\n"
+                "{PAGE}{{\"id\":\"b_1\",\"t\":\"text\",\"c\":[\"처음\"]}}\n{{\"id\":\"b_old\",\"t\":\"text\",\"c\":[{{\"user\":1}},{{\"remind\":\"2020-01-01T09:00\"}}]}}\n{{\"id\":\"b_older\",\"t\":\"remind\",\"at\":\"2099-01-01T15:00\",\"c\":[\"예전 리마인더\"]}}\n"
             ),
         ),
         (
@@ -494,9 +494,10 @@ async fn reminded(a: &Device, b: &Device) {
     at("09:59");
     assert_eq!(a.list().await.0.len(), n);
     at("10:00");
-    // 모든 사용자에게
+    // 건 사람에게만
     let list = a.until(n + 2).await;
-    b.until(m + 2).await;
+    b.still(m).await;
+    assert_eq!(a.block("p_a", "b_q").await["by"], 1);
     let texts: Vec<&Value> = list.iter().take(2).map(|x| &x["text"]).collect();
     assert!(texts.contains(&&json!("약 먹기")) && texts.contains(&&json!("조명 확인")));
     assert_eq!(
@@ -544,6 +545,67 @@ async fn reminded(a: &Device, b: &Device) {
     let list = a.until(n + 6).await;
     assert_eq!(list[0]["spot"]["block"], "b_h");
     assert!(notices::now_text().len() == 16);
+    b.still(m).await;
+
+    // 건 사람을 모르는 예전 것은 같은 페이지를 고쳐도 그대로 모두에게 간다
+    assert_eq!(a.block("p_a", "b_older").await.get("by"), None);
+    at("15:00");
+    a.until(n + 7).await;
+    b.until(m + 1).await;
+
+    // 남의 번호로 적어도 저장한 사람이 주인이다
+    let mine = json!([{ "remind": "2099-01-01T16:00", "by": 2 }, " 서류"]);
+    a.insert("p_a", "b_f", mine).await;
+    assert_eq!(a.block("p_a", "b_f").await["c"][0]["by"], 1);
+    // 다른 페이지로 보내도 건 사람은 그대로다
+    let theirs = json!({ "id": "b_rr", "t": "remind", "at": "2099-01-01T16:00", "c": ["예약"] });
+    b.ok(
+        "p_a",
+        json!([{ "op": "insert", "after": null, "block": theirs }]),
+    )
+    .await;
+    a.ok("p_a", json!([{ "op": "send", "id": "b_rr", "to": "p_b" }]))
+        .await;
+    assert_eq!(a.block("p_b", "b_rr").await["by"], 2);
+    // 한 자리에 같은 때로 둘이 걸면 둘 다 받는다
+    let both = json!([{ "remind": "2099-01-01T16:00", "by": 1 }, " 서류 ", { "remind": "2099-01-01T16:00" }]);
+    b.write("p_a", "b_f", both).await;
+    let c = a.block("p_a", "b_f").await["c"].clone();
+    assert_eq!((&c[0]["by"], &c[2]["by"]), (&json!(1), &json!(2)));
+    at("16:00");
+    a.until(n + 8).await;
+    let list = b.until(m + 3).await;
+    let spots: Vec<&Value> = list.iter().take(2).map(|x| &x["spot"]["block"]).collect();
+    assert!(spots.contains(&&json!("b_f")) && spots.contains(&&json!("b_rr")));
+    // 남의 리마인더를 복사하면 복사한 사람의 것이고 원래 것은 그대로다
+    let copy =
+        json!({ "id": "b_cp", "t": "remind", "at": "2099-01-01T16:00", "by": 2, "c": ["예약"] });
+    a.ok(
+        "p_b",
+        json!([{ "op": "insert", "after": null, "block": copy }]),
+    )
+    .await;
+    let by = async |id: &str| a.block("p_b", id).await["by"].clone();
+    assert_eq!((by("b_cp").await, by("b_rr").await), (json!(1), json!(2)));
+
+    // 때를 바꾼 사람이 새 주인이다. 주인이 빠진 채 저장한 같은 때의 것은 주인을 잇는다
+    b.write(
+        "p_a",
+        "b_p",
+        json!([{ "remind": "2099-01-01T17:00", "by": 1 }]),
+    )
+    .await;
+    assert_eq!(a.block("p_a", "b_p").await["c"][0]["by"], 2);
+    b.write(
+        "p_a",
+        "b_p",
+        json!([{ "remind": "2099-01-01T17:00" }, " 다시"]),
+    )
+    .await;
+    assert_eq!(a.block("p_a", "b_p").await["c"][0]["by"], 2);
+    at("17:00");
+    b.until(m + 4).await;
+    a.still(n + 8).await;
 }
 
 async fn pushed(a: &Device, b: &Device) {

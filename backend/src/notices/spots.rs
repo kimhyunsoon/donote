@@ -90,18 +90,17 @@ impl Found {
     }
 }
 
-fn items<'a>(doc: &'a Doc) -> impl Iterator<Item = (String, &'a [Value], Option<&'a str>)> {
-    let mut out: Vec<(String, &'a [Value], Option<&'a str>)> = vec![];
+/// (자리, 글, 리마인더 블럭이면 그 블럭)
+type Item<'a> = (String, &'a [Value], Option<&'a Object>);
+
+fn items<'a>(doc: &'a Doc) -> impl Iterator<Item = Item<'a>> {
+    let mut out: Vec<Item<'a>> = vec![];
     match doc.parsed.as_ref().map(|p| &p.body) {
         Ok(Body::Page(p)) => {
             for b in &p.blocks {
                 let Some(id) = id_of(b) else { continue };
-                let at = if kind_of(b) == "remind" {
-                    b.get("at").and_then(Value::as_str)
-                } else {
-                    None
-                };
-                out.push((id.to_string(), content::list(b, "c"), at));
+                let remind = (kind_of(b) == "remind").then_some(b);
+                out.push((id.to_string(), content::list(b, "c"), remind));
             }
         }
         Ok(Body::Table(t)) => {
@@ -126,16 +125,27 @@ fn items<'a>(doc: &'a Doc) -> impl Iterator<Item = (String, &'a [Value], Option<
     out.into_iter()
 }
 
-/// (자리, 시각)
-pub fn reminders(doc: &Doc) -> Vec<(String, String)> {
+/// 리마인더 하나. 건 사람을 모르는 예전 것은 `by` 가 없다
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Reminder {
+    pub place: String,
+    pub at: String,
+    pub by: Option<i64>,
+}
+
+pub fn reminders(doc: &Doc) -> Vec<Reminder> {
     let mut out = vec![];
-    for (place, list, at) in items(doc) {
-        out.extend(at.map(|at| (place.clone(), at.to_string())));
-        for p in list {
-            if let Some(at) = p.get("remind").and_then(Value::as_str) {
-                out.push((place.clone(), at.to_string()));
-            }
-        }
+    for (place, list, block) in items(doc) {
+        let found = |m: &Object, key: &str| {
+            Some(Reminder {
+                place: place.clone(),
+                at: m.get(key)?.as_str()?.to_string(),
+                by: m.get("by").and_then(Value::as_i64),
+            })
+        };
+        out.extend(block.and_then(|b| found(b, "at")));
+        let pieces = list.iter().filter_map(Value::as_object);
+        out.extend(pieces.filter_map(|m| found(m, "remind")));
     }
     out
 }

@@ -1,8 +1,8 @@
 {"v":1,"title":"작업실 새로 꾸미기","icon":"lamp","parent":"p_house"}
 {"id":"b_w1","t":"text","c":["창가를 먼저 비운다.\n목재는 ",{"user":1}," 이 고르고 ",{"page":"p_trip"}," 뒤에 산다."]}
 {"id":"b_w2","t":"check","on":true,"c":["벽 치수 재기"]}
-{"id":"b_w3","t":"check","on":false,"c":["전기 기사 부르기 ",{"remind":"2026-12-02T09:00"}]}
-{"id":"b_w4","t":"remind","at":"2026-12-01T14:00","c":["조명 기사 방문 확인"]}
+{"id":"b_w3","t":"check","on":false,"c":["전기 기사 부르기 ",{"remind":"2026-12-02T09:00","by":1}]}
+{"id":"b_w4","t":"remind","at":"2026-12-01T14:00","by":1,"c":["조명 기사 방문 확인"]}
 {"id":"b_w5","t":"file","file":"f1","as":"thumb","w":480}
 {"id":"b_w6","t":"heading","level":2,"c":["구매"]}
 {"id":"b_w7","t":"table","view":"calendar","table":"t_buy"}
