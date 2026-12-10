@@ -251,8 +251,48 @@ async fn login_then_documents_then_logout() {
     let res = send(&app, "GET", "/api/users", Some(&cookie), None).await;
     assert_eq!(
         json_of(res).await["users"],
-        json!([{ "id": 2, "name": "other" }, { "id": 1, "name": "김 수진" }])
+        json!([
+            { "id": 2, "name": "other", "emoji": null },
+            { "id": 1, "name": "김 수진", "emoji": null }
+        ])
     );
+    // 프로필 이모지는 본인 것만 바꾸고 없앨 수 있다
+    let emoji = |v: Value| {
+        send(
+            &app,
+            "POST",
+            "/api/auth/emoji",
+            Some(&cookie),
+            Some(json!({ "emoji": v })),
+        )
+    };
+    for bad in [
+        json!(""),
+        json!("Smile"),
+        json!("a/b"),
+        json!(3),
+        json!("a".repeat(41)),
+    ] {
+        assert_eq!(emoji(bad.clone()).await.status(), 400, "{bad}");
+    }
+    assert_eq!(emoji(json!("grinning-face")).await.status(), 200);
+    let res = send(&app, "GET", "/api/auth/me", Some(&cookie), None).await;
+    assert_eq!(json_of(res).await["emoji"], "grinning-face");
+    let res = send(&app, "GET", "/api/users", Some(&cookie), None).await;
+    assert_eq!(json_of(res).await["users"][1]["emoji"], "grinning-face");
+    assert_eq!(emoji(Value::Null).await.status(), 200);
+    let res = send(&app, "GET", "/api/auth/me", Some(&cookie), None).await;
+    assert_eq!(json_of(res).await["emoji"], Value::Null);
+    assert_eq!(emoji(json!("grinning-face")).await.status(), 200);
+    let res = send(
+        &app,
+        "POST",
+        "/api/auth/emoji",
+        None,
+        Some(json!({ "emoji": "x" })),
+    )
+    .await;
+    assert_eq!(res.status(), 401);
     let res = send(
         &app,
         "POST",
@@ -263,7 +303,9 @@ async fn login_then_documents_then_logout() {
     .await;
     assert_eq!(res.status(), 401);
     let res = send(&app, "POST", "/api/auth/login", None, Some(right.clone())).await;
-    assert_eq!(json_of(res).await["name"], "김 수진");
+    let me = json_of(res).await;
+    assert_eq!(me["name"], "김 수진");
+    assert_eq!(me["emoji"], "grinning-face");
     for path in [
         "/api/pages/p_none",
         "/api/pages/..%2fdonote.db",

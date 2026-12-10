@@ -317,7 +317,10 @@ async fn closed_to_strangers(port: u16) {
 
 async fn mentioned(a: &Device, b: &Device) {
     let (_, v) = a.call("GET", "/api/users", None).await;
-    assert_eq!(v["users"][0], json!({ "id": 2, "name": "other" }));
+    assert_eq!(
+        v["users"][0],
+        json!({ "id": 2, "name": "other", "emoji": null })
+    );
     a.still(0).await;
 
     // 다른 사람. 글을 마저 쓰면 그 글로 보인다

@@ -27,7 +27,7 @@ async fn login(req: Req) -> HResult {
         let c = db::conn();
         db::get(
             &c,
-            "SELECT id, username, name, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, name, emoji, password_hash FROM users WHERE username = ?",
             &db::js_arg(username.as_ref()),
         )?
     };
@@ -62,7 +62,7 @@ async fn login(req: Req) -> HResult {
         }
     });
     Ok(Reply::ok(
-        json!({ "id": user["id"], "username": user["username"], "name": user["name"] }),
+        json!({ "id": user["id"], "username": user["username"], "name": user["name"], "emoji": user["emoji"] }),
     ))
 }
 
@@ -79,7 +79,7 @@ async fn me(req: Req) -> HResult {
     let c = db::conn();
     match db::get(
         &c,
-        "SELECT id, username, name FROM users WHERE id = ?",
+        "SELECT id, username, name, emoji FROM users WHERE id = ?",
         params![req.user_id()],
     )? {
         Some(u) => Ok(Reply::ok(Value::Object(u))),
@@ -102,10 +102,26 @@ async fn rename(req: Req) -> HResult {
     }
 }
 
+/// `{"emoji": 이름}` 으로 바꾸고 `{"emoji": null}` 로 없앤다
+async fn set_emoji(req: Req) -> HResult {
+    let emoji = match req.field_opt("emoji") {
+        Some(Value::String(s)) => Some(s),
+        Some(Value::Null) => None,
+        _ => return Ok(Reply::error(400, "invalid_emoji")),
+    };
+    let id = req.user_id().unwrap_or(0);
+    if !users::set_emoji(id, emoji.as_deref())? {
+        return Ok(Reply::error(400, "invalid_emoji"));
+    }
+    crate::socket::users();
+    Ok(Reply::ok(json!({ "emoji": emoji })))
+}
+
 pub fn register(r: &mut Routes) {
     let p = "/api/auth";
     r.add("POST", p, "/login", None, login);
     r.add("POST", p, "/logout", Some(require_auth), logout);
     r.add("GET", p, "/me", Some(require_auth), me);
     r.add("POST", p, "/name", Some(require_auth), rename);
+    r.add("POST", p, "/emoji", Some(require_auth), set_emoji);
 }

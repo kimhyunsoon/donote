@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      TEXT NOT NULL UNIQUE,     -- 로그인 아이디
   password_hash TEXT NOT NULL,            -- argon2id
   name          TEXT NOT NULL DEFAULT '', -- 화면에 보이는 이름. 다른 사용자와 겹치지 않는다
+  emoji         TEXT,                     -- 프로필 이모지(페이지 아이콘과 같은 이름). 없으면 기본 모양
   created_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 

@@ -42,6 +42,20 @@ pub fn names(c: &Connection, ids: &BTreeSet<i64>) -> Result<HashMap<i64, String>
         .collect())
 }
 
+/// 프로필 이모지를 바꾸거나(이모지 이름) 없앤다(None). 쓸 수 없는 이름이면 false
+pub fn set_emoji(id: i64, emoji: Option<&str>) -> Result<bool> {
+    if emoji.is_some_and(|e| !crate::docs::page::is_icon(e)) {
+        return Ok(false);
+    }
+    let c = db::conn();
+    db::run(
+        &c,
+        "UPDATE users SET emoji = ? WHERE id = ?",
+        params![emoji, id],
+    )?;
+    Ok(true)
+}
+
 /// 바꾼 이름. 같은 이름이면 그대로 돌려준다
 pub fn rename(id: i64, raw: &str) -> Result<std::result::Result<String, Refused>> {
     let Some(name) = clean(raw) else {

@@ -673,7 +673,7 @@ async fn renamed(a: &Device, b: &Device) {
         list["users"]
             .as_array()
             .unwrap()
-            .contains(&json!({ "id": 1, "name": "수진" }))
+            .contains(&json!({ "id": 1, "name": "수진", "emoji": null }))
     );
 }
 
