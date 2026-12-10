@@ -36,3 +36,34 @@ export const desktop = {
   openFile: (id: number) => call<null>('desktop_open_file', { id }),
   openFolder: (id: number) => call<null>('desktop_open_folder', { id }),
 };
+
+const INSTALLER = '/desktop/donote-setup.exe';
+
+/** 데스크톱 앱을 지원하는 OS 의 브라우저다. 지금은 윈도우뿐이다 */
+function canInstall(): boolean {
+  if (inDesktop()) return false;
+  const ua = (navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } }).userAgentData;
+  if (ua?.mobile) return false;
+  return ua?.platform === 'Windows' || /Windows NT/.test(navigator.userAgent);
+}
+
+/** 받을 수 있는 설치 파일의 판. 지원하지 않는 OS 이거나 아직 올린 판이 없으면 undefined */
+export async function installerVersion(): Promise<string | undefined> {
+  if (!canInstall()) return undefined;
+  try {
+    const res = await fetch('/desktop/latest.json', { cache: 'no-cache' });
+    if (!res.ok) return undefined;
+    const info = (await res.json()) as { version?: unknown };
+    return typeof info.version === 'string' && /^\d+\.\d+\.\d+$/.test(info.version) ? info.version : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 설치 파일을 받는다 */
+export function downloadInstaller(): void {
+  const a = document.createElement('a');
+  a.href = INSTALLER;
+  a.download = '';
+  a.click();
+}

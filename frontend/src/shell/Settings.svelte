@@ -3,7 +3,7 @@
   import { ApiError, api } from '../lib/api';
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
-  import { desktop, desktopMain } from '../lib/desktop';
+  import { desktop, desktopMain, downloadInstaller, installerVersion } from '../lib/desktop';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
@@ -35,6 +35,8 @@
 
   /** 데스크톱 앱의 로그인 시 실행. 브라우저이거나 앱이 답하지 않으면 undefined */
   let autostart = $state<boolean | undefined>(undefined);
+  /** 받을 수 있는 데스크톱 앱의 판. 받을 수 없으면 undefined */
+  let installer = $state<string | undefined>(undefined);
 
   async function setAutostart(on: boolean): Promise<void> {
     autostart = on;
@@ -102,6 +104,7 @@
     void claude.check();
     void loadBackup();
     if (desktopMain()) void desktop.autostart().then((on) => (autostart = on));
+    void installerVersion().then((v) => (installer = v));
   });
 </script>
 
@@ -111,6 +114,8 @@
     pushNote={NOTES[push.state] ?? ''}
     {autostart}
     onautostart={(on) => void setAutostart(on)}
+    {installer}
+    oninstall={downloadInstaller}
     {theme}
     name={session.name}
     {only}

@@ -373,6 +373,8 @@
       <h2 class="lab">설정</h2>
       <SettingsView
         {push}
+        autostart
+        installer="0.1.0"
         {theme}
         name={kitName}
         claude={{ text: '연결됐어요' }}

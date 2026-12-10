@@ -1,12 +1,12 @@
 <script lang="ts" module>
   import type { IconName } from '../icons';
 
-  export type SettingsPart = 'account' | 'screen' | 'notify' | 'link';
+  export type SettingsPart = 'account' | 'general' | 'notify' | 'link';
 
   /** 설정의 쪽. PC 설정 창의 왼쪽 목록과 모바일 시트의 묶음 제목 */
   export const SETTINGS_PARTS: { id: SettingsPart | 'files'; label: string; icon: IconName }[] = [
     { id: 'account', label: '계정', icon: 'user-circle' },
-    { id: 'screen', label: '화면', icon: 'palette' },
+    { id: 'general', label: '일반', icon: 'gear' },
     { id: 'notify', label: '알림', icon: 'bell' },
     { id: 'link', label: '연결', icon: 'plugs' },
     { id: 'files', label: '파일', icon: 'file' },
@@ -34,6 +34,8 @@
     pushNote?: string;
     /** 데스크톱 앱의 로그인 시 실행. 없으면 줄을 보이지 않는다 */
     autostart?: boolean;
+    /** 받을 수 있는 데스크톱 앱의 판. 없으면 줄을 보이지 않는다 */
+    installer?: string;
     theme: Theme;
     name: string;
     /** 이 쪽만 보인다. 없으면 모두 */
@@ -44,12 +46,13 @@
     backup: Status;
     onpush: (on: boolean) => void;
     onautostart?: (on: boolean) => void;
+    oninstall?: () => void;
     ontheme: (theme: Theme) => void;
     onlogout: () => void;
     /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
     onrename: (name: string) => Promise<string>;
   }
-  let { push, pushNote = '', autostart, onautostart, theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
+  let { push, pushNote = '', autostart, onautostart, installer, oninstall, theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 </script>
@@ -74,18 +77,22 @@
   {#if show('account') && grouped}
     <div class="out"><Button small onclick={onlogout}>로그아웃</Button></div>
   {/if}
-  {#if show('screen')}
-    {@render head('screen')}
+  {#if show('general')}
+    {@render head('general')}
     <SettingRow label="화면">
       <Segmented round label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
     </SettingRow>
+    {#if autostart !== undefined}
+      <SettingRow label="로그인 시 실행"><Toggle label="로그인 시 실행" checked={autostart} onchange={(on) => onautostart?.(on)} /></SettingRow>
+    {/if}
+    {#if installer !== undefined}
+      <SettingRow label="데스크톱 앱"><span class="num">{installer}</span><Button small icon="download-simple" onclick={oninstall}>윈도우용 받기</Button></SettingRow>
+      <p class="hint">설치할 때 Windows의 PC 보호 창이 뜨면 추가 정보를 누르고 실행을 눌러요.</p>
+    {/if}
   {/if}
   {#if show('notify')}
     {@render head('notify')}
     <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
-    {#if autostart !== undefined}
-      <SettingRow label="로그인 시 실행"><Toggle label="로그인 시 실행" checked={autostart} onchange={(on) => onautostart?.(on)} /></SettingRow>
-    {/if}
   {/if}
   {#if show('link')}
     {@render head('link')}
@@ -100,6 +107,8 @@
 <style>
   .frame { padding: 8px 20px; }
   .note { font-size: var(--fs-small); }
+  .hint { margin: -4px 0 0; padding-bottom: 12px; color: var(--sub); font-size: var(--fs-small); text-align: right; }
+  .hint + :global(.row) { border-top: 1px solid var(--line); }
   .out { display: flex; justify-content: flex-end; padding: 12px 0 4px; }
   .group { display: flex; align-items: center; gap: 8px; padding: 20px 0 2px; color: var(--sub); font-size: var(--fs-small); font-weight: 600; }
   .frame.grouped { padding: 0; border: 0; }
