@@ -13,6 +13,8 @@
   import PageMenu from '../shell/PageMenu.svelte';
   import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
+  import { prefs } from '../stores/prefs.svelte';
+  import { viewport } from '../stores/viewport.svelte';
   import { push } from '../stores/push.svelte';
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
@@ -83,6 +85,8 @@
   }
 
   const view = $derived(router.current);
+  /** 넓게 보기로 둔 페이지. 본문 폭보다 넓은 화면에서만 넓어진다 */
+  const wide = $derived(view.name === 'page' && viewport.roomy && prefs.wide.has(view.id));
   const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
 
   // 다른 것은 창이 다 내려간 뒤에 한다
@@ -123,7 +127,7 @@
   <header>
     {#if view.name === 'page'}
       <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold />
-      {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={false} float />{/if}
+      {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={viewport.roomy} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
       <span class="grow"></span>
@@ -132,11 +136,13 @@
   </header>
 
   <main data-scroll>
-    {#if view.name === 'page'}
-      <PageView />
-    {:else}
-      <Home />
-    {/if}
+    <div class="col" class:wide>
+      {#if view.name === 'page'}
+        <PageView />
+      {:else}
+        <Home />
+      {/if}
+    </div>
   </main>
 
   <div class="bottom" class:away data-bottom inert={away}>
@@ -173,7 +179,10 @@
 <style>
   /* 화면 자판이 올라오면 화면을 밀어 올리지 않고 보이는 영역에 맞춰 줄어든다 */
   .shell { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-height, 100%); display: flex; flex-direction: column; }
-  header, main, .bottom { width: 100%; max-width: 720px; margin: 0 auto; }
+  /* 헤더와 스크롤 칸은 화면 끝까지 두고 본문과 아래 막대만 가운데 720 안에 둔다 */
+  .bottom { width: 100%; max-width: 720px; margin: 0 auto; }
+  .col { max-width: calc(720px - 2 * var(--gutter)); margin: 0 auto; }
+  .col.wide { max-width: none; }
   /* 헤더는 바탕 없이 본문 위에 떠 있고, 경로와 버튼만 띠와 원으로 보인다 */
   header {
     position: absolute;
