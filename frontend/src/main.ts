@@ -23,6 +23,9 @@ if (token === null) {
   window.addEventListener('hashchange', () => location.reload());
 }
 
+// 앱이 떴음을 guard.js 에 알린다
+(window as Window & { donoteReady?: boolean }).donoteReady = true;
+
 // iOS 는 touch-action 과 viewport 를 두고도 핀치로 화면을 확대한다
 for (const type of ['gesturestart', 'gesturechange']) {
   document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
