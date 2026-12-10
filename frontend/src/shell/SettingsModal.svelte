@@ -11,7 +11,7 @@
 
   const PARTS = SETTINGS_PARTS;
 
-  let part = $state<Part>('account');
+  let part = $state<Part>('general');
   let modal: Modal | undefined = $state();
 
   const label = $derived(PARTS.find((p) => p.id === part)?.label ?? '');

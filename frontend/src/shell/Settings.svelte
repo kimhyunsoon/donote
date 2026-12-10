@@ -35,8 +35,10 @@
 
   /** 데스크톱 앱의 로그인 시 실행. 브라우저이거나 앱이 답하지 않으면 undefined */
   let autostart = $state<boolean | undefined>(undefined);
-  /** 받을 수 있는 데스크톱 앱의 판. 받을 수 없으면 undefined */
+  /** 받을 수 있는 데스크톱 앱의 버전. 받을 수 없으면 undefined */
   let installer = $state<string | undefined>(undefined);
+  /** 데스크톱 앱 안에서 지금 앱의 버전. 브라우저이거나 업데이트 확인이 없는 옛 앱이면 undefined */
+  let appVersion = $state<string | undefined>(undefined);
 
   async function setAutostart(on: boolean): Promise<void> {
     autostart = on;
@@ -98,7 +100,10 @@
   onMount(() => {
     void claude.check();
     void loadBackup();
-    if (desktopMain()) void desktop.autostart().then((on) => (autostart = on));
+    if (desktopMain()) {
+      void desktop.autostart().then((on) => (autostart = on));
+      void desktop.version().then((v) => (appVersion = v));
+    }
     void installerVersion().then((v) => (installer = v));
   });
 </script>
@@ -111,6 +116,8 @@
     onautostart={(on) => void setAutostart(on)}
     {installer}
     oninstall={downloadInstaller}
+    {appVersion}
+    onupdate={() => void desktop.checkUpdate()}
     {theme}
     name={session.name}
     {only}

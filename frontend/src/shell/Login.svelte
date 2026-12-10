@@ -8,7 +8,7 @@
 
   let error = $state('');
   let busy = $state(false);
-  /** 윈도우 브라우저에서 받을 수 있는 데스크톱 앱 판. 없으면 받기를 보이지 않는다 */
+  /** 윈도우 브라우저에서 받을 수 있는 데스크톱 앱의 버전. 없으면 받기를 보이지 않는다 */
   let installer = $state<string>();
 
   onMount(() => {
@@ -33,7 +33,7 @@
   <div class="col">
     <LoginForm {busy} {error} onsubmit={(u, p) => void submit(u, p)} />
     {#if installer !== undefined}
-      <div class="app"><Button small variant="ghost" icon="download-simple" onclick={downloadInstaller}>윈도우 앱 받기</Button></div>
+      <div class="app"><Button small variant="ghost" icon="download-simple" onclick={downloadInstaller}>데스크톱 앱 다운로드</Button></div>
     {/if}
   </div>
 </main>
@@ -41,6 +41,6 @@
 <style>
   main { height: 100dvh; overflow-y: auto; display: grid; place-items: center; padding: 24px; justify-items: center; }
   .col { display: flex; flex-direction: column; align-items: center; width: min(340px, 100%); }
-  .app { margin-top: 8px; }
+  .app { margin-top: -10px; }
   .app :global(button) { color: var(--sub); }
 </style>
