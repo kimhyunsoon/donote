@@ -2,19 +2,62 @@
 
 #[cfg(all(windows, feature = "autotest"))]
 mod autotest;
+mod links;
+mod settings;
 #[cfg(windows)]
 mod windows;
 
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::webview::DownloadEvent;
-use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri_plugin_autostart::ManagerExt as _;
+use tauri_plugin_window_state::{AppHandleExt as _, StateFlags};
+
+/// 로그인 시 실행이 주는 인자. 이 인자로 시작하면 창을 만들되 보이지 않는다.
+const HIDDEN_ARG: &str = "--hidden";
+
+/// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
+fn window_state_flags() -> StateFlags {
+    StateFlags::all() - StateFlags::VISIBLE
+}
 
 fn main() {
+    let hidden = std::env::args().any(|arg| arg == HIDDEN_ARG);
     tauri::Builder::default()
-        .setup(|app| {
-            main_window(app.handle())?;
-            tray(app.handle())?;
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if !args.iter().any(|arg| arg == HIDDEN_ARG) {
+                show_main(app);
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(window_state_flags())
+                .with_filter(|label| label == "main")
+                .build(),
+        )
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(HIDDEN_ARG)
+                .build(),
+        )
+        // 링크 클릭을 페이지 스크립트로 가로채지 않게 해서 새 창 요청이 links 의 처리로 오게 한다.
+        .plugin(
+            tauri_plugin_opener::Builder::new()
+                .open_js_links_on_click(false)
+                .build(),
+        )
+        .setup(move |app| {
+            let app = app.handle();
+            settings::autostart_first_run(app);
+            main_window(app)?;
+            tray(app)?;
+            if !hidden {
+                show_main(app);
+            }
+            #[cfg(all(windows, feature = "autotest"))]
+            if hidden {
+                autotest::measure_hidden_start(app.clone());
+            }
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -25,22 +68,19 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.first().cloned() else {
         return Ok(());
     };
-    WebviewWindowBuilder::from_config(app, &config)?
-        .on_download(|_, event| {
-            if let DownloadEvent::Finished {
-                path: Some(path),
-                success: true,
-                ..
-            } = event
-            {
-                #[cfg(windows)]
-                windows::reveal(&path);
-                #[cfg(not(windows))]
-                let _ = path;
+    let builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
+    let window = links::guard(app, builder).build()?;
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            if let Some(window) = handle.get_webview_window("main") {
+                let _ = window.hide();
             }
-            true
-        })
-        .build()?;
+            // 로그오프나 재부팅으로 끝나면 저장할 기회가 없어 숨길 때마다 남긴다.
+            let _ = handle.save_window_state(window_state_flags());
+        }
+    });
     Ok(())
 }
 
@@ -53,13 +93,30 @@ pub fn show_main(app: &AppHandle) {
 }
 
 fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let autostart = CheckMenuItem::with_id(
+        app,
+        "autostart",
+        "로그인 시 실행",
+        true,
+        app.autolaunch().is_enabled().unwrap_or(false),
+        None::<&str>,
+    )?;
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "open", "열기", true, None::<&str>)?)?;
+    menu.append(&autostart)?;
     #[cfg(all(windows, feature = "autotest"))]
     menu.append(&MenuItem::with_id(
         app,
         "autotest",
         "자동 시험",
+        true,
+        None::<&str>,
+    )?)?;
+    #[cfg(all(windows, feature = "autotest"))]
+    menu.append(&MenuItem::with_id(
+        app,
+        "autotest-lock",
+        "잠금 시험",
         true,
         None::<&str>,
     )?)?;
@@ -74,32 +131,47 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?)?;
 
+    let toggle = autostart.clone();
+    let refresh = autostart;
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip("두노트")
         .menu(&menu)
         .show_menu_on_left_click(false)
-        .on_menu_event(|app, event| match event.id().as_ref() {
+        .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => show_main(app),
+            "autostart" => settings::toggle_autostart(app, &toggle),
             "quit" => app.exit(0),
             #[cfg(all(windows, feature = "autotest"))]
-            "autotest" => autotest::start(app.clone()),
+            "autotest" => autotest::start(app.clone(), false),
+            #[cfg(all(windows, feature = "autotest"))]
+            "autotest-lock" => autotest::start(app.clone(), true),
             #[cfg(all(windows, feature = "autotest"))]
             "toast" => autotest::toast(app),
             _ => {}
         })
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click {
+        .on_tray_icon_event(move |tray, event| match event {
+            TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } = event
-            {
-                show_main(tray.app_handle());
-            }
+            } => show_main(tray.app_handle()),
+            // 윈도우 설정에서 끈 것도 메뉴를 열 때 맞춰 보인다.
+            TrayIconEvent::Click {
+                button: MouseButton::Right,
+                button_state: MouseButtonState::Down,
+                ..
+            } => sync_autostart(tray.app_handle(), &refresh),
+            _ => {}
         });
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
     Ok(())
+}
+
+fn sync_autostart(app: &AppHandle, item: &CheckMenuItem<Wry>) {
+    if let Ok(enabled) = app.autolaunch().is_enabled() {
+        let _ = item.set_checked(enabled);
+    }
 }

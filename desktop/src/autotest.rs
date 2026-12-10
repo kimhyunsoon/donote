@@ -1,23 +1,44 @@
 //! 시험 빌드에만 있는 트레이 '자동 시험'. 창 상태를 차례로 바꾸며 값을 재고 결과표를 창에 보인다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri_plugin_autostart::ManagerExt as _;
 
 use crate::windows;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+/// 로그인 시 실행으로 숨은 채 시작했을 때 잰 값. 이번 실행에서만 남는다.
+static HIDDEN_START: Mutex<Option<HiddenStart>> = Mutex::new(None);
+/// 숨은 시작을 재는 중인지. 자동 시험은 이 측정이 끝난 뒤 창을 보인다.
+static HIDDEN_PENDING: AtomicBool = AtomicBool::new(false);
+/// 새 창 요청, 막은 이동, 받기 기록. 결과표 끝에 붙인다.
+static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+const LINKS_KEEP: usize = 30;
 
 const IDLE_LIMIT_MS: u32 = 120_000;
 const SETTLE: Duration = Duration::from_millis(1500);
+/// 숨은 창에서 타이머가 도는지 볼 때 기다리는 시간.
+const HIDDEN_WAIT: Duration = Duration::from_secs(10);
+/// 숨은 채 시작한 뒤 페이지가 읽히기를 기다리는 시간.
+const HIDDEN_START_WAIT: Duration = Duration::from_secs(20);
 
 const PROBE: &str = r#"(function () {
   try {
+    if (!window.__donoteTicks) {
+      window.__donoteTicks = { n: 0 };
+      setInterval(function () { window.__donoteTicks.n++; }, 1000);
+    }
     return {
+      href: location.href,
+      ready: document.readyState,
+      app: !!document.getElementById('app'),
+      ticks: window.__donoteTicks.n,
+      uptime: Math.round(performance.now()),
       visibility: document.visibilityState,
       focus: document.hasFocus(),
       push: 'PushManager' in window,
@@ -70,13 +91,18 @@ const PANEL: &str = r#"(function (text, final) {
   }
 })"#;
 
-pub fn start(app: AppHandle) {
+/// `lock` 이면 중간에 화면을 잠그고 풀기를 기다리는 과정까지 한다.
+pub fn start(app: AppHandle, lock: bool) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     thread::spawn(move || {
+        let started = Instant::now();
+        while HIDDEN_PENDING.load(Ordering::SeqCst) && started.elapsed() < Duration::from_secs(90) {
+            thread::sleep(Duration::from_millis(500));
+        }
         let report = match app.get_webview_window("main") {
-            Some(main) => run(&app, &main),
+            Some(main) => run(&app, &main, lock),
             None => "주 창이 없어요".to_string(),
         };
         save(&app, &report);
@@ -104,6 +130,7 @@ pub fn toast(app: &AppHandle) {
     );
 }
 
+#[derive(Clone)]
 struct Row {
     state: &'static str,
     page: Value,
@@ -125,7 +152,7 @@ impl Row {
     }
 }
 
-fn run(app: &AppHandle, main: &WebviewWindow) -> String {
+fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
     let mut rows = Vec::new();
 
     crate::show_main(app);
@@ -145,23 +172,28 @@ fn run(app: &AppHandle, main: &WebviewWindow) -> String {
         Err(e) => rows.push(failed("다른 창에 가림", &e)),
     }
 
-    crate::show_main(app);
-    thread::sleep(SETTLE);
-    panel(
-        main,
-        "5초 뒤에 화면을 잠가요. 잠긴 뒤 다시 풀어 주세요. 결과표가 나올 때까지 아무것도 누르지 마세요.",
-        false,
-    );
-    thread::sleep(Duration::from_secs(5));
-    remove_panel(main);
-    let locked = windows::lock_screen();
-    thread::sleep(Duration::from_secs(4));
-    rows.push(measure(main, "잠김"));
-    let unlocked = wait_unlocked(Duration::from_secs(300));
-    thread::sleep(SETTLE);
-    crate::show_main(app);
-    thread::sleep(SETTLE);
-    rows.push(measure(main, "잠김 푼 뒤"));
+    let lock_result = if lock {
+        crate::show_main(app);
+        thread::sleep(SETTLE);
+        panel(
+            main,
+            "5초 뒤에 화면을 잠가요. 잠긴 뒤 다시 풀어 주세요. 결과표가 나올 때까지 아무것도 누르지 마세요.",
+            false,
+        );
+        thread::sleep(Duration::from_secs(5));
+        remove_panel(main);
+        let locked = windows::lock_screen();
+        thread::sleep(Duration::from_secs(4));
+        rows.push(measure(main, "잠김"));
+        let unlocked = wait_unlocked(Duration::from_secs(300));
+        thread::sleep(SETTLE);
+        crate::show_main(app);
+        thread::sleep(SETTLE);
+        rows.push(measure(main, "잠김 푼 뒤"));
+        Some((locked, unlocked))
+    } else {
+        None
+    };
 
     crate::show_main(app);
     thread::sleep(SETTLE);
@@ -171,18 +203,23 @@ fn run(app: &AppHandle, main: &WebviewWindow) -> String {
 
     crate::show_main(app);
     thread::sleep(SETTLE);
-    let _ = main.hide();
+    let _ = main.close();
     thread::sleep(SETTLE);
-    rows.push(measure(main, "트레이로 숨김"));
+    let closed = measure(main, "X 로 숨김");
+    let hidden_ticks = ticks_over(main, HIDDEN_WAIT);
+    let main_alive = app.get_webview_window("main").is_some();
+    rows.push(closed);
 
     let app_id = app.config().identifier.clone();
     let toast = windows::toast(&app_id, "두노트 시험", "자동 시험이 띄운 알림이에요");
 
     let checks = Checks {
-        locked,
-        unlocked,
+        lock: lock_result,
         cover_focused,
         toast,
+        main_alive,
+        hidden_ticks,
+        autostart: app.autolaunch().is_enabled().map_err(|e| e.to_string()),
     };
     report(app, &rows, &app_id, &checks)
 }
@@ -290,10 +327,59 @@ fn page_field(page: &Value, key: &str) -> String {
 }
 
 struct Checks {
-    locked: bool,
-    unlocked: bool,
+    /// 화면을 잠갔는지와 다시 풀린 것을 확인했는지. 잠그지 않았으면 None.
+    lock: Option<(bool, bool)>,
     cover_focused: Option<bool>,
     toast: Result<(), String>,
+    main_alive: bool,
+    hidden_ticks: Option<u64>,
+    autostart: Result<bool, String>,
+}
+
+fn ticks_text(ticks: Option<u64>) -> String {
+    match ticks {
+        Some(n) => format!("{}초에 {n}번", HIDDEN_WAIT.as_secs()),
+        None => "잴 수 없음".to_string(),
+    }
+}
+
+#[derive(Clone)]
+struct HiddenStart {
+    row: Row,
+    ticks: Option<u64>,
+}
+
+/// 로그인 시 실행으로 숨은 채 시작했으면 페이지가 읽힌 뒤 한 번 재어 둔다.
+pub fn measure_hidden_start(app: AppHandle) {
+    HIDDEN_PENDING.store(true, Ordering::SeqCst);
+    thread::spawn(move || {
+        thread::sleep(HIDDEN_START_WAIT);
+        if let Some(main) = app.get_webview_window("main") {
+            let row = measure(&main, "로그인 시 실행으로 숨은 채 시작");
+            let ticks = ticks_over(&main, HIDDEN_WAIT);
+            if let Ok(mut slot) = HIDDEN_START.lock() {
+                *slot = Some(HiddenStart { row, ticks });
+            }
+        }
+        HIDDEN_PENDING.store(false, Ordering::SeqCst);
+    });
+}
+
+/// 링크와 받기 처리에서 일어난 일을 남긴다.
+pub fn note(line: String) {
+    if let Ok(mut links) = LINKS.lock() {
+        links.push(line);
+        let extra = links.len().saturating_sub(LINKS_KEEP);
+        links.drain(..extra);
+    }
+}
+
+/// 기다리는 동안 페이지의 1초 타이머가 몇 번 돌았는지.
+fn ticks_over(main: &WebviewWindow, wait: Duration) -> Option<u64> {
+    let before = probe(main).get("ticks")?.as_u64()?;
+    thread::sleep(wait);
+    let after = probe(main).get("ticks")?.as_u64()?;
+    Some(after.saturating_sub(before))
 }
 
 fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> String {
@@ -308,11 +394,14 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
         out.push_str(&format!("serviceWorker: {}\n", page_field(page, "sw")));
         out.push_str(&format!("UA: {}\n", page_field(page, "ua")));
     }
-    out.push_str(&format!(
-        "화면 잠그기: {}, 다시 풀림 확인: {}\n",
-        yes(checks.locked),
-        yes(checks.unlocked)
-    ));
+    match checks.lock {
+        Some((locked, unlocked)) => out.push_str(&format!(
+            "화면 잠그기: {}, 다시 풀림 확인: {}\n",
+            yes(locked),
+            yes(unlocked)
+        )),
+        None => out.push_str("화면 잠그기: 하지 않음\n"),
+    }
     out.push_str(&format!(
         "가리는 창이 초점을 받음: {}\n",
         checks.cover_focused.map(yes).unwrap_or("모름")
@@ -324,14 +413,56 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
             Err(e) => format!("실패 {e}"),
         }
     ));
+    out.push_str(&format!(
+        "로그인 시 실행 등록: {}\n",
+        match &checks.autostart {
+            Ok(v) => yes(*v).to_string(),
+            Err(e) => format!("모름 {e}"),
+        }
+    ));
+    out.push_str(&format!(
+        "X 뒤에 주 창이 남음: {}\n",
+        yes(checks.main_alive)
+    ));
+    out.push_str(&format!(
+        "X 로 숨은 동안 1초 타이머: {}\n",
+        ticks_text(checks.hidden_ticks)
+    ));
+    let hidden_start = HIDDEN_START.lock().ok().and_then(|slot| slot.clone());
+    match &hidden_start {
+        Some(start) => {
+            out.push_str(&format!(
+                "숨은 채 시작: 주소 {}, 숨은 동안 1초 타이머: {}\n",
+                page_field(&start.row.page, "href"),
+                ticks_text(start.ticks)
+            ));
+        }
+        None => out.push_str("숨은 채 시작: 이번 실행은 측정 없음\n"),
+    }
+    out.push_str("새 창과 받기 기록:\n");
+    match LINKS.lock() {
+        Ok(links) if !links.is_empty() => {
+            for line in links.iter() {
+                out.push_str(&format!("  {line}\n"));
+            }
+        }
+        _ => out.push_str("  없음\n"),
+    }
+    out.push('\n');
     out.push_str(
-        "| 상태 | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | desktop_front |\n",
+        "| 상태 | 읽힘 | 앱 화면 | 페이지 ms | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | desktop_front |\n",
     );
-    out.push_str("|---|---|---|---|---|---|---|---|---|---|\n");
-    for row in rows {
+    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    for row in rows
+        .iter()
+        .chain(hidden_start.as_ref().map(|start| &start.row))
+    {
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             row.state,
+            page_field(&row.page, "ready"),
+            page_field(&row.page, "app"),
+            page_field(&row.page, "uptime"),
             page_field(&row.page, "visibility"),
             page_field(&row.page, "focus"),
             yes(row.visible),
