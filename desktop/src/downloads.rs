@@ -1,4 +1,4 @@
-//! 받기. WebView2 가 정한 다운로드 폴더에 받고, 받는 중과 끝을 페이지에 알린다.
+//! 받기. WebView2 가 정한 다운로드 폴더에 받고, 시작과 끝을 페이지에 알린다.
 //! 페이지는 받은 파일의 경로를 모르고 번호로만 열기를 부탁한다.
 
 use std::path::{Path, PathBuf};
@@ -49,9 +49,7 @@ fn tell(webview: &Webview, value: serde_json::Value, then: impl Fn(bool) + Send 
         "(function (d) {{ return typeof window.__donoteDownload === 'function' && window.__donoteDownload(d) === true; }})({value})"
     );
     let sent = webview.eval_with_callback(script, move |result| {
-        if state != "progress" {
-            note(|| format!("받기 화면 {state}: {result}"));
-        }
+        note(|| format!("받기 화면 {state}: {result}"));
         then(result == "true")
     });
     if let Err(e) = sent {
@@ -112,8 +110,6 @@ fn watch(webview: Webview, id: u32, path: PathBuf) {
     thread::spawn(move || {
         let started = Instant::now();
         let mut last = None;
-        // 받는 중인 파일에서 잰 크기. 바뀔 때만 페이지에 알린다.
-        let mut sent = None;
         while started.elapsed() < WATCH_LIMIT {
             thread::sleep(WATCH_EVERY);
             if is_done(id) {
@@ -124,16 +120,7 @@ fn watch(webview: Webview, id: u32, path: PathBuf) {
                 "{}.crdownload",
                 path.file_name().unwrap_or_default().to_string_lossy()
             ));
-            let got = std::fs::metadata(&partial).ok().map(|m| m.len());
-            if got.is_some() && got != sent {
-                sent = got;
-                tell(
-                    &webview,
-                    json!({ "id": id, "state": "progress", "bytes": got }),
-                    |_| {},
-                );
-            }
-            if size.is_some_and(|n| n > 0) && size == last && got.is_none() {
+            if size.is_some_and(|n| n > 0) && size == last && !partial.exists() {
                 note(|| format!("받기 끝 지켜봄 {id}"));
                 finish(&webview, id, Some(path), true);
                 return;

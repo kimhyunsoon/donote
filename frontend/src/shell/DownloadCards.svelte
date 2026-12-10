@@ -8,12 +8,7 @@
   import Button from '../ui/Button.svelte';
   import Icon from '../ui/Icon.svelte';
 
-  const part = (d: Download): number | null => (d.bytes !== null && d.total !== null ? d.bytes / d.total : null);
-
-  function amount(d: Download): string {
-    if (d.bytes === null) return d.total === null ? '' : sizeLabel(d.total);
-    return d.total === null ? sizeLabel(d.bytes) : `${sizeLabel(Math.min(d.bytes, d.total))} / ${sizeLabel(d.total)}`;
-  }
+  const amount = (d: Download): string => (d.total === null ? '' : sizeLabel(d.total));
 
   async function open(d: Download, folder: boolean): Promise<void> {
     if (!(await downloads.open(d, folder))) toast.show('파일을 찾지 못했어요.');
@@ -31,7 +26,7 @@
       </div>
       {#if d.state === 'going'}
         <div class="line"><span class="grow sub">받는 중</span><span class="num sub">{amount(d)}</span></div>
-        <Bar value={part(d)} label="{d.name} 받는 중" />
+        <Bar value={null} label="{d.name} 받는 중" />
       {:else if d.state === 'done'}
         <div class="line"><span class="grow sub">다운로드 폴더에 받았어요</span><span class="num sub">{amount(d)}</span></div>
         {#if d.open}

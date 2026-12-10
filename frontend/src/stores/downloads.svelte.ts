@@ -4,12 +4,11 @@ import { pages } from './pages.svelte';
 /** 데스크톱 앱이 알리는 받기 하나 */
 interface Told {
   id: number | null;
+  /** progress 는 받은 양을 알리던 옛 앱이 보낸다. 쓰지 않는다 */
   state: 'start' | 'progress' | 'done' | 'fail';
   name: string;
   /** 받은 주소의 경로. 시작할 때만 온다 */
   path?: string;
-  /** 지금까지 받은 바이트 */
-  bytes?: number;
   /** 받은 파일을 열 수 있다 */
   open?: boolean;
 }
@@ -19,8 +18,7 @@ export interface Download {
   id: number | null;
   name: string;
   state: 'going' | 'done' | 'failed';
-  bytes: number | null;
-  /** 모르면 null */
+  /** 파일 크기. 모르면 null */
   total: number | null;
   open: boolean;
 }
@@ -45,17 +43,14 @@ class Downloads {
   }
 
   told(t: Told): void {
+    if (t.state === 'progress') return;
     if (t.state === 'start') {
-      this.list = [...this.list, { key: ++this.#key, id: t.id, name: t.name, state: 'going', bytes: null, total: totalOf(t.path), open: false }];
+      this.list = [...this.list, { key: ++this.#key, id: t.id, name: t.name, state: 'going', total: totalOf(t.path), open: false }];
       return;
     }
     const d = this.#find(t.id);
     if (!d) {
-      if (t.state !== 'progress') this.list = [...this.list, { key: ++this.#key, id: t.id, name: t.name, state: t.state === 'done' ? 'done' : 'failed', bytes: null, total: null, open: t.open === true }];
-      return;
-    }
-    if (t.state === 'progress') {
-      d.bytes = t.bytes ?? d.bytes;
+      this.list = [...this.list, { key: ++this.#key, id: t.id, name: t.name, state: t.state === 'done' ? 'done' : 'failed', total: null, open: t.open === true }];
       return;
     }
     d.name = t.name;
