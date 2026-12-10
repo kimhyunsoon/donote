@@ -7,6 +7,7 @@ mod downloads;
 mod links;
 mod notify;
 mod settings;
+mod update;
 #[cfg(windows)]
 mod windows;
 
@@ -20,7 +21,7 @@ use tauri_plugin_window_state::{AppHandleExt as _, StateFlags};
 const HIDDEN_ARG: &str = "--hidden";
 
 /// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
-fn window_state_flags() -> StateFlags {
+pub fn window_state_flags() -> StateFlags {
     StateFlags::all() - StateFlags::VISIBLE
 }
 
@@ -49,6 +50,9 @@ fn main() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        // 둘은 Rust 에서만 쓰고 페이지에는 권한을 주지 않는다.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             notify::desktop_front,
             notify::desktop_notify,
@@ -66,6 +70,7 @@ fn main() {
             if !hidden {
                 show_main(app);
             }
+            update::watch(app);
             #[cfg(all(windows, feature = "autotest"))]
             {
                 links::note(|| format!("앱 시작, 숨은 채 {hidden}"));
@@ -125,6 +130,15 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "open", "열기", true, None::<&str>)?)?;
     menu.append(&autostart)?;
+    if update::enabled(app) {
+        menu.append(&MenuItem::with_id(
+            app,
+            "update",
+            "업데이트 확인",
+            true,
+            None::<&str>,
+        )?)?;
+    }
     #[cfg(all(windows, feature = "autotest"))]
     menu.append(&MenuItem::with_id(
         app,
@@ -162,6 +176,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => show_main(app),
             "autostart" => settings::toggle_autostart(app, &toggle),
+            "update" => update::check_now(app),
             "quit" => app.exit(0),
             #[cfg(all(windows, feature = "autotest"))]
             "autotest" => autotest::start(app.clone(), false),
