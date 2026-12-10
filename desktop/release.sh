@@ -55,7 +55,7 @@ mv -f ".$name.sig.part" "$name.sig"
 cp -f "$name" .donote-setup.exe.part
 mv -f .donote-setup.exe.part donote-setup.exe
 mv -f .latest.json.part latest.json
-ls donote_*_x64-setup.exe | grep -vxF "$name" | sort -V | head -n "-$keep" | while read -r old; do
+for old in $(ls donote_*_x64-setup.exe | grep -vxF "$name" | sort -V | head -n "-$keep" || true); do
   rm -f "$old" "$old.sig"
 done
 ls -l
