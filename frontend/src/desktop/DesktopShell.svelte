@@ -125,7 +125,7 @@
       {:else if panel === 'search'}
         <SearchPanel onpick={() => (panel = null)} />
       {:else}
-        <NoticeList notices={notices.list} muted={push.muted} onunmute={() => void push.unmute()} onopen={(n) => ((panel = null), void notices.open(n.id))} onreadall={() => void notices.read()} />
+        <NoticeList notices={notices.list} unreadOnly={prefs.unreadOnly} onunreadonly={(on) => prefs.setUnreadOnly(on)} muted={push.muted} onunmute={() => void push.unmute()} onopen={(n) => ((panel = null), void notices.open(n.id))} onreadall={() => void notices.read()} />
       {/if}
     </div>
   {/if}

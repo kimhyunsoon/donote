@@ -13,7 +13,7 @@
 
 <div class="offline" role="alert">
   <Logo size={48} word={false} />
-  <h2 class="disp">{network ? '인터넷에 연결되어 있지 않아요' : '서버에 연결할 수 없어요'}</h2>
+  <h2 class="disp">{network ? '인터넷에 연결되어 있지 않아요.' : '서버에 연결할 수 없어요.'}</h2>
   <p class="sub">연결되면 이어서 열려요.</p>
   <Button variant="primary" disabled={busy} onclick={onretry}>다시 연결</Button>
 </div>

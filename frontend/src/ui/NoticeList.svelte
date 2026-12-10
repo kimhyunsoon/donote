@@ -17,6 +17,7 @@
   import { follow } from '../lib/follow.svelte';
   import Button from './Button.svelte';
   import Icon from './Icon.svelte';
+  import Toggle from './Toggle.svelte';
 
   interface Props {
     notices: readonly T[];
@@ -27,13 +28,17 @@
     /** 이 기기에서 알림을 꺼 두었다 */
     muted?: boolean;
     onunmute?: () => void;
+    /** 읽지 않은 것만 보인다 */
+    unreadOnly?: boolean;
+    onunreadonly?: (on: boolean) => void;
   }
-  let { notices, titled = true, onopen, onreadall, muted = false, onunmute }: Props = $props();
+  let { notices, titled = true, onopen, onreadall, muted = false, onunmute, unreadOnly = false, onunreadonly }: Props = $props();
 
   const unread = $derived(notices.filter((n) => !n.read).length);
+  const shown = $derived(unreadOnly ? notices.filter((n) => !n.read) : notices);
   let root: HTMLElement | undefined = $state();
   // 알림 창은 아래에 붙어 위로 자란다
-  follow(() => root, 'data-notice', () => notices, { screen: true });
+  follow(() => root, 'data-notice', () => shown, { screen: true });
 
   function onkeydown(e: KeyboardEvent): void {
     const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
@@ -44,25 +49,30 @@
   }
 </script>
 
-{#if titled || unread > 0}
+{#if titled || unread > 0 || (onunreadonly && notices.length > 0)}
   <div class="head">
     {#if titled}<h2 class="disp">알림</h2>{/if}
     <span class="grow"></span>
     {#if unread > 0}<Button small variant="ghost" onclick={onreadall}>모두 읽음</Button>{/if}
+    {#if onunreadonly && notices.length > 0}
+      <label class="only">읽지 않음만<Toggle checked={unreadOnly} label="읽지 않음만" onchange={onunreadonly} /></label>
+    {/if}
   </div>
 {/if}
 {#if muted && onunmute}
   <div class="muted">
-    <Icon name="bell" />
-    <span class="say">이 기기에서 알림을 받지 않고 있어요</span>
+    <span class="bell"><Icon name="bell" /><span class="badge" aria-hidden="true"></span></span>
+    <span class="say">이 기기에서 알림을 받지 않고 있어요.</span>
     <Button small onclick={onunmute}>켜기</Button>
   </div>
 {/if}
 {#if notices.length === 0}
   <p class="empty">아직 알림이 없어요.</p>
+{:else if shown.length === 0}
+  <p class="empty">읽지 않은 알림이 없어요.</p>
 {:else}
   <div class="list" role="presentation" bind:this={root} {onkeydown}>
-    {#each notices as n (n.id)}
+    {#each shown as n (n.id)}
       <button type="button" class:unread={!n.read} data-notice={n.id} onclick={() => onopen(n)}>
         <Icon name={n.type === 'mention' ? 'at' : 'bell-ringing'} />
         <span class="body">
@@ -95,5 +105,8 @@
   .gone { opacity: 0; }
   .muted { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; padding: 8px 8px 8px 12px; border-radius: var(--r); background: var(--sel); font-size: var(--fs-menu); }
   .say { flex: 1; min-width: 0; }
+  .bell { position: relative; display: inline-flex; }
+  .badge { position: absolute; top: -2px; right: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); box-shadow: 0 0 0 2px var(--sel); }
+  .only { display: inline-flex; align-items: center; gap: 8px; margin: 0 8px 0 6px; font-size: var(--fs-small); color: var(--sub); cursor: pointer; user-select: none; }
   .empty { padding: 28px 10px 32px; text-align: center; color: var(--sub); }
 </style>

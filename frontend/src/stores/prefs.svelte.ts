@@ -26,6 +26,8 @@ class Prefs {
   opened = $state.raw<Set<string>>(ids('opened'));
   /** 모바일 트리 시트에서 마지막으로 본 쪽 */
   sheet = $state<TreeSheet>(load<unknown>('sheet', 'tree') === 'settings' ? 'settings' : 'tree');
+  /** 알림 목록에서 읽지 않은 것만 본다. 끄기 전까지는 켜져 있다 */
+  unreadOnly = $state(load<unknown>('notice-unread-only', true) !== false);
 
   setHome(home: HomeView): void {
     this.home = home;
@@ -76,6 +78,11 @@ class Prefs {
   reveal(blocks: readonly Block[], id: string): void {
     if (!hiddenOf(blocks, (t) => this.opened.has(t)).has(id)) return;
     for (const p of parentsOf(blocks, id)) if (p.t === 'toggle' && !this.opened.has(p.id)) this.setOpened(p.id, true);
+  }
+
+  setUnreadOnly(on: boolean): void {
+    this.unreadOnly = on;
+    save('notice-unread-only', on);
   }
 
   setSheet(sheet: TreeSheet): void {

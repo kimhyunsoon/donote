@@ -167,7 +167,7 @@
     {#if panel === 'search'}
       <SearchPanel focus={false} onpick={() => {}} />
     {:else if panel === 'notices'}
-      <NoticeList notices={notices.list} muted={push.muted} onunmute={() => void push.unmute()} onopen={pickNotice} onreadall={() => void notices.read()} />
+      <NoticeList notices={notices.list} unreadOnly={prefs.unreadOnly} onunreadonly={(on) => prefs.setUnreadOnly(on)} muted={push.muted} onunmute={() => void push.unmute()} onopen={pickNotice} onreadall={() => void notices.read()} />
     {:else}
       <!-- 쓰는 칸은 제자리에 두고 지난 요청만 시트 높이 안에서 스크롤한다 -->
       <div class="ask"><AskPanel focus={false} onclose={shut} /></div>
