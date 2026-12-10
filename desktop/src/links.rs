@@ -2,8 +2,8 @@
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use tauri::webview::{DownloadEvent, NewWindowFeatures, NewWindowResponse};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::webview::{NewWindowFeatures, NewWindowResponse};
+use tauri::{AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_opener::OpenerExt as _;
 
 type Builder<'a> = WebviewWindowBuilder<'a, Wry, AppHandle>;
@@ -22,8 +22,21 @@ fn same_origin(app: &AppHandle, url: &Url) -> bool {
     server(app).is_some_and(|server| server.origin() == url.origin())
 }
 
+/// 페이지가 부른 명령을 받아도 되는지. 서버 주소를 연 앱 창만 받고, 알림 명령은 주 창만 받는다.
+/// 권한 설정이 이미 걸러 주지만 지금 주소를 한 번 더 본다.
+pub fn allow(webview: &Webview, main_only: bool) -> Result<(), String> {
+    let label = webview.label();
+    let app_window = label == "main" || (!main_only && label.starts_with("main-created-"));
+    let url = webview.url().map_err(|e| e.to_string())?;
+    if app_window && same_origin(webview.app_handle(), &url) {
+        Ok(())
+    } else {
+        Err("허용하지 않는 창이에요".into())
+    }
+}
+
 /// 시험 빌드에서만 결과표에 남긴다.
-fn note(_line: impl FnOnce() -> String) {
+pub fn note(_line: impl FnOnce() -> String) {
     #[cfg(all(windows, feature = "autotest"))]
     crate::autotest::note(_line());
 }
@@ -35,10 +48,12 @@ fn open_outside(app: &AppHandle, url: &Url) {
 }
 
 /// 창에 이동 제한, 새 창 처리, 받기 처리를 붙인다. 이 창에서 연 새 창에도 똑같이 붙는다.
+/// 파일 끌어 놓기는 앱이 가로채지 않고 페이지가 받아 올린다.
 pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
     let nav_app = app.clone();
     let new_app = app.clone();
     builder
+        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             if same_origin(&nav_app, url) || url.as_str() == "about:blank" {
                 return true;
@@ -65,30 +80,7 @@ pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
             }
         })
         .on_download(|webview, event| {
-            match &event {
-                DownloadEvent::Requested { url, destination } => note(|| {
-                    format!(
-                        "받기 시작 {}: {url} -> {}",
-                        webview.label(),
-                        destination.display()
-                    )
-                }),
-                DownloadEvent::Finished { url, success, .. } => {
-                    note(|| format!("받기 끝 {} 성공 {success}: {url}", webview.label()))
-                }
-                _ => {}
-            }
-            if let DownloadEvent::Finished {
-                path: Some(path),
-                success: true,
-                ..
-            } = event
-            {
-                #[cfg(windows)]
-                crate::windows::reveal(&path);
-                #[cfg(not(windows))]
-                let _ = path;
-            }
+            crate::downloads::event(&webview, event);
             true
         })
 }

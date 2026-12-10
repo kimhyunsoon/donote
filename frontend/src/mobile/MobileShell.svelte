@@ -6,6 +6,7 @@
   import Home from '../shell/home/Home.svelte';
   import HomeViewPick from '../shell/home/HomeViewPick.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
+  import DownloadCards from '../shell/DownloadCards.svelte';
   import AskPanel, { warm } from '../shell/AskPanel.svelte';
   import { ask } from '../stores/ask.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
@@ -139,6 +140,7 @@
 
   <div class="bottom" class:away data-bottom inert={away}>
     <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
+    <DownloadCards />
     <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} alert={claude.blocked} onpick={pick} /></div>
   </div>
   {#if writing}

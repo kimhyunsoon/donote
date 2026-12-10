@@ -30,8 +30,10 @@
   interface Props {
     /** 이 기기에서 알림을 켤 수 없으면 null */
     push: boolean | null;
-    /** 켤 수 없는 까닭 */
+    /** 켤 수 없는 까닭이나 받는 방법 */
     pushNote?: string;
+    /** 데스크톱 앱의 로그인 시 실행. 없으면 줄을 보이지 않는다 */
+    autostart?: boolean;
     theme: Theme;
     name: string;
     /** 이 쪽만 보인다. 없으면 모두 */
@@ -41,12 +43,13 @@
     claude: Status;
     backup: Status;
     onpush: (on: boolean) => void;
+    onautostart?: (on: boolean) => void;
     ontheme: (theme: Theme) => void;
     onlogout: () => void;
     /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
     onrename: (name: string) => Promise<string>;
   }
-  let { push, pushNote = '', theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
+  let { push, pushNote = '', autostart, onautostart, theme, name, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 </script>
@@ -80,6 +83,9 @@
   {#if show('notify')}
     {@render head('notify')}
     <SettingRow label="이 기기에서 알림 받기">{#if pushNote}<span class="note">{pushNote}</span>{/if}<Toggle label="이 기기에서 알림 받기" checked={push === true} disabled={push === null} onchange={onpush} /></SettingRow>
+    {#if autostart !== undefined}
+      <SettingRow label="로그인 시 실행"><Toggle label="로그인 시 실행" checked={autostart} onchange={(on) => onautostart?.(on)} /></SettingRow>
+    {/if}
   {/if}
   {#if show('link')}
     {@render head('link')}

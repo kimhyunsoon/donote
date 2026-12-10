@@ -4,7 +4,7 @@
 	encode gzip
 	header {
 		# 같은 출처의 요청만 허용한다
-		Content-Security-Policy "default-src 'self'; img-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+		Content-Security-Policy "default-src 'self'; img-src 'self'; connect-src 'self' http://ipc.localhost ipc:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 	}

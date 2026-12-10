@@ -618,6 +618,29 @@ async fn pushed(a: &Device, b: &Device) {
     service.until("/b1", 1).await;
     service.until("/a2", 1).await;
     service.until("/a1", 2).await;
+    // 앞에 있던 앱에서 본 것은 어느 기기에도 보내지 않는다. 남의 알림은 지우지 못한다
+    while told(&mut x, QUIET).await.is_some() {}
+    b.insert("p_a", "b_da", json!([{ "user": 1 }])).await;
+    let got = told(&mut x, WAIT).await.unwrap()["notice"].clone();
+    let path = format!("/api/notices/{got}/seen");
+    assert_eq!(
+        b.call("POST", &path, Some(json!({ "all": true }))).await.0,
+        200
+    );
+    assert_eq!(
+        a.call("POST", &path, Some(json!({ "all": false }))).await.0,
+        400
+    );
+    service.until("/a2", 2).await;
+    b.insert("p_a", "b_db", json!([{ "user": 1 }])).await;
+    let got = told(&mut x, WAIT).await.unwrap()["notice"].clone();
+    let path = format!("/api/notices/{got}/seen");
+    assert_eq!(
+        a.call("POST", &path, Some(json!({ "all": true }))).await.0,
+        200
+    );
+    sleep(QUIET).await;
+    assert_eq!(service.at("/a2"), 2);
     // 끄기
     let off = json!({ "endpoint": url("a2") });
     a.call("DELETE", "/api/push", Some(off)).await;

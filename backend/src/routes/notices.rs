@@ -49,8 +49,12 @@ fn endpoint(req: &Req) -> Option<String> {
     }
 }
 
-/// 열린 화면에서 봤다. 그 기기에는 푸시하지 않는다
+/// 열린 화면에서 봤다. 그 기기에는 푸시하지 않는다. all 이면 어느 기기에도 하지 않는다
 async fn seen(req: Req) -> HResult {
+    if req.field_opt("all") == Some(Value::Bool(true)) {
+        push::seen_all(user(&req), id_of(&req))?;
+        return Ok(Reply::ok(json!({ "ok": true })));
+    }
     let Some(e) = endpoint(&req) else {
         return Ok(Reply::error(400, "invalid_request"));
     };

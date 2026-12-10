@@ -1,0 +1,18 @@
+{
+  "identifier": "remote",
+  "description": "서버 주소를 연 앱 창이 부르는 명령. 알림 명령은 Rust 에서 주 창만 받는다.",
+  "local": false,
+  "windows": ["main", "main-created-*"],
+  "remote": {
+    "urls": ["https://donote.sudosoon.org/"]
+  },
+  "permissions": [
+    "allow-desktop-front",
+    "allow-desktop-notify",
+    "allow-desktop-badge",
+    "allow-desktop-autostart",
+    "allow-desktop-set-autostart",
+    "allow-desktop-open-file",
+    "allow-desktop-open-folder"
+  ]
+}

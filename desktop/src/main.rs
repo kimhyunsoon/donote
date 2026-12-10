@@ -2,7 +2,10 @@
 
 #[cfg(all(windows, feature = "autotest"))]
 mod autotest;
+mod badge;
+mod downloads;
 mod links;
+mod notify;
 mod settings;
 #[cfg(windows)]
 mod windows;
@@ -46,6 +49,15 @@ fn main() {
                 .open_js_links_on_click(false)
                 .build(),
         )
+        .invoke_handler(tauri::generate_handler![
+            notify::desktop_front,
+            notify::desktop_notify,
+            notify::desktop_badge,
+            settings::desktop_autostart,
+            settings::desktop_set_autostart,
+            downloads::desktop_open_file,
+            downloads::desktop_open_folder,
+        ])
         .setup(move |app| {
             let app = app.handle();
             settings::autostart_first_run(app);
@@ -89,6 +101,7 @@ pub fn show_main(app: &AppHandle) {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+        notify::restore_overlay(app);
     }
 }
 
@@ -131,6 +144,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?)?;
 
+    app.manage(settings::AutostartItem(autostart.clone()));
     let toggle = autostart.clone();
     let refresh = autostart;
     let mut builder = TrayIconBuilder::with_id("main")

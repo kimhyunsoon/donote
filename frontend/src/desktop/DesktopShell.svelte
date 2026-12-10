@@ -17,6 +17,7 @@
   import AskPanel from '../shell/AskPanel.svelte';
   import RequestCards from '../shell/RequestCards.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
+  import DownloadCards from '../shell/DownloadCards.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
@@ -112,6 +113,7 @@
 <div class="float">
   <RequestCards onfollow={() => (panel = 'ai')} quiet={panel === 'ai'} />
   <UploadCard />
+  <DownloadCards />
 </div>
 
 <div class="dock" data-bottom>

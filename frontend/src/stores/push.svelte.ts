@@ -1,7 +1,12 @@
 import { ApiError, api } from '../lib/api';
+import { desktop, inDesktop } from '../lib/desktop';
+import { load as loadStored, save as saveStored } from '../lib/storage';
 
-/** unsupported 는 이 브라우저에서, server 는 서버에서 할 수 없는 것 */
-type State = 'checking' | 'on' | 'off' | 'blocked' | 'unsupported' | 'install' | 'server';
+/** 이 PC 의 데스크톱 앱이 윈도우 알림을 띄우는지 */
+const DESKTOP_KEY = 'donote.desktop.notify';
+
+/** unsupported 는 이 브라우저에서, server 는 서버에서 할 수 없는 것. desktop 은 데스크톱 앱이 켜져 있을 때 알리는 것 */
+type State = 'checking' | 'on' | 'off' | 'blocked' | 'unsupported' | 'install' | 'server' | 'desktop';
 
 function bytesOf(key: string): Uint8Array<ArrayBuffer> {
   const text = atob((key + '='.repeat((4 - (key.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
@@ -27,10 +32,17 @@ async function current(): Promise<PushSubscription | null> {
 // 이 기기의 알림. 구독은 브라우저에 하나이고 서버에는 로그인한 사용자의 것으로 적는다
 class Push {
   state = $state<State>('checking');
+  /** 데스크톱 앱에서 윈도우 알림을 띄운다. 꺼도 화면 안의 알림과 다른 기기의 푸시는 그대로다 */
+  desktopOn = $state(loadStored(DESKTOP_KEY, true));
   #endpoint: string | null = null;
 
   /** 로그인한 뒤에 부른다. 켜 두었으면 이 사용자의 것으로 다시 적는다 */
   async load(): Promise<void> {
+    // 데스크톱 앱은 웹 푸시를 받지 않고 앱이 알린다. 새 창으로 연 화면은 알리지 않는다
+    if (inDesktop()) {
+      this.state = (await desktop.front()) === undefined ? 'unsupported' : 'desktop';
+      return;
+    }
     if (!supported()) {
       this.state = apple() ? 'install' : 'unsupported';
       return;
@@ -68,6 +80,11 @@ class Push {
     await this.#save(sub);
   }
 
+  setDesktop(on: boolean): void {
+    this.desktopOn = on;
+    saveStored(DESKTOP_KEY, on);
+  }
+
   /** 켜지 못하면 까닭 */
   async enable(): Promise<string> {
     if (Notification.permission !== 'granted' && (await Notification.requestPermission()) !== 'granted') {
@@ -100,6 +117,11 @@ class Push {
     if (this.state === 'on') await this.disable().catch(() => undefined);
     this.#endpoint = null;
     this.state = 'checking';
+  }
+
+  /** 데스크톱 앱이 앞에 있을 때 봤다. 어느 기기에도 푸시하지 않는다 */
+  seenEverywhere(id: number): void {
+    void api(`/api/notices/${id}/seen`, { method: 'POST', body: JSON.stringify({ all: true }) }).catch(() => undefined);
   }
 
   /** 화면에서 봤다. 이 기기에는 푸시하지 않는다 */

@@ -45,7 +45,8 @@
         "installMode": "currentUser",
         "languages": [
           "Korean"
-        ]
+        ],
+        "installerHooks": "installer-hooks.nsh"
       }
     }
   }

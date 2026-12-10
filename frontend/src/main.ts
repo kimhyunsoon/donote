@@ -2,10 +2,12 @@ import './styles';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { shareToken, startSharing } from './lib/share';
+import { listenDownloads } from './stores/downloads.svelte';
 import ShareApp from './share/ShareApp.svelte';
 
 const target = document.getElementById('app')!;
 const token = shareToken(location.hash);
+listenDownloads();
 if (token === null) mount(App, { target });
 else {
   startSharing(token);

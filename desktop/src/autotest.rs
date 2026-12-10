@@ -16,11 +16,10 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 static HIDDEN_START: Mutex<Option<HiddenStart>> = Mutex::new(None);
 /// 숨은 시작을 재는 중인지. 자동 시험은 이 측정이 끝난 뒤 창을 보인다.
 static HIDDEN_PENDING: AtomicBool = AtomicBool::new(false);
-/// 새 창 요청, 막은 이동, 받기 기록. 결과표 끝에 붙인다.
+/// 새 창 요청, 막은 이동, 받기, 알림 기록. 결과표 끝에 붙인다.
 static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 const LINKS_KEEP: usize = 30;
 
-const IDLE_LIMIT_MS: u32 = 120_000;
 const SETTLE: Duration = Duration::from_millis(1500);
 /// 숨은 창에서 타이머가 도는지 볼 때 기다리는 시간.
 const HIDDEN_WAIT: Duration = Duration::from_secs(10);
@@ -35,6 +34,7 @@ const PROBE: &str = r#"(function () {
     }
     return {
       href: location.href,
+      label: (window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.metadata && window.__TAURI_INTERNALS__.metadata.currentWindow) ? window.__TAURI_INTERNALS__.metadata.currentWindow.label : null,
       ready: document.readyState,
       app: !!document.getElementById('app'),
       ticks: window.__donoteTicks.n,
@@ -50,6 +50,22 @@ const PROBE: &str = r#"(function () {
     return { error: String(e) };
   }
 })()"#;
+
+/// 페이지에서 앱 명령을 부르고 답을 window.__donoteIpc 에 남긴다. 답은 따로 읽는다.
+const IPC_CALL: &str = r#"(function () {
+  window.__donoteIpc = null;
+  try {
+    window.__TAURI_INTERNALS__.invoke('desktop_front').then(
+      function (v) { window.__donoteIpc = { ok: v }; },
+      function (e) { window.__donoteIpc = { error: String(e) }; });
+  } catch (e) {
+    window.__donoteIpc = { error: String(e) };
+  }
+  return true;
+})()"#;
+const IPC_READ: &str = "window.__donoteIpc";
+/// 다른 사이트에서 명령이 거부되는지 볼 때 여는 주소.
+const OTHER_SITE: &str = "https://example.com/";
 
 const PANEL: &str = r#"(function (text, final) {
   try {
@@ -122,11 +138,14 @@ fn save(app: &AppHandle, report: &str) {
     }
 }
 
+/// 트레이 '알림 시험'. 앞에 있는지와 상관없이 띄우고, 누르면 첫 화면으로 간다.
 pub fn toast(app: &AppHandle) {
+    let handle = app.clone();
     let _ = windows::toast(
         &app.config().identifier,
         "두노트 시험",
-        "알림 시험으로 띄운 알림이에요",
+        "알림 시험으로 띄운 알림이에요. 누르면 두노트가 열려요.",
+        move || crate::show_main(&handle),
     );
 }
 
@@ -140,15 +159,21 @@ struct Row {
     wts_locked: Option<bool>,
     desktop_locked: bool,
     idle_ms: u32,
+    /// 페이지에서 부른 desktop_front 의 답.
+    ipc: Value,
+    /// 이 상태에서 알림을 띄웠는지. 앞이면 띄우지 않아야 한다.
+    notified: bool,
 }
 
 impl Row {
     fn front(&self) -> bool {
-        self.visible
-            && !self.minimized
-            && self.focused
-            && self.wts_locked != Some(true)
-            && self.idle_ms < IDLE_LIMIT_MS
+        crate::notify::is_front(
+            self.visible,
+            self.minimized,
+            self.focused,
+            self.wts_locked,
+            self.idle_ms,
+        )
     }
 }
 
@@ -210,8 +235,9 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
     let main_alive = app.get_webview_window("main").is_some();
     rows.push(closed);
 
+    let other_site = other_site(app);
     let app_id = app.config().identifier.clone();
-    let toast = windows::toast(&app_id, "두노트 시험", "자동 시험이 띄운 알림이에요");
+    let toast = windows::toast(&app_id, "두노트 시험", "자동 시험이 띄운 알림이에요", || {});
 
     let checks = Checks {
         lock: lock_result,
@@ -219,6 +245,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
         toast,
         main_alive,
         hidden_ticks,
+        other_site,
         autostart: app.autolaunch().is_enabled().map_err(|e| e.to_string()),
     };
     report(app, &rows, &app_id, &checks)
@@ -234,6 +261,8 @@ fn failed(state: &'static str, error: &str) -> Row {
         wts_locked: None,
         desktop_locked: false,
         idle_ms: 0,
+        ipc: Value::Null,
+        notified: false,
     }
 }
 
@@ -274,6 +303,8 @@ fn cover(app: &AppHandle, main: &WebviewWindow) -> Result<WebviewWindow, String>
 fn measure(main: &WebviewWindow, state: &'static str) -> Row {
     Row {
         state,
+        ipc: ipc_front(main),
+        notified: crate::notify::notify(main.app_handle(), None, "두노트 자동 시험", state),
         page: probe(main),
         visible: main.is_visible().unwrap_or(false),
         minimized: main.is_minimized().unwrap_or(false),
@@ -284,9 +315,51 @@ fn measure(main: &WebviewWindow, state: &'static str) -> Row {
     }
 }
 
+fn ipc_front(window: &WebviewWindow) -> Value {
+    if let Some(error) = eval(window, IPC_CALL).get("error") {
+        return serde_json::json!({ "error": error });
+    }
+    thread::sleep(Duration::from_secs(1));
+    eval(window, IPC_READ)
+}
+
+fn ipc_text(value: &Value) -> String {
+    match (value.get("ok"), value.get("error")) {
+        (Some(Value::Bool(v)), _) => yes(*v).to_string(),
+        (_, Some(e)) => format!("거부 {}", e.as_str().unwrap_or_default()),
+        _ => "답 없음".to_string(),
+    }
+}
+
+/// 다른 사이트를 연 앱 창에서 명령을 부른다. 거부되어야 한다.
+fn other_site(app: &AppHandle) -> String {
+    let Ok(url) = OTHER_SITE.parse() else {
+        return "주소 오류".to_string();
+    };
+    let window =
+        match WebviewWindowBuilder::new(app, "main-created-autotest", WebviewUrl::External(url))
+            .title("다른 사이트")
+            .inner_size(600.0, 400.0)
+            .focused(false)
+            .build()
+        {
+            Ok(window) => window,
+            Err(e) => return format!("창을 열지 못함 {e}"),
+        };
+    thread::sleep(Duration::from_secs(5));
+    let href = page_field(&probe(&window), "href");
+    let answer = ipc_text(&ipc_front(&window));
+    let _ = window.destroy();
+    format!("{answer} (주소 {href})")
+}
+
 fn probe(main: &WebviewWindow) -> Value {
+    eval(main, PROBE)
+}
+
+fn eval(main: &WebviewWindow, script: &str) -> Value {
     let (tx, rx) = mpsc::channel();
-    if let Err(e) = main.eval_with_callback(PROBE, move |result| {
+    if let Err(e) = main.eval_with_callback(script, move |result| {
         let _ = tx.send(result);
     }) {
         return serde_json::json!({ "error": e.to_string() });
@@ -333,6 +406,7 @@ struct Checks {
     toast: Result<(), String>,
     main_alive: bool,
     hidden_ticks: Option<u64>,
+    other_site: String,
     autostart: Result<bool, String>,
 }
 
@@ -393,6 +467,10 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
         out.push_str(&format!("setAppBadge: {}\n", page_field(page, "badge")));
         out.push_str(&format!("serviceWorker: {}\n", page_field(page, "sw")));
         out.push_str(&format!("UA: {}\n", page_field(page, "ua")));
+        out.push_str(&format!(
+            "페이지가 본 창 이름: {}\n",
+            page_field(page, "label")
+        ));
     }
     match checks.lock {
         Some((locked, unlocked)) => out.push_str(&format!(
@@ -439,7 +517,11 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
         }
         None => out.push_str("숨은 채 시작: 이번 실행은 측정 없음\n"),
     }
-    out.push_str("새 창과 받기 기록:\n");
+    out.push_str(&format!(
+        "다른 사이트에서 desktop_front 부르기: {}\n",
+        checks.other_site
+    ));
+    out.push_str("새 창, 받기, 알림 기록:\n");
     match LINKS.lock() {
         Ok(links) if !links.is_empty() => {
             for line in links.iter() {
@@ -450,15 +532,15 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     }
     out.push('\n');
     out.push_str(
-        "| 상태 | 읽힘 | 앱 화면 | 페이지 ms | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | desktop_front |\n",
+        "| 상태 | 읽힘 | 앱 화면 | 페이지 ms | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | desktop_front | 페이지에서 부른 desktop_front | 알림 띄움 |\n",
     );
-    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for row in rows
         .iter()
         .chain(hidden_start.as_ref().map(|start| &start.row))
     {
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             row.state,
             page_field(&row.page, "ready"),
             page_field(&row.page, "app"),
@@ -475,6 +557,8 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
             yes(row.desktop_locked),
             row.idle_ms,
             yes(row.front()),
+            ipc_text(&row.ipc),
+            yes(row.notified),
         ));
     }
     out

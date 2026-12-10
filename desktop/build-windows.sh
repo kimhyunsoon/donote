@@ -39,12 +39,15 @@ if [ -n "${DONOTE_URL:-}" ]; then
     https://*|http://*) ;;
     *) echo "DONOTE_URL 은 http:// 나 https:// 로 시작해야 해요."; exit 1 ;;
   esac
+  # 창 주소와 원격 권한의 주소를 함께 바꾼다. 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
   python3 - "$url" > gen/url.json <<'PY'
 import json, sys
 conf = json.load(open("tauri.conf.json"))
 window = conf["app"]["windows"][0]
 window["url"] = sys.argv[1]
-print(json.dumps({"app": {"windows": [window]}}, ensure_ascii=False))
+remote = json.load(open("capabilities/remote.json"))
+remote["remote"]["urls"] = [sys.argv[1]]
+print(json.dumps({"app": {"windows": [window], "security": {"capabilities": [remote]}}}, ensure_ascii=False))
 PY
   args+=(--config gen/url.json)
 fi

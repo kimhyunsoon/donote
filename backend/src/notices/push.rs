@@ -96,6 +96,13 @@ pub fn seen(user: i64, notice: i64, endpoint: &str) -> Result<()> {
     Ok(())
 }
 
+/// 앞에 있던 앱에서 봤다. 남의 알림이면 아무것도 지우지 않는다
+pub fn seen_all(user: i64, notice: i64) -> Result<()> {
+    let sql = "DELETE FROM pushes WHERE notice_id = (SELECT id FROM notices WHERE id = ? AND user_id = ?)";
+    db::run(&db::conn(), sql, params![notice, user])?;
+    Ok(())
+}
+
 const DUE: &str = "SELECT p.notice_id, p.subscription_id, p.tries, s.endpoint, s.p256dh, s.auth, n.user_id, n.type, n.by_user, n.title, n.text, n.place FROM pushes p JOIN push_subscriptions s ON s.id = p.subscription_id JOIN notices n ON n.id = p.notice_id WHERE p.due <= ? ORDER BY p.due LIMIT ?";
 
 /// 때가 된 것을 꺼내 따로 보낸다

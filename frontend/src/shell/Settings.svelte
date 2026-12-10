@@ -3,6 +3,7 @@
   import { ApiError, api } from '../lib/api';
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
+  import { desktop, desktopMain } from '../lib/desktop';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
@@ -30,11 +31,23 @@
     blocked: '브라우저에서 알림이 막혀 있어요',
     unsupported: '이 브라우저에서는 받을 수 없어요',
     server: '지금은 알림을 보낼 수 없어요',
+    desktop: '이 앱이 켜져 있으면 알림이 와요',
   };
+
+  /** 데스크톱 앱의 로그인 시 실행. 브라우저이거나 앱이 답하지 않으면 undefined */
+  let autostart = $state<boolean | undefined>(undefined);
+
+  async function setAutostart(on: boolean): Promise<void> {
+    autostart = on;
+    const now = await desktop.setAutostart(on);
+    autostart = now ?? !on;
+    if (now !== on) toast.show('로그인 시 실행을 바꾸지 못했어요.');
+  }
 
   let turning = $state(false);
 
   async function turn(on: boolean): Promise<void> {
+    if (push.state === 'desktop') return push.setDesktop(on);
     if (turning) return;
     if (!on) {
       await push.disable().catch(() => toast.show('알림을 끄지 못했어요.'));
@@ -89,13 +102,16 @@
   onMount(() => {
     void claude.check();
     void loadBackup();
+    if (desktopMain()) void desktop.autostart().then((on) => (autostart = on));
   });
 </script>
 
 {#if only !== 'files'}
   <SettingsView
-    push={push.state === 'on' ? true : push.state === 'off' ? turning : null}
+    push={push.state === 'desktop' ? push.desktopOn : push.state === 'on' ? true : push.state === 'off' ? turning : null}
     pushNote={NOTES[push.state] ?? ''}
+    {autostart}
+    onautostart={(on) => void setAutostart(on)}
     {theme}
     name={session.name}
     {only}

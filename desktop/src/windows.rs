@@ -1,11 +1,7 @@
 //! 윈도우에서만 쓰는 호출. 다른 OS 를 붙일 때 같은 이름의 함수를 그 OS 모듈에 둔다.
 
-use std::path::Path;
-use std::process::Command;
-#[cfg(feature = "autotest")]
 use std::ptr::null_mut;
 
-#[cfg(feature = "autotest")]
 use windows_sys::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
@@ -16,12 +12,9 @@ use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::System::StationsAndDesktops::{
     CloseDesktop, OpenInputDesktop, SwitchDesktop, DESKTOP_SWITCHDESKTOP,
 };
-#[cfg(feature = "autotest")]
 use windows_sys::Win32::System::SystemInformation::GetTickCount;
-#[cfg(feature = "autotest")]
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
-#[cfg(feature = "autotest")]
 /// 이 세션의 화면이 잠겼는지. 알 수 없으면 None.
 pub fn session_locked() -> Option<bool> {
     let mut buffer = null_mut();
@@ -69,7 +62,6 @@ pub fn input_desktop_locked() -> bool {
     }
 }
 
-#[cfg(feature = "autotest")]
 /// 마지막 키보드나 마우스 입력에서 지난 밀리초.
 pub fn idle_ms() -> u32 {
     let mut info = LASTINPUTINFO {
@@ -91,19 +83,20 @@ pub fn lock_screen() -> bool {
     unsafe { LockWorkStation() != 0 }
 }
 
-#[cfg(feature = "autotest")]
-pub fn toast(app_id: &str, title: &str, body: &str) -> Result<(), String> {
+/// 토스트를 띄운다. 누르면 `activated` 를 부른다.
+pub fn toast(
+    app_id: &str,
+    title: &str,
+    body: &str,
+    activated: impl Fn() + Send + 'static,
+) -> Result<(), String> {
     tauri_winrt_notification::Toast::new(app_id)
         .title(title)
         .text1(body)
+        .on_activated(move |_| {
+            activated();
+            Ok(())
+        })
         .show()
         .map_err(|e| e.to_string())
-}
-
-/// 받은 파일을 탐색기에서 선택한 채로 보인다.
-pub fn reveal(path: &Path) {
-    use std::os::windows::process::CommandExt;
-    let _ = Command::new("explorer.exe")
-        .raw_arg(format!("/select,\"{}\"", path.display()))
-        .spawn();
 }
