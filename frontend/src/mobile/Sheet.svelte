@@ -211,9 +211,11 @@
   .overlay.closing { pointer-events: none; }
   /* 화면 자판 둘레로 비치는 뒤도 어둡게 하도록 보이는 영역이 아니라 화면 전체를 덮는다 */
   .dim { position: fixed; left: 0; right: 0; top: 0; height: 100lvh; background: var(--dim); }
+  /* 태블릿처럼 넓은 화면에서는 아래 막대와 같은 너비로 가운데에 둔다 */
   .panel {
     position: relative;
     width: 100%;
+    max-width: 720px;
     max-height: 80%;
     display: flex;
     flex-direction: column;
