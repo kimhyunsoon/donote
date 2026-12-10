@@ -121,7 +121,10 @@
   }
 
   function portal(node: HTMLElement): { destroy: () => void } {
+    // 옮기면 초점이 풀리므로 안의 메뉴가 먼저 가져간 초점을 되돌린다
+    const inner = document.activeElement;
     host.el.append(node);
+    if (inner instanceof HTMLElement && inner !== document.activeElement && node.contains(inner)) inner.focus({ preventScroll: true });
     return { destroy: () => node.remove() };
   }
 

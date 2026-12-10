@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { dateLabel, now as clock } from '../lib/dates';
+  import { addMinutes, dateLabel, now as clock } from '../lib/dates';
   import type { MenuItem } from '../lib/menu';
   import { reminderChoices } from '../lib/reminders';
   import DateTimePicker from './DateTimePicker.svelte';
@@ -41,7 +41,8 @@
 </script>
 
 {#if custom}
-  <DateTimePicker value={value > now ? value : (choices[1]?.at ?? now)} timed after={now} {onpick} />
+  <!-- 지금 시각에서 고르기 시작한다. 지금은 지난 때라 정할 수 없어 다음 분으로 둔다 -->
+  <DateTimePicker value={value > now ? value : addMinutes(now, 1)} timed after={now} {onpick} />
 {:else}
   <Menu bind:this={menu} label="리마인더" cap={value ? dateLabel(value) : undefined} {items} {focus} onpick={pick} {onclose} />
 {/if}
