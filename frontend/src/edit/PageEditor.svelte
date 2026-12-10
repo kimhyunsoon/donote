@@ -362,7 +362,8 @@
     } else if (ctrl && e.key.toLowerCase() === 'a') pickAll();
     else if (ctrl) return;
     else if (e.key === 'Backspace' || e.key === 'Delete') void remove(chosen);
-    else if (e.key === 'Escape' || e.key === 'Enter') {
+    else if (e.key === 'Escape') range = null;
+    else if (e.key === 'Enter') {
       const to = { id: range.head, at: -1 };
       range = null;
       void go(to);
@@ -569,8 +570,8 @@
       if (where === 'block') enterBlock(next, by);
       else if (next) rows[next.id]?.focusGrip();
     } else if (e.key === 'Escape') {
-      if (where === 'block') rows[b.id]?.focusGrip();
-      else rows[b.id]?.focus(-1);
+      // 블럭이나 손잡이에 선 것은 바깥이 없어 초점을 푼다
+      (document.activeElement as HTMLElement | null)?.blur();
     } else if (e.key === 'Backspace' || e.key === 'Delete') {
       void remove(group(b.id));
     } else if (where === 'block' && e.key === ' ' && b.t === 'file') {

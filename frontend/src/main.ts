@@ -2,6 +2,7 @@ import './styles';
 import { mount } from 'svelte';
 import App from './App.svelte';
 import { startDiag } from './lib/diag';
+import { listenEscape } from './lib/escape';
 import { shareToken, startSharing } from './lib/share';
 import { listenDownloads } from './stores/downloads.svelte';
 import { pages } from './stores/pages.svelte';
@@ -13,6 +14,7 @@ const token = shareToken(location.hash);
 listenDownloads();
 if (token === null) {
   startDiag({ loading: () => session.state === 'checking', dirty: () => pages.dirty });
+  listenEscape();
   mount(App, { target });
 } else {
   startSharing(token);
