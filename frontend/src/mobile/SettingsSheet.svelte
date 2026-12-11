@@ -1,18 +1,36 @@
 <script lang="ts">
   import Settings from '../shell/Settings.svelte';
+  import Segmented from '../ui/Segmented.svelte';
+  import { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import Sheet from './Sheet.svelte';
 
   let { onclosing, onclosed }: { onclosing?: () => void; onclosed: () => void } = $props();
+
+  type Part = SettingsPart | 'files';
+
+  let part = $state<Part>('general');
+  let pane: HTMLElement | undefined = $state();
+
+  function pick(next: Part): void {
+    part = next;
+    if (pane) pane.scrollTop = 0;
+  }
 </script>
 
 <Sheet title="설정" fill {onclosing} {onclosed}>
-  <div class="pane"><Settings grouped /></div>
+  {#snippet head()}
+    <Segmented round label="설정" options={SETTINGS_PARTS.map((p) => ({ value: p.id, label: p.label }))} value={part} onchange={pick} />
+  {/snippet}
+  <div class="pane" bind:this={pane}>
+    {#key part}<Settings only={part} grouped />{/key}
+  </div>
 </Sheet>
 
 <style>
   .pane {
     flex: 1 1 auto;
-    min-height: min(50dvh, 100%);
+    /* 탭을 바꿔도 시트 높이가 튀지 않게 한다 */
+    min-height: 62dvh;
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
