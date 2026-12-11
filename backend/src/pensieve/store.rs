@@ -1731,7 +1731,8 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
         .collect())
 }
 
-/// 안의 규칙이 쓰일 때. `write` 면 쓸 때만 필요해 시작 때는 제목만 싣는다
+/// 안의 규칙이 쓰일 때. `write` 면 쓰기 안내(topic write)에 다시 싣는다. 무엇을 남길지 판단은 쓰기 전에
+/// 일어나므로 시작 때도 전문을 싣는다
 fn phase(row: &Row) -> &'static str {
     if parsed(row, "props")["phase"] == "write" {
         PHASE_WRITE
@@ -1957,9 +1958,6 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                 r["id"].as_str().unwrap_or("")
             ),
         ));
-        if r["phase"] == PHASE_WRITE {
-            continue;
-        }
         for l in r["text"]
             .as_str()
             .unwrap_or("")
@@ -1974,7 +1972,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     lines.push((0, "## 쓰기".into()));
     lines.push((
         0,
-        "- 쓰기 전에 pensieve_guide 를 topic write 로 한 번 부른다. 칸, 본문 형식, 관계와 위에서 제목만 보인 쓰기 쪽 안의 규칙 전문이 있다.".into(),
+        "- 쓰기 전에 pensieve_guide 를 topic write 로 한 번 부른다. 칸, 본문 형식, 관계와 쓰기 쪽 안의 규칙이 있다.".into(),
     ));
     let global = start["global"].as_array().cloned().unwrap_or_default();
     lines.push((0, String::new()));

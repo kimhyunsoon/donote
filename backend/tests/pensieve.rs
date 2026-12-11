@@ -1483,7 +1483,7 @@ async fn pensieve_tools() {
         "{text}"
     );
 
-    // 쓰기 쪽 안의 규칙은 시작 때 제목만, topic write 로 전문을 받는다
+    // 쓰기 쪽 안의 규칙은 시작 때도 전문이 보이고, topic write 로 다시 받는다
     let mut later = rule_of("Pensieve 쓰기 전에 같은 주제를 찾기", "must", "user");
     later["keys"] = json!(["pensieve", "펜시브", "쓰기", "write"]);
     later["props"] = json!({ "phase": "write" });
@@ -1494,7 +1494,7 @@ async fn pensieve_tools() {
         .unwrap();
     let bt = brief["text"].as_str().unwrap();
     assert!(
-        bt.contains("Pensieve 쓰기 전에 같은 주제를 찾기") && !bt.contains("쓰기 쪽 전문 문장"),
+        bt.contains("Pensieve 쓰기 전에 같은 주제를 찾기") && bt.contains("쓰기 쪽 전문 문장"),
         "{bt}"
     );
     let full = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
@@ -1505,7 +1505,7 @@ async fn pensieve_tools() {
         .find(|x| x["id"] == later)
         .unwrap();
     assert!(
-        seen.get("text").is_none() && seen["phase"] == "write",
+        seen["text"] == "쓰기 쪽 전문 문장" && seen["phase"] == "write",
         "{seen}"
     );
     assert!(!full["guide"].as_str().unwrap().contains("## 관계"));

@@ -31,7 +31,7 @@ fn with(key: &Key, f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<
 }
 
 /// 안내 글, Pensieve 안의 규칙, 전역 규칙, 작업 폴더의 프로젝트. `brief` 면 시작 훅이 그대로 낼 글 하나,
-/// `topic` 이 `write` 면 쓰기 안내와 쓰기 쪽 안의 규칙 전문. 쓰기 쪽 전문은 쓸 때만 읽게 해 시작을 줄인다
+/// `topic` 이 `write` 면 쓰기 안내와 쓰기 쪽 안의 규칙. 칸과 관계 안내는 쓸 때만 읽게 해 시작을 줄인다
 pub fn guide(key: &Key, args: &Value) -> Out {
     match args.get("topic") {
         None | Some(Value::Null) => {}
@@ -62,17 +62,6 @@ pub fn guide(key: &Key, args: &Value) -> Out {
                 "text": store::start_text(&rules, &start, cwd, today),
             }));
         }
-        let rules: Vec<Value> = rules
-            .into_iter()
-            .map(|mut r| {
-                if r["phase"] == store::PHASE_WRITE
-                    && let Some(m) = r.as_object_mut()
-                {
-                    m.remove("text");
-                }
-                r
-            })
-            .collect();
         let mut v = json!({
             "guide": GUIDE,
             "today": day,
