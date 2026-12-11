@@ -20,8 +20,8 @@
 </a>
 
 <style>
-  /* 놓인 자리의 바탕을 그대로 쓰고 테두리로 단추임을 보인다 */
-  .go { --edge: color-mix(in srgb, var(--ink) 5%, var(--panel)); display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r); background: transparent; color: var(--ink); font-size: var(--fs-small); font-weight: 600; transition: background-color var(--t-fast) var(--ease); }
+  /* 라이트는 떠 있는 면의 바탕(흰색)과 테두리로 단추임을 보인다. 사이드바보다 밝고 흰 시트에서는 테두리만 보인다 */
+  .go { --edge: color-mix(in srgb, var(--ink) 5%, var(--panel)); display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--raise); color: var(--ink); font-size: var(--fs-small); font-weight: 600; transition: background-color var(--t-fast) var(--ease); }
   .here { background: var(--edge); }
   @media (hover: hover) {
     .go:hover { background: var(--edge); }
