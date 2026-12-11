@@ -416,16 +416,12 @@ fn next_zoom(now: f64, step: i32) -> f64 {
     }
 }
 
-/// 글을 쓰는 칸에 초점이 없으면 뒤로 간다.
-const BACK_UNLESS_TYPING: &str = "(() => { const e = document.activeElement; if (e && (e.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.tagName))) return; history.back(); })()";
-
 /// 주 창의 웹뷰에서 키를 지켜본다.
 /// 붙여 넣기 키(Ctrl+V, Ctrl+Shift+V, Shift+Insert)는 때만 남기고 웹뷰가 그대로 받는다.
 /// Ctrl+W 는 X 와 같이 창을 숨긴다.
 /// Ctrl+R 과 F5 는 다시 읽고, Ctrl+Shift+R 과 Ctrl+F5 는 캐시를 거치지 않고 다시 읽는다. WebKitGTK 에는 이 키가 없다.
 /// Alt+왼쪽, Alt+오른쪽과 마우스의 뒤로, 앞으로 단추는 기록에서 옮긴다. WebKitGTK 에는 이 키와 단추도 없다.
 /// 단추를 키(XF86Back, XF86Forward)로 바꿔 보내는 마우스도 있어 그 키도 받는다.
-/// 백스페이스는 글을 쓰는 칸에 초점이 없을 때만 뒤로 간다. 키는 그대로 페이지에도 간다.
 /// 배율 키(Ctrl 과 +, -, 0)는 여기서 배율을 바꾸고 기억한다. 페이지에 배율 권한을 주지 않으려고 껍데기가 맡는다.
 pub fn watch_keys(window: &tauri::WebviewWindow) {
     let app = window.app_handle().clone();
@@ -433,7 +429,6 @@ pub fn watch_keys(window: &tauri::WebviewWindow) {
     let _ = window.set_zoom(start);
     let zoom = std::sync::Arc::new(Mutex::new(start));
     let target = window.clone();
-    let page = window.clone();
     let _ = window.with_webview(move |webview| {
         webview.inner().connect_button_press_event(|view, event| {
             use webkit2gtk::WebViewExt as _;
@@ -467,10 +462,6 @@ pub fn watch_keys(window: &tauri::WebviewWindow) {
                     view.go_forward();
                 }
                 return gtk::glib::Propagation::Stop;
-            }
-            if k == key::BackSpace && !alt && !ctrl && !shift {
-                let _ = page.eval(BACK_UNLESS_TYPING);
-                return gtk::glib::Propagation::Proceed;
             }
             if k == key::F5 || (ctrl && (k == key::r || k == key::R)) {
                 if (ctrl && k == key::F5) || (ctrl && shift) {
