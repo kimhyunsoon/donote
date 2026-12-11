@@ -1307,13 +1307,14 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
 }
 
-/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것). `all` 이면 내린 것과 대체된 것도 넣는다
+/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것).
+/// `which` 는 current, overdue, all 이고 all 은 내린 것과 대체된 것도 넣는다
 pub fn screen_list(
     c: &Connection,
     user: i64,
     query: &str,
     kind: Option<&str>,
-    all: bool,
+    which: &str,
     today: NaiveDate,
 ) -> Result<Value> {
     let f = Filter {
@@ -1322,7 +1323,7 @@ pub fn screen_list(
         area: None,
         tag: None,
         project: None,
-        which: if all { "all" } else { "current" },
+        which,
         chores: true,
     };
     let results = found(c, user, &f, today)?;

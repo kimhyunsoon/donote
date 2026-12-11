@@ -203,6 +203,17 @@ async fn pensieve_screen() {
     assert_eq!(ids(&v), [rule_id.as_str()]);
     let (_, v) = get(&app, &mine, "/api/pensieve?q=%EB%82%A8%EC%9D%98").await;
     assert!(ids(&v).is_empty(), "{v}");
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET review_due = '2000-01-01' WHERE id = ?",
+        params![&chore_id],
+    )
+    .unwrap();
+    let (_, v) = get(&app, &mine, "/api/pensieve?due=1").await;
+    assert_eq!(ids(&v), [chore_id.as_str()]);
+    assert_eq!(v["results"][0]["status"], "overdue");
+    assert_eq!(v["overdue"], 1);
+    assert_eq!(v["counts"]["chore"], 1);
     let (status, _) = get(&app, &mine, "/api/pensieve?kind=nope").await;
     assert_eq!(status, 400);
 

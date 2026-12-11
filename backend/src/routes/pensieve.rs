@@ -35,7 +35,7 @@ async fn run(
     })
 }
 
-/// `?q=낱말&kind=종류&all=1`
+/// `?q=낱말&kind=종류&all=1`. `due=1` 이면 기한 지난 것만
 async fn list(req: Req) -> HResult {
     let user = user(&req);
     let query = req.query_str("q").unwrap_or("").to_string();
@@ -44,8 +44,15 @@ async fn list(req: Req) -> HResult {
         Some(k) if KINDS.contains(&k) => Some(k.to_string()),
         Some(_) => return Ok(Reply::error(400, "invalid_kind")),
     };
-    let all = req.query_str("all") == Some("1");
-    run(move |c| store::screen_list(c, user, &query, kind.as_deref(), all, today()).map(Some)).await
+    let which = if req.query_str("due") == Some("1") {
+        "overdue"
+    } else if req.query_str("all") == Some("1") {
+        "all"
+    } else {
+        "current"
+    };
+    run(move |c| store::screen_list(c, user, &query, kind.as_deref(), which, today()).map(Some))
+        .await
 }
 
 async fn one(req: Req) -> HResult {
