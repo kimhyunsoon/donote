@@ -125,10 +125,10 @@ class Notices {
 
   #go(n: Notice): void {
     void this.read(n.id);
-    if (n.page === null) toast.show('지워진 페이지예요.');
+    if (n.page === null) toast.show('알림이 온 페이지가 지워졌어요.');
     else {
       spots.go(n.page, n.spot);
-      if (n.spot === null) toast.show('알림이 온 자리는 지워졌어요.');
+      if (n.spot === null) toast.show('알림이 온 블럭이 지워졌어요.');
     }
   }
 
