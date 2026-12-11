@@ -294,7 +294,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_guide",
                 "Pensieve 안내",
-                "Pensieve 의 기억 모델, 읽는 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules, 쓰기 쪽은 제목만), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue), 개선 후보 개수(improve, key pensieve-개선)와 겪은 날이 사흘 이상인 후보(improve_ripe), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(rejected), 처음 설정 전 계정이면 그 제안(setup). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 경보, 사례, 할 일(projects)도 준다. 쓰기 전에는 topic 을 write 로 한 번 불러 칸, 본문 형식, 관계, 쓰기 쪽 안의 규칙 전문을 읽는다.",
+                "Pensieve 의 기억 모델, 읽는 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue), 개선 후보 개수(improve, key pensieve-개선)와 겪은 날이 사흘 이상인 후보(improve_ripe), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(rejected), 처음 설정 전 계정이면 그 제안(setup). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 경보, 사례, 할 일(projects)도 준다. 쓰기 전에는 topic 을 write 로 한 번 불러 칸, 본문 형식, 관계와 쓰기 쪽 안의 규칙을 읽는다.",
                 json!({
                     "cwd": { "type": "string", "description": "작업 폴더. 홈은 ~ 로 적는다(예: ~/workspace/donote)" },
                     "brief": { "type": "boolean", "description": "true 면 안내 전문 대신 시작 묶음 글(text) 하나만 준다" },
