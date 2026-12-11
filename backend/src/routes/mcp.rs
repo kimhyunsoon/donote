@@ -2,11 +2,11 @@
 //! 요청 하나에 JSON 응답 하나를 돌려주고 SSE 와 세션 id 는 쓰지 않는다.
 //! `initialize` 로 여는 클라이언트와 요청마다 `_meta` 에 판을 싣는 클라이언트를 함께 받는다.
 use serde_json::{Map, Value, json};
-use subtle::ConstantTimeEq;
 
-use crate::config::CONFIG;
-use crate::core::app::{AppError, HResult, Reply, Req, Routes};
+use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
+use crate::core::password;
 use crate::jobs::run::blocking;
+use crate::mcp::keys::{self, Key, Scope};
 use crate::{order, pending};
 
 /// 요청마다 판을 싣는 판
@@ -38,32 +38,57 @@ fn rpc_result(id: &Value, result: Value) -> Reply {
     Reply::ok(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
 
-/// `Authorization: Bearer <키>` 가 정한 키와 같은지. 키를 정하지 않았으면 아무것도 통과하지 않는다
-fn authorized(req: &Req) -> bool {
-    let Some(key) = CONFIG.mcp_key.as_deref() else {
-        return false;
-    };
+/// `Authorization: Bearer <키>` 의 키. 틀린 키가 이어지면 접속 주소마다 늦게 받는다
+async fn authorized(req: &Req) -> Result<Option<Key>, AppError> {
     let Some(given) = req
         .header("authorization")
         .and_then(|h| h.strip_prefix("Bearer "))
     else {
-        return false;
+        return Ok(None);
     };
-    given.as_bytes().ct_eq(key.as_bytes()).into()
+    let addr = format!("mcp:{}", req.client_ip().unwrap_or_default());
+    password::wait_turn(&addr).await;
+    let key = keys::find(given.trim())?;
+    match key {
+        Some(_) => password::succeeded(&addr),
+        None => password::failed(&addr),
+    }
+    Ok(key)
 }
 
 fn server_info() -> Value {
     json!({ "name": "donote", "version": env!("CARGO_PKG_VERSION") })
 }
 
-fn tools() -> Value {
-    json!([{
-        "name": "pages_tree",
-        "title": "페이지 트리",
-        "description": "donote 의 모든 페이지를 트리로 돌려준다. 페이지마다 id, 제목, 아이콘, 아래 페이지가 있다.",
-        "inputSchema": { "type": "object", "additionalProperties": false },
-        "annotations": { "readOnlyHint": true }
-    }])
+struct Tool {
+    name: &'static str,
+    scope: Scope,
+    spec: fn() -> Value,
+}
+
+const TOOLS: &[Tool] = &[Tool {
+    name: "pages_tree",
+    scope: Scope::PagesRead,
+    spec: || {
+        json!({
+            "name": "pages_tree",
+            "title": "페이지 트리",
+            "description": "donote 의 모든 페이지를 트리로 돌려준다. 페이지마다 id, 제목, 아이콘, 아래 페이지가 있다.",
+            "inputSchema": { "type": "object", "additionalProperties": false },
+            "annotations": { "readOnlyHint": true }
+        })
+    },
+}];
+
+/// 이 키로 부를 수 있는 도구
+fn tools(key: &Key) -> Value {
+    Value::Array(
+        TOOLS
+            .iter()
+            .filter(|t| key.allows(t.scope))
+            .map(|t| (t.spec)())
+            .collect(),
+    )
 }
 
 fn tree() -> Result<Value, Error> {
@@ -71,9 +96,10 @@ fn tree() -> Result<Value, Error> {
     Ok(now.tree(&order::sync(&now)?))
 }
 
-async fn call(params: &Value) -> Result<Option<Value>, AppError> {
+/// 없는 도구와 범위 밖의 도구는 None
+async fn call(key: &Key, params: &Value) -> Result<Option<Value>, AppError> {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-    if name != "pages_tree" {
+    if !TOOLS.iter().any(|t| t.name == name && key.allows(t.scope)) {
         return Ok(None);
     }
     let out = blocking(tree)
@@ -93,9 +119,9 @@ async fn call(params: &Value) -> Result<Option<Value>, AppError> {
 }
 
 async fn post(req: Req) -> HResult {
-    if !authorized(&req) {
+    let Some(key) = authorized(&req).await? else {
         return Ok(Reply::error(401, "unauthorized").header("WWW-Authenticate", "Bearer"));
-    }
+    };
     let Some(Value::Object(msg)) = req.body() else {
         return Ok(rpc_error(
             400,
@@ -119,7 +145,8 @@ async fn post(req: Req) -> HResult {
         .and_then(Value::as_str);
     let asked = version.or_else(|| params.get("protocolVersion").and_then(Value::as_str));
     tracing::info!(
-        "mcp {method} version={} header={} client={} agent={}",
+        "mcp {method} key={} version={} header={} client={} agent={}",
+        key.id,
         asked.unwrap_or("-"),
         header.unwrap_or("-"),
         client.unwrap_or("-"),
@@ -182,8 +209,8 @@ async fn post(req: Req) -> HResult {
             "cacheScope": "private",
             "_meta": { META_SERVER: server_info() }
         })),
-        "tools/list" => Some(json!({ "tools": tools() })),
-        "tools/call" => match call(&params).await? {
+        "tools/list" => Some(json!({ "tools": tools(&key) })),
+        "tools/call" => match call(&key, &params).await? {
             Some(r) => Some(r),
             None => {
                 return Ok(rpc_error(200, &id, -32602, "Unknown tool", None));
@@ -208,8 +235,52 @@ async fn not_allowed(_req: Req) -> HResult {
     Ok(Reply::empty(405).header("Allow", "POST"))
 }
 
+fn names(v: &Value) -> Option<Vec<&str>> {
+    v.as_array()?.iter().map(Value::as_str).collect()
+}
+
+async fn list_keys(req: Req) -> HResult {
+    let user = req.user_id().unwrap_or(0);
+    Ok(Reply::ok(json!({ "keys": keys::list(user)? })))
+}
+
+/// `{"name", "scopes": [범위]}` 로 만들고 키 글을 한 번만 돌려준다
+async fn create_key(req: Req) -> HResult {
+    let name = req
+        .field_opt("name")
+        .and_then(|v| v.as_str().and_then(keys::clean_name));
+    let Some(name) = name else {
+        return Ok(Reply::error(400, "invalid_name"));
+    };
+    let scopes = req.field_opt("scopes").unwrap_or(Value::Null);
+    let Some(scopes) = names(&scopes).and_then(|n| keys::normalize(&n)) else {
+        return Ok(Reply::error(400, "invalid_scopes"));
+    };
+    let user = req.user_id().unwrap_or(0);
+    let (row, secret) = keys::create(user, &name, &scopes)?;
+    Ok(Reply::ok(json!({ "key": row, "secret": secret })))
+}
+
+async fn revoke_key(req: Req) -> HResult {
+    let user = req.user_id().unwrap_or(0);
+    let id = req.param("id").parse::<i64>().unwrap_or(0);
+    if !keys::revoke(user, id)? {
+        return Ok(Reply::error(404, "not_found"));
+    }
+    Ok(Reply::ok(json!({ "ok": true })))
+}
+
 pub fn register(r: &mut Routes) {
     r.add("POST", "", "/api/mcp", None, post);
+    r.add("GET", "/api/mcp", "/keys", Some(require_auth), list_keys);
+    r.add("POST", "/api/mcp", "/keys", Some(require_auth), create_key);
+    r.add(
+        "DELETE",
+        "/api/mcp",
+        "/keys/:id",
+        Some(require_auth),
+        revoke_key,
+    );
     r.add("GET", "", "/api/mcp", None, not_allowed);
     r.add("DELETE", "", "/api/mcp", None, not_allowed);
 }

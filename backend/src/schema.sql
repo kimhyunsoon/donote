@@ -162,3 +162,17 @@ CREATE TABLE IF NOT EXISTS shares (
   token TEXT NOT NULL UNIQUE,
   at    INTEGER NOT NULL                -- ms
 );
+
+-- 외부 AI 가 MCP 로 붙는 키. 키 글은 만들 때 한 번만 보이고 여기에는 해시만 둔다
+CREATE TABLE IF NOT EXISTS mcp_keys (
+  id           INTEGER PRIMARY KEY,
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  prefix       TEXT NOT NULL,             -- 목록에서 구분하는 앞 글자
+  hash         TEXT NOT NULL UNIQUE,      -- SHA-256 hex
+  scopes       TEXT NOT NULL,             -- JSON [범위]. 쓰기를 고르면 읽기도 들어 있다
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  last_used_at TEXT,
+  revoked_at   TEXT
+);
+CREATE INDEX IF NOT EXISTS mcp_keys_user ON mcp_keys (user_id);
