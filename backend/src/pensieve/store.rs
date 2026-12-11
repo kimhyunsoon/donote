@@ -1,0 +1,1375 @@
+//! 기억, 관계, 이력, 읽은 지점의 저장과 질의. 모든 질의는 `Who.user` 의 것만 본다.
+//! 다른 계정의 id 는 없는 id 와 같은 문장으로 거절한다
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use chrono::NaiveDate;
+use rusqlite::Connection;
+use serde_json::{Map, Value, json};
+
+use super::body::{self, Body};
+use super::fields::{self, Patch};
+use super::{
+    RETIRED, SUPERSEDED, VALID, after_days, allowed, now, review_days, secret, shown_status,
+    subtypes,
+};
+use crate::core::db::{self, DbError, Row};
+use crate::docs::check::random_id;
+use crate::docs::library::{find, fold, snippet};
+use crate::docs::paths::nfc;
+use crate::docs::values::line;
+use crate::params;
+
+/// 한 번에 더하거나 닫는 관계
+pub const MAX_LINKS: usize = 50;
+const SEARCH_LIMIT: u64 = 20;
+const SEARCH_MAX: u64 = 100;
+const HISTORY_SHOWN: i64 = 5;
+const CURSOR_LEN: usize = 300;
+
+pub enum Error {
+    /// AI 가 고쳐서 다시 할 수 있는 것
+    Bad(String),
+    /// 그사이 바뀌었다. 지금 내용
+    Changed(String, Value),
+    Db(DbError),
+}
+
+impl From<DbError> for Error {
+    fn from(e: DbError) -> Self {
+        Error::Db(e)
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Db(e.into())
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+fn bad(s: impl Into<String>) -> Error {
+    Error::Bad(s.into())
+}
+
+fn missing(id: &str) -> Error {
+    bad(format!(
+        "{id} 기억이 없어요. pensieve_search 로 id 를 확인해 주세요"
+    ))
+}
+
+/// 누가 쓰는지. 키 주인과 쓴 키
+#[derive(Clone, Copy)]
+pub struct Who {
+    pub user: i64,
+    pub key: Option<i64>,
+}
+
+fn s<'a>(row: &'a Row, k: &str) -> &'a str {
+    db::text(row, k).unwrap_or("")
+}
+
+fn parsed(row: &Row, k: &str) -> Value {
+    serde_json::from_str(s(row, k)).unwrap_or(Value::Null)
+}
+
+fn strings(row: &Row, k: &str) -> Vec<String> {
+    serde_json::from_value(parsed(row, k)).unwrap_or_default()
+}
+
+fn rev_of(row: &Row) -> i64 {
+    db::int(row, "rev").unwrap_or(0)
+}
+
+fn status(row: &Row, today: NaiveDate) -> &'static str {
+    shown_status(s(row, "status"), s(row, "review_due"), today)
+}
+
+fn current(row: &Row) -> bool {
+    s(row, "status") == VALID
+}
+
+fn subtype(row: &Row) -> &str {
+    s(row, "subtype")
+}
+
+fn entry_row(c: &Connection, user: i64, id: &str) -> Result<Option<Row>> {
+    Ok(db::get(
+        c,
+        "SELECT * FROM pv_entries WHERE id = ? AND user_id = ?",
+        params![id, user],
+    )?)
+}
+
+fn need(c: &Connection, user: i64, id: &str) -> Result<Row> {
+    entry_row(c, user, id)?.ok_or_else(|| missing(id))
+}
+
+fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .ok_or_else(|| bad(format!("{key} 에 기억 id(m_ 로 시작)를 적어 주세요")))
+}
+
+/// 줄 그대로. 이력의 `before` 와 백업에 쓴다
+fn raw(row: &Row) -> Value {
+    let mut m = row.clone();
+    for k in ["areas", "tags", "sources", "props", "body"] {
+        m.insert(k.into(), parsed(row, k));
+    }
+    m.insert(
+        "security".into(),
+        json!(db::int(row, "security").unwrap_or(0) != 0),
+    );
+    Value::Object(m)
+}
+
+/// 목록에 보이는 모양
+pub fn summary(row: &Row, today: NaiveDate) -> Value {
+    let mut v = json!({
+        "id": s(row, "id"),
+        "kind": s(row, "kind"),
+        "title": s(row, "title"),
+        "status": status(row, today),
+        "review_due": s(row, "review_due"),
+        "areas": parsed(row, "areas"),
+        "tags": parsed(row, "tags"),
+        "basis": s(row, "basis"),
+        "updated_at": s(row, "updated_at"),
+    });
+    if !subtype(row).is_empty() {
+        v["subtype"] = json!(subtype(row));
+    }
+    if db::int(row, "security").unwrap_or(0) != 0 {
+        v["security"] = json!(true);
+    }
+    v
+}
+
+/// 하나 전체. 본문의 블럭 id 는 뺀다
+fn entry(row: &Row, today: NaiveDate) -> Value {
+    let mut v = summary(row, today);
+    v["subtype"] = json!(Some(subtype(row)).filter(|x| !x.is_empty()));
+    v["security"] = json!(db::int(row, "security").unwrap_or(0) != 0);
+    v["rev"] = json!(rev_of(row));
+    v["sources"] = parsed(row, "sources");
+    v["props"] = parsed(row, "props");
+    v["created_at"] = json!(s(row, "created_at"));
+    v["body"] = body::shown(&body::load(db::text(row, "body")));
+    v
+}
+
+fn history_add(
+    c: &Connection,
+    who: Who,
+    id: &str,
+    rev: i64,
+    action: &str,
+    before: Option<Value>,
+    reason: Option<&str>,
+) -> Result<()> {
+    db::run(
+        c,
+        "INSERT INTO pv_history (user_id, entry_id, rev, action, before, reason, key_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            who.user,
+            id,
+            rev,
+            action,
+            before.map(|b| b.to_string()),
+            reason,
+            who.key,
+            now()
+        ],
+    )?;
+    Ok(())
+}
+
+/// 열린 관계. 양 끝이 모두 이 계정의 것이다
+struct Link {
+    src: String,
+    dst: String,
+    rel: String,
+    props: Value,
+}
+
+fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
+    let rows = db::all(
+        c,
+        "SELECT l.src, l.dst, l.rel, l.props FROM pv_links l \
+         JOIN pv_entries a ON a.id = l.src JOIN pv_entries b ON b.id = l.dst \
+         WHERE a.user_id = ?1 AND b.user_id = ?1 AND l.retired_at IS NULL \
+         ORDER BY l.created_at, l.src, l.dst, l.rel",
+        params![user],
+    )?;
+    Ok(rows
+        .iter()
+        .map(|r| Link {
+            src: s(r, "src").into(),
+            dst: s(r, "dst").into(),
+            rel: s(r, "rel").into(),
+            props: parsed(r, "props"),
+        })
+        .collect())
+}
+
+fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
+    Ok(db::all(
+        c,
+        "SELECT * FROM pv_entries WHERE user_id = ? ORDER BY updated_at DESC, id",
+        params![user],
+    )?)
+}
+
+/// 다른 끝의 짧은 모양
+fn brief(row: &Row, today: NaiveDate) -> Value {
+    let mut v = json!({
+        "id": s(row, "id"),
+        "kind": s(row, "kind"),
+        "title": s(row, "title"),
+        "status": status(row, today),
+    });
+    if !subtype(row).is_empty() {
+        v["subtype"] = json!(subtype(row));
+    }
+    v
+}
+
+/// 하나 전체와 관계(양쪽), 최근 이력
+pub fn get(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let id = id_arg(args, "id")?;
+    let row = need(c, who.user, id)?;
+    view(c, who.user, &row, today)
+}
+
+fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value> {
+    let id = s(row, "id");
+    let mut v = entry(row, today);
+    let rows = db::all(
+        c,
+        "SELECT l.src, l.dst, l.rel, l.props, e.* FROM pv_links l \
+         JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
+         WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND e.user_id = ?2 \
+         ORDER BY l.created_at",
+        params![id, user],
+    )?;
+    let links: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let mut b = brief(r, today);
+            b["rel"] = json!(s(r, "rel"));
+            b["dir"] = json!(if s(r, "src") == id { "out" } else { "in" });
+            let props = serde_json::from_str::<Value>(db::text(r, "props").unwrap_or("{}"))
+                .unwrap_or(json!({}));
+            if props.as_object().is_some_and(|m| !m.is_empty()) {
+                b["props"] = props;
+            }
+            b
+        })
+        .collect();
+    let superseded_by = rows
+        .iter()
+        .find(|r| s(r, "rel") == "supersedes" && s(r, "dst") == id)
+        .map(|r| s(r, "src").to_string());
+    if let Some(by) = superseded_by {
+        v["superseded_by"] = json!(by);
+    }
+    v["links"] = Value::Array(links);
+    let history = db::all(
+        c,
+        "SELECT h.rev, h.action, h.reason, h.at, k.name AS key FROM pv_history h \
+         LEFT JOIN mcp_keys k ON k.id = h.key_id \
+         WHERE h.entry_id = ? AND h.user_id = ? ORDER BY h.id DESC LIMIT ?",
+        params![id, user, HISTORY_SHOWN],
+    )?;
+    v["history"] = Value::Array(history.into_iter().map(Value::Object).collect());
+    Ok(v)
+}
+
+/// 본문이 가리키는 기억이 모두 이 계정의 것인지
+fn check_memories(c: &Connection, user: i64, b: &Body) -> Result<()> {
+    for m in &b.memories {
+        if entry_row(c, user, m)?.is_none() {
+            return Err(bad(format!(
+                "body 의 memory 조각 {m} 은 없는 기억이에요. pensieve_search 로 id 를 확인해 주세요"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// 종류에 따라 달라지는 검사
+fn check_kind(kind: &str, sub: Option<&str>, body_empty: bool) -> Result<()> {
+    let list = subtypes(kind);
+    match sub {
+        None if !list.is_empty() => {
+            return Err(bad(format!(
+                "{kind} 는 subtype 이 필요해요. {} 중 하나를 적어 주세요",
+                list.join(", ")
+            )));
+        }
+        Some(x) if !list.contains(&x) => {
+            return Err(bad(if list.is_empty() {
+                format!("{kind} 에는 subtype 을 적지 않아요")
+            } else {
+                format!("{kind} 의 subtype 은 {} 중 하나예요", list.join(", "))
+            }));
+        }
+        _ => {}
+    }
+    if body_empty && !matches!(kind, "project" | "tech") {
+        return Err(bad(format!(
+            "{kind} 는 body 가 필요해요. 무엇을, 왜, 어떻게를 블럭으로 적어 주세요"
+        )));
+    }
+    Ok(())
+}
+
+fn patch_of(args: &Value, today: NaiveDate) -> Result<Patch> {
+    fields::patch(args, today).map_err(|e| {
+        bad(format!(
+            "검사를 통과하지 못해 저장하지 않았어요. {}",
+            e.join(" / ")
+        ))
+    })
+}
+
+fn fresh_id(c: &Connection) -> Result<String> {
+    loop {
+        let id = random_id('m');
+        if db::get(
+            c,
+            "SELECT 1 AS n FROM pv_entries WHERE id = ?",
+            params![&id],
+        )?
+        .is_none()
+        {
+            return Ok(id);
+        }
+    }
+}
+
+fn json_text<T: serde::Serialize>(v: &T) -> String {
+    serde_json::to_string(v).unwrap_or_default()
+}
+
+/// 새로 쓰기(`id` 없음) 또는 고치기(`id` 와 `rev`). 받은 칸만 바뀐다
+pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let p = patch_of(args, today)?;
+    let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
+    let link_items = link_list(args.get("links"), "links")?;
+    if let Some(b) = &p.body {
+        check_memories(c, who.user, b)?;
+    }
+    let tx = c.unchecked_transaction()?;
+    let (id, rev) = match args.get("id") {
+        None | Some(Value::Null) => {
+            let id = create(&tx, who, p, reason.as_deref(), today)?;
+            (id, 1)
+        }
+        Some(_) => {
+            let id = id_arg(args, "id")?.to_string();
+            let rev = update(&tx, who, &id, args, p, reason.as_deref(), today)?;
+            (id, rev)
+        }
+    };
+    let specs = specs(&link_items, Some(&id))?;
+    let mut changed: Vec<String> = vec![id.clone()];
+    let mut linked = 0;
+    for sp in &specs {
+        if add_link(&tx, who, sp, reason.as_deref(), today)? {
+            linked += 1;
+            for e in [&sp.src, &sp.dst] {
+                if !changed.contains(e) {
+                    changed.push(e.clone());
+                }
+            }
+        }
+    }
+    tx.commit()?;
+    let row = need(c, who.user, &id)?;
+    Ok(json!({
+        "id": id,
+        "rev": rev,
+        "status": status(&row, today),
+        "review_due": s(&row, "review_due"),
+        "links_added": linked,
+        "changed": changed,
+    }))
+}
+
+fn create(
+    c: &Connection,
+    who: Who,
+    p: Patch,
+    reason: Option<&str>,
+    today: NaiveDate,
+) -> Result<String> {
+    let mut lack = vec![];
+    if p.kind.is_none() {
+        lack.push("kind");
+    }
+    if p.title.is_none() {
+        lack.push("title");
+    }
+    if p.areas.is_none() {
+        lack.push("areas");
+    }
+    if p.sources.is_none() {
+        lack.push("sources");
+    }
+    if p.basis.is_none() {
+        lack.push("basis");
+    }
+    if !lack.is_empty() {
+        return Err(bad(format!(
+            "새 기억에는 {} 가 필요해요. 고치려면 id 와 rev 를 함께 적어 주세요",
+            lack.join(", ")
+        )));
+    }
+    let kind = p.kind.unwrap_or_default();
+    let sub = p.subtype.flatten();
+    let blocks = p.body.map(|b| b.blocks).unwrap_or_default();
+    check_kind(&kind, sub.as_deref(), blocks.is_empty())?;
+    let due = p
+        .review_due
+        .unwrap_or_else(|| after_days(today, review_days(&kind)));
+    let id = fresh_id(c)?;
+    let at = now();
+    db::run(
+        c,
+        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, tags, sources, basis, security, props, review_due, status, rev, created_at, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?)",
+        params![
+            &id,
+            who.user,
+            &kind,
+            sub,
+            p.title.unwrap_or_default(),
+            json_text(&blocks),
+            json_text(&p.areas.unwrap_or_default()),
+            json_text(&p.tags.unwrap_or_default()),
+            json_text(&p.sources.unwrap_or_default()),
+            p.basis.unwrap_or_default(),
+            i64::from(p.security.unwrap_or(false)),
+            json_text(&p.props.unwrap_or_default()),
+            due,
+            &at,
+            &at
+        ],
+    )?;
+    history_add(c, who, &id, 1, "create", None, reason)?;
+    Ok(id)
+}
+
+fn update(
+    c: &Connection,
+    who: Who,
+    id: &str,
+    args: &Value,
+    p: Patch,
+    reason: Option<&str>,
+    today: NaiveDate,
+) -> Result<i64> {
+    let row = need(c, who.user, id)?;
+    if !current(&row) {
+        return Err(bad(format!(
+            "{id} 는 내린 기억이라 고칠 수 없어요. 새로 써 주세요"
+        )));
+    }
+    let Some(asked) = args.get("rev").and_then(Value::as_i64) else {
+        return Err(bad(
+            "고칠 때는 rev 에 pensieve_get 으로 읽은 rev 를 적어 주세요",
+        ));
+    };
+    if asked != rev_of(&row) {
+        return Err(Error::Changed(
+            "그사이 바뀌었어요. 아무것도 저장하지 않았어요. 지금 내용(now)을 보고 지금 rev 로 다시 써 주세요"
+                .into(),
+            view(c, who.user, &row, today)?,
+        ));
+    }
+    let kind = s(&row, "kind").to_string();
+    if let Some(k) = &p.kind
+        && *k != kind
+    {
+        return Err(bad(format!(
+            "kind 는 바꿀 수 없어요({kind}). 새 종류로 새로 쓰고 이것은 pensieve_retire 로 내려 주세요"
+        )));
+    }
+    let sub = match &p.subtype {
+        Some(x) => x.clone(),
+        None => Some(subtype(&row).to_string()).filter(|x| !x.is_empty()),
+    };
+    let blocks = match &p.body {
+        Some(b) => b.blocks.clone(),
+        None => body::load(db::text(&row, "body")),
+    };
+    check_kind(&kind, sub.as_deref(), blocks.is_empty())?;
+    let old = raw(&row);
+    let text = |k: &str, v: Option<String>| v.unwrap_or_else(|| s(&row, k).to_string());
+    let next_title = text("title", p.title);
+    let next_body = match &p.body {
+        Some(b) => json_text(&b.blocks),
+        None => s(&row, "body").to_string(),
+    };
+    let next_areas = text("areas", p.areas.as_ref().map(json_text));
+    let next_tags = text("tags", p.tags.as_ref().map(json_text));
+    let next_sources = text("sources", p.sources.as_ref().map(json_text));
+    let next_basis = text("basis", p.basis);
+    let next_security = p
+        .security
+        .map_or(db::int(&row, "security").unwrap_or(0), i64::from);
+    let next_props = text("props", p.props.as_ref().map(json_text));
+    let next_due = text("review_due", p.review_due);
+    let same = next_title == s(&row, "title")
+        && body_same(&next_body, s(&row, "body"))
+        && next_areas == s(&row, "areas")
+        && next_tags == s(&row, "tags")
+        && next_sources == s(&row, "sources")
+        && next_basis == s(&row, "basis")
+        && next_security == db::int(&row, "security").unwrap_or(0)
+        && next_props == s(&row, "props")
+        && next_due == s(&row, "review_due")
+        && sub.as_deref().unwrap_or("") == subtype(&row);
+    if same {
+        return Ok(rev_of(&row));
+    }
+    let rev = rev_of(&row) + 1;
+    db::run(
+        c,
+        "UPDATE pv_entries SET subtype = ?, title = ?, body = ?, areas = ?, tags = ?, sources = ?, basis = ?, security = ?, props = ?, review_due = ?, rev = ?, updated_at = ? \
+         WHERE id = ? AND user_id = ?",
+        params![
+            sub,
+            next_title,
+            next_body,
+            next_areas,
+            next_tags,
+            next_sources,
+            next_basis,
+            next_security,
+            next_props,
+            next_due,
+            rev,
+            now(),
+            id,
+            who.user
+        ],
+    )?;
+    history_add(c, who, id, rev, "update", Some(old), reason)?;
+    Ok(rev)
+}
+
+/// 블럭 id 는 쓸 때마다 새로 받으므로 빼고 견준다
+fn body_same(a: &str, b: &str) -> bool {
+    body::shown(&body::load(Some(a))) == body::shown(&body::load(Some(b)))
+}
+
+/// 관계 하나. `src -rel-> dst`
+struct Spec {
+    src: String,
+    dst: String,
+    rel: String,
+    props: Map<String, Value>,
+}
+
+fn link_list(v: Option<&Value>, key: &str) -> Result<Vec<Value>> {
+    match v {
+        None | Some(Value::Null) => Ok(vec![]),
+        Some(Value::Array(a)) if a.len() <= MAX_LINKS => Ok(a.clone()),
+        Some(_) => Err(bad(format!(
+            "{key} 는 관계 {MAX_LINKS}개까지의 목록이어야 해요"
+        ))),
+    }
+}
+
+/// `{"rel", "to"}` 나 `{"rel", "from"}` 이면 빈 쪽이 `this` 다
+fn specs(items: &[Value], this: Option<&str>) -> Result<Vec<Spec>> {
+    let mut out = vec![];
+    for (i, it) in items.iter().enumerate() {
+        let at = format!("{}번째 관계", i + 1);
+        let Value::Object(m) = it else {
+            return Err(bad(format!(
+                "{at}: {{\"rel\", \"from\", \"to\"}} 객체여야 해요"
+            )));
+        };
+        if let Some(k) = m
+            .keys()
+            .find(|k| !matches!(k.as_str(), "rel" | "from" | "to" | "props"))
+        {
+            return Err(bad(format!(
+                "{at}: 정의에 없는 키 {k}. rel, from, to, props 만 써요"
+            )));
+        }
+        let end = |k: &str| -> Result<Option<String>> {
+            match m.get(k) {
+                None | Some(Value::Null) => Ok(None),
+                Some(Value::String(x)) => Ok(Some(x.clone())),
+                Some(_) => Err(bad(format!("{at}: {k} 는 기억 id 여야 해요"))),
+            }
+        };
+        let (src, dst) = match (end("from")?, end("to")?, this) {
+            (Some(a), Some(b), _) => (a, b),
+            (None, Some(b), Some(t)) => (t.to_string(), b),
+            (Some(a), None, Some(t)) => (a, t.to_string()),
+            _ => {
+                return Err(bad(format!("{at}: from 과 to 에 기억 id 를 적어 주세요")));
+            }
+        };
+        let rel = m
+            .get("rel")
+            .and_then(Value::as_str)
+            .ok_or_else(|| bad(format!("{at}: rel 에 관계 이름을 적어 주세요")))?
+            .to_string();
+        let props = match m.get("props") {
+            None | Some(Value::Null) => Map::new(),
+            Some(Value::Object(p)) => p.clone(),
+            Some(_) => return Err(bad(format!("{at}: props 는 객체여야 해요"))),
+        };
+        for (k, v) in &props {
+            let ok = match k.as_str() {
+                "fixed" => rel == "affects" && v.is_boolean(),
+                "note" => line(Some(v), 200).is_some_and(|s| !s.is_empty()),
+                _ => false,
+            };
+            if !ok {
+                return Err(bad(format!(
+                    "{at}: props 에는 note(200자까지의 한 줄)와 affects 의 fixed(true, false)만 써요"
+                )));
+            }
+        }
+        if let Some(what) = secret::scan(&Value::Object(props.clone())) {
+            return Err(bad(secret::refusal(&format!("{at} props"), what)));
+        }
+        out.push(Spec {
+            src,
+            dst,
+            rel,
+            props,
+        });
+    }
+    Ok(out)
+}
+
+/// 관계를 더한다. 이미 같은 것이 열려 있으면 false
+fn add_link(
+    c: &Connection,
+    who: Who,
+    sp: &Spec,
+    reason: Option<&str>,
+    _today: NaiveDate,
+) -> Result<bool> {
+    if sp.rel == "supersedes" {
+        return Err(bad(
+            "supersedes 는 pensieve_retire 의 superseded_by 로 만들어요",
+        ));
+    }
+    if sp.src == sp.dst {
+        return Err(bad(format!("{} 를 자기 자신과 이을 수 없어요", sp.src)));
+    }
+    let a = need(c, who.user, &sp.src)?;
+    let b = need(c, who.user, &sp.dst)?;
+    for r in [&a, &b] {
+        if !current(r) {
+            return Err(bad(format!(
+                "{} 는 내린 기억이라 관계를 더할 수 없어요",
+                s(r, "id")
+            )));
+        }
+    }
+    allowed(
+        &sp.rel,
+        (s(&a, "kind"), subtype(&a)),
+        (s(&b, "kind"), subtype(&b)),
+    )
+    .map_err(bad)?;
+    insert_link(c, who, sp, reason)
+}
+
+fn insert_link(c: &Connection, who: Who, sp: &Spec, reason: Option<&str>) -> Result<bool> {
+    let props = json_text(&sp.props);
+    let old = db::get(
+        c,
+        "SELECT props, retired_at FROM pv_links WHERE src = ? AND dst = ? AND rel = ?",
+        params![&sp.src, &sp.dst, &sp.rel],
+    )?;
+    if let Some(o) = &old
+        && db::text(o, "retired_at").is_none()
+        && s(o, "props") == props
+    {
+        return Ok(false);
+    }
+    db::run(
+        c,
+        "INSERT INTO pv_links (src, dst, rel, props, created_at) VALUES (?, ?, ?, ?, ?) \
+         ON CONFLICT (src, dst, rel) DO UPDATE SET props = excluded.props, retired_at = NULL, \
+         created_at = CASE WHEN pv_links.retired_at IS NULL THEN pv_links.created_at ELSE excluded.created_at END",
+        params![&sp.src, &sp.dst, &sp.rel, &props, now()],
+    )?;
+    let rev = rev_of(&need(c, who.user, &sp.src)?);
+    let before =
+        old.map(|o| json!({ "props": parsed(&o, "props"), "retired_at": o.get("retired_at") }));
+    let after =
+        json!({ "src": sp.src, "dst": sp.dst, "rel": sp.rel, "props": sp.props, "before": before });
+    history_add(c, who, &sp.src, rev, "link", Some(after), reason)?;
+    Ok(true)
+}
+
+/// 관계 더하기와 닫기
+pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let add = specs(&link_list(args.get("add"), "add")?, None)?;
+    let close = specs(&link_list(args.get("close"), "close")?, None)?;
+    if add.is_empty() && close.is_empty() {
+        return Err(bad("add 나 close 에 관계를 하나 이상 적어 주세요"));
+    }
+    if add.len() + close.len() > MAX_LINKS {
+        return Err(bad(format!("관계는 한 번에 {MAX_LINKS}개까지예요")));
+    }
+    let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
+    let tx = c.unchecked_transaction()?;
+    let mut changed: Vec<String> = vec![];
+    let mut touch = |sp: &Spec| {
+        for e in [&sp.src, &sp.dst] {
+            if !changed.contains(e) {
+                changed.push(e.clone());
+            }
+        }
+    };
+    let (mut added, mut closed) = (0, 0);
+    for (i, sp) in add.iter().enumerate() {
+        let done = add_link(&tx, who, sp, reason.as_deref(), today)
+            .map_err(|e| prefix(e, &format!("add {}번째", i + 1)))?;
+        if done {
+            added += 1;
+            touch(sp);
+        }
+    }
+    for (i, sp) in close.iter().enumerate() {
+        need(&tx, who.user, &sp.src)?;
+        need(&tx, who.user, &sp.dst)?;
+        let n = db::run(
+            &tx,
+            "UPDATE pv_links SET retired_at = ? WHERE src = ? AND dst = ? AND rel = ? AND retired_at IS NULL",
+            params![now(), &sp.src, &sp.dst, &sp.rel],
+        )?
+        .changes;
+        if n == 0 {
+            return Err(bad(format!(
+                "close {}번째: {} -{}-> {} 는 열린 관계가 아니에요. 아무것도 저장하지 않았어요",
+                i + 1,
+                sp.src,
+                sp.rel,
+                sp.dst
+            )));
+        }
+        let rev = rev_of(&need(&tx, who.user, &sp.src)?);
+        let what = json!({ "src": sp.src, "dst": sp.dst, "rel": sp.rel });
+        history_add(
+            &tx,
+            who,
+            &sp.src,
+            rev,
+            "unlink",
+            Some(what),
+            reason.as_deref(),
+        )?;
+        closed += 1;
+        touch(sp);
+    }
+    tx.commit()?;
+    Ok(json!({ "added": added, "closed": closed, "changed": changed }))
+}
+
+fn prefix(e: Error, at: &str) -> Error {
+    match e {
+        Error::Bad(m) => Error::Bad(format!("{at}: {m}. 아무것도 저장하지 않았어요")),
+        other => other,
+    }
+}
+
+/// 내리기. `superseded_by` 가 있으면 그것이 이것을 대체한다
+pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let id = id_arg(args, "id")?.to_string();
+    let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
+    let by = match args.get("superseded_by") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(x)) => Some(x.clone()),
+        Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
+    };
+    let tx = c.unchecked_transaction()?;
+    let row = need(&tx, who.user, &id)?;
+    if !current(&row) {
+        return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
+    }
+    let next = if by.is_some() { SUPERSEDED } else { RETIRED };
+    if let Some(by) = &by {
+        let other = need(&tx, who.user, by)?;
+        if *by == id {
+            return Err(bad("superseded_by 에 자기 자신을 적을 수 없어요"));
+        }
+        if !current(&other) {
+            return Err(bad(format!("{by} 는 내린 기억이라 대체할 수 없어요")));
+        }
+        if s(&other, "kind") != s(&row, "kind") {
+            return Err(bad(format!(
+                "대체는 같은 종류끼리만 해요({} 와 {}). 다른 종류면 superseded_by 없이 내려 주세요",
+                s(&other, "kind"),
+                s(&row, "kind")
+            )));
+        }
+    }
+    let rev = rev_of(&row) + 1;
+    db::run(
+        &tx,
+        "UPDATE pv_entries SET status = ?, rev = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+        params![next, rev, now(), &id, who.user],
+    )?;
+    let action = if by.is_some() { "supersede" } else { "retire" };
+    history_add(
+        &tx,
+        who,
+        &id,
+        rev,
+        action,
+        Some(raw(&row)),
+        reason.as_deref(),
+    )?;
+    if let Some(by) = &by {
+        let sp = Spec {
+            src: by.clone(),
+            dst: id.clone(),
+            rel: "supersedes".into(),
+            props: Map::new(),
+        };
+        insert_link(&tx, who, &sp, reason.as_deref())?;
+    }
+    tx.commit()?;
+    let row = need(c, who.user, &id)?;
+    let mut changed = vec![id.clone()];
+    changed.extend(by);
+    Ok(json!({ "id": id, "rev": rev, "status": status(&row, today), "changed": changed }))
+}
+
+/// 기한 늘리기. 사용자가 아직 맞다고 했을 때
+pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let id = id_arg(args, "id")?.to_string();
+    let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
+    let tx = c.unchecked_transaction()?;
+    let row = need(&tx, who.user, &id)?;
+    if !current(&row) {
+        return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
+    }
+    let due = match args.get("review_due") {
+        None | Some(Value::Null) => after_days(today, review_days(s(&row, "kind"))),
+        Some(v) => fields::due(v, today).map_err(bad)?,
+    };
+    let rev = rev_of(&row) + 1;
+    db::run(
+        &tx,
+        "UPDATE pv_entries SET review_due = ?, rev = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+        params![&due, rev, now(), &id, who.user],
+    )?;
+    history_add(
+        &tx,
+        who,
+        &id,
+        rev,
+        "extend",
+        Some(raw(&row)),
+        reason.as_deref(),
+    )?;
+    tx.commit()?;
+    Ok(json!({ "id": id, "rev": rev, "status": VALID, "review_due": due, "changed": [id] }))
+}
+
+/// 내린 기억 하나를 이력의 옛 내용까지 지운다. 이력에는 지웠다는 줄과 이유만 남는다
+pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
+    let id = id_arg(args, "id")?.to_string();
+    let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
+    let tx = c.unchecked_transaction()?;
+    let row = need(&tx, who.user, &id)?;
+    if current(&row) {
+        return Err(bad(format!(
+            "{id} 는 아직 내리지 않은 기억이에요. pensieve_forget 은 내린 기억에만 써요. \
+             사용자가 지우라고 했을 때만 먼저 pensieve_retire 로 내리고 다시 불러 주세요"
+        )));
+    }
+    let rev = rev_of(&row) + 1;
+    db::run(
+        &tx,
+        "DELETE FROM pv_links WHERE src = ?1 OR dst = ?1",
+        params![&id],
+    )?;
+    db::run(
+        &tx,
+        "DELETE FROM pv_history WHERE entry_id = ? AND user_id = ?",
+        params![&id, who.user],
+    )?;
+    db::run(
+        &tx,
+        "DELETE FROM pv_entries WHERE id = ? AND user_id = ?",
+        params![&id, who.user],
+    )?;
+    history_add(&tx, who, &id, rev, "forget", None, reason.as_deref())?;
+    tx.commit()?;
+    Ok(json!({ "id": id, "forgotten": true, "changed": [id] }))
+}
+
+fn search_text(row: &Row) -> (Vec<char>, String) {
+    let blocks = body::load(db::text(row, "body"));
+    let mut text = body::plain(&blocks);
+    for t in strings(row, "tags") {
+        text.push('\n');
+        text.push_str(&t);
+    }
+    if let Value::Array(list) = parsed(row, "sources") {
+        for src in list {
+            for k in ["ref", "note"] {
+                if let Some(x) = src.get(k).and_then(Value::as_str) {
+                    text.push('\n');
+                    text.push_str(x);
+                }
+            }
+        }
+    }
+    if let Value::Object(p) = parsed(row, "props")
+        && !p.is_empty()
+    {
+        text.push('\n');
+        text.push_str(&Value::Object(p).to_string());
+    }
+    (fold(&text), text)
+}
+
+fn opt_str<'a>(args: &'a Value, key: &str, list: &[&str]) -> Result<Option<&'a str>> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(x)) if list.is_empty() || list.contains(&x.as_str()) => Ok(Some(x)),
+        Some(_) if list.is_empty() => Err(bad(format!("{key} 는 글자여야 해요"))),
+        Some(_) => Err(bad(format!(
+            "{key} 는 {} 중 하나여야 해요",
+            list.join(", ")
+        ))),
+    }
+}
+
+/// 거르기와 낱말 찾기. 낱말이 없으면 거르기만 한다
+pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let query = opt_str(args, "query", &[])?.unwrap_or("");
+    let kind = opt_str(args, "kind", &super::KINDS)?;
+    let area = opt_str(args, "area", &super::AREAS)?;
+    let tag = opt_str(args, "tag", &[])?;
+    let project = opt_str(args, "project", &[])?;
+    let which =
+        opt_str(args, "status", &["current", "overdue", "retired", "all"])?.unwrap_or("current");
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .unwrap_or(SEARCH_LIMIT)
+        .clamp(1, SEARCH_MAX) as usize;
+    let near: Option<HashSet<String>> = match project {
+        None => None,
+        Some(p) => {
+            let row = need(c, who.user, p)?;
+            if s(&row, "kind") != "project" {
+                return Err(bad(format!(
+                    "project 에는 project 기억의 id 를 적어 주세요({p} 는 {})",
+                    s(&row, "kind")
+                )));
+            }
+            let links = links_of_user(c, who.user)?;
+            Some(
+                links
+                    .iter()
+                    .filter_map(|l| {
+                        if l.src == p {
+                            Some(l.dst.clone())
+                        } else if l.dst == p {
+                            Some(l.src.clone())
+                        } else {
+                            None
+                        }
+                    })
+                    .collect(),
+            )
+        }
+    };
+    let words: Vec<Vec<char>> = nfc(query).split_whitespace().map(fold).collect();
+    let mut hits = vec![];
+    for row in entries_of_user(c, who.user)? {
+        let st = status(&row, today);
+        let keep = match which {
+            "current" => st == VALID || st == super::OVERDUE,
+            "overdue" => st == super::OVERDUE,
+            "retired" => st == RETIRED || st == SUPERSEDED,
+            _ => true,
+        };
+        let k = s(&row, "kind");
+        if !keep
+            || kind.is_some_and(|x| x != k)
+            || (kind.is_none() && k == "chore")
+            || area.is_some_and(|a| !strings(&row, "areas").iter().any(|x| x == a))
+            || tag.is_some_and(|t| {
+                !strings(&row, "tags")
+                    .iter()
+                    .any(|x| x.eq_ignore_ascii_case(t))
+            })
+            || near.as_ref().is_some_and(|n| !n.contains(s(&row, "id")))
+        {
+            continue;
+        }
+        let title = fold(s(&row, "title"));
+        let (folded, text) = search_text(&row);
+        let found = words
+            .iter()
+            .all(|w| find(&title, w).is_some() || find(&folded, w).is_some());
+        if !found {
+            continue;
+        }
+        let in_title = !words.is_empty() && words.iter().all(|w| find(&title, w).is_some());
+        let at = words.iter().find_map(|w| find(&folded, w));
+        let mut v = summary(&row, today);
+        if let Some(at) = at {
+            let chars: Vec<char> = text.chars().collect();
+            v["snippet"] = json!(snippet(&chars, at));
+        }
+        let rank = match st {
+            VALID => 0,
+            super::OVERDUE => 1,
+            _ => 2,
+        };
+        hits.push((!in_title, rank, v));
+    }
+    // 같은 순위 안에서는 최근에 고친 것이 먼저다(목록이 이미 그 순서다)
+    hits.sort_by_key(|h| (h.0, h.1));
+    let total = hits.len();
+    let results: Vec<Value> = hits.into_iter().take(limit).map(|h| h.2).collect();
+    Ok(json!({ "results": results, "total": total }))
+}
+
+/// 같은 기억은 한 번만 두고 관계 이름을 `rels` 에 모은다
+fn merge(list: &mut Vec<Value>, mut b: Value, rel: &str) {
+    if let Some(x) = list.iter_mut().find(|x| x["id"] == b["id"]) {
+        if let Some(r) = x["rels"].as_array_mut() {
+            r.push(json!(rel));
+        }
+        if let Some(f) = b.get("fixed") {
+            x["fixed"] = f.clone();
+        }
+        return;
+    }
+    b["rels"] = json!([rel]);
+    list.push(b);
+}
+
+/// 프로젝트와 그 기술, 따르는 규칙, 열린 경보
+pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
+    let rows = entries_of_user(c, who.user)?;
+    let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
+    let links = links_of_user(c, who.user)?;
+    let mut out = vec![];
+    let mut list: Vec<&Row> = rows
+        .iter()
+        .filter(|r| s(r, "kind") == "project" && current(r))
+        .collect();
+    list.sort_by_key(|r| s(r, "title").to_lowercase());
+    for p in list {
+        let id = s(p, "id");
+        let mut techs = vec![];
+        let mut rules = vec![];
+        let mut alerts = vec![];
+        for l in &links {
+            let (other, out_dir) = if l.src == id {
+                (l.dst.as_str(), true)
+            } else if l.dst == id {
+                (l.src.as_str(), false)
+            } else {
+                continue;
+            };
+            let Some(o) = by_id.get(other).filter(|o| current(o)) else {
+                continue;
+            };
+            let mut b = brief(o, today);
+            let rel = l.rel.as_str();
+            match (rel, out_dir) {
+                ("uses" | "has_pattern", true) => merge(&mut techs, b, rel),
+                ("follows", true) | ("applies_to", false) => merge(&mut rules, b, rel),
+                ("found_in" | "affects", false) if subtype(o) == "open" => {
+                    if let Some(f) = l.props.get("fixed") {
+                        b["fixed"] = f.clone();
+                    }
+                    merge(&mut alerts, b, rel);
+                }
+                _ => {}
+            }
+        }
+        out.push(json!({
+            "id": id,
+            "title": s(p, "title"),
+            "status": status(p, today),
+            "props": parsed(p, "props"),
+            "techs": techs,
+            "rules": rules,
+            "open_alerts": alerts,
+        }));
+    }
+    Ok(json!({ "projects": out }))
+}
+
+/// 영향 범위에서 찾은 프로젝트 하나
+#[derive(Default)]
+struct Reach {
+    /// (순위, 이유). 1 같은 패턴, 2 같은 기술
+    reasons: Vec<(u8, String)>,
+    found_in: bool,
+    affects: Option<Value>,
+}
+
+/// 경보나 기술이 닿는 프로젝트. 같은 패턴을 가진 곳이 먼저, 같은 기술을 쓰는 곳이 다음이다
+pub fn impact(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let id = id_arg(args, "id")?;
+    let row = need(c, who.user, id)?;
+    let kind = s(&row, "kind");
+    if kind != "alert" && kind != "tech" {
+        return Err(bad(format!(
+            "pensieve_impact 는 alert 나 tech 의 id 로 불러 주세요({id} 는 {kind})"
+        )));
+    }
+    let rows = entries_of_user(c, who.user)?;
+    let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
+    let links = links_of_user(c, who.user)?;
+    let live = |x: &str| by_id.get(x).copied().filter(|r| current(r));
+    let techs: Vec<&Row> = if kind == "alert" {
+        links
+            .iter()
+            .filter(|l| l.src == id && l.rel == "matches")
+            .filter_map(|l| live(&l.dst))
+            .collect()
+    } else {
+        vec![&row]
+    };
+    let mut found: BTreeMap<String, Reach> = BTreeMap::new();
+    for t in &techs {
+        let tid = s(t, "id");
+        for l in links.iter().filter(|l| l.dst == tid) {
+            let rank = match l.rel.as_str() {
+                "has_pattern" => 1,
+                "uses" => 2,
+                _ => continue,
+            };
+            if live(&l.src).is_none_or(|p| s(p, "kind") != "project") {
+                continue;
+            }
+            let e = found.entry(l.src.clone()).or_default();
+            let why = if rank == 1 {
+                "같은 패턴"
+            } else {
+                "같은 기술"
+            };
+            e.reasons.push((rank, format!("{why}: {}", s(t, "title"))));
+        }
+    }
+    if kind == "alert" {
+        for l in links.iter().filter(|l| l.src == id) {
+            if live(&l.dst).is_none() {
+                continue;
+            }
+            match l.rel.as_str() {
+                "found_in" => found.entry(l.dst.clone()).or_default().found_in = true,
+                "affects" => {
+                    let fixed = l.props.get("fixed").cloned().unwrap_or(Value::Null);
+                    found.entry(l.dst.clone()).or_default().affects =
+                        Some(json!({ "fixed": fixed }));
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut projects: Vec<(u8, String, Value)> = found
+        .into_iter()
+        .filter_map(|(pid, mut r)| {
+            let p = live(&pid)?;
+            r.reasons.sort();
+            let rank = r.reasons.first().map(|x| x.0);
+            let v = json!({
+                "id": pid,
+                "title": s(p, "title"),
+                "rank": rank,
+                "reasons": r.reasons.into_iter().map(|x| x.1).collect::<Vec<_>>(),
+                "found_in": r.found_in,
+                "affects": r.affects,
+            });
+            Some((rank.unwrap_or(9), s(p, "title").to_lowercase(), v))
+        })
+        .collect();
+    projects.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let mut out = json!({
+        "of": brief(&row, today),
+        "techs": techs.iter().map(|t| brief(t, today)).collect::<Vec<_>>(),
+        "projects": projects.into_iter().map(|p| p.2).collect::<Vec<_>>(),
+    });
+    if kind == "tech" {
+        let alerts: Vec<Value> = links
+            .iter()
+            .filter(|l| l.dst == id && l.rel == "matches")
+            .filter_map(|l| live(&l.src))
+            .map(|a| brief(a, today))
+            .collect();
+        out["alerts"] = json!(alerts);
+    }
+    if techs.is_empty() {
+        out["hint"] = json!(
+            "경보가 matches 로 가리키는 기술이 없어 찾을 경로가 없어요. pensieve_link 로 패턴(tech pattern)이나 기술을 이어 주세요"
+        );
+    }
+    Ok(out)
+}
+
+/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억
+pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let within = args
+        .get("within_days")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
+        .min(365);
+    // 기한이 이 날보다 앞이면 넣는다
+    let before = after_days(today, within + u64::from(within > 0));
+    let rows = db::all(
+        c,
+        "SELECT * FROM pv_entries WHERE user_id = ? AND status = 'valid' AND review_due < ? ORDER BY review_due, id",
+        params![who.user, &before],
+    )?;
+    let today_s = today.format("%Y-%m-%d").to_string();
+    let list: Vec<Value> = rows.iter().map(|r| summary(r, today)).collect();
+    Ok(json!({ "today": today_s, "results": list }))
+}
+
+/// 출처별 마지막으로 읽은 지점
+pub fn cursors(c: &Connection, who: Who, args: &Value) -> Result<Value> {
+    let source = opt_str(args, "source", &[])?;
+    let rows = db::all(
+        c,
+        "SELECT source, at, updated_at FROM pv_cursors WHERE user_id = ? AND (? IS NULL OR source = ?) ORDER BY source",
+        params![who.user, source, source],
+    )?;
+    Ok(json!({ "cursors": rows }))
+}
+
+pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
+    let get = |k: &str| {
+        line(args.get(k), CURSOR_LEN)
+            .filter(|x| !x.is_empty())
+            .ok_or_else(|| bad(format!("{k} 에 {CURSOR_LEN}자까지의 한 줄을 적어 주세요")))
+    };
+    let source = get("source")?;
+    let at = get("at")?;
+    for (k, v) in [("source", &source), ("at", &at)] {
+        if let Some(what) = secret::find(v) {
+            return Err(bad(secret::refusal(k, what)));
+        }
+    }
+    let before = db::get(
+        c,
+        "SELECT at FROM pv_cursors WHERE user_id = ? AND source = ?",
+        params![who.user, &source],
+    )?
+    .and_then(|r| db::text(&r, "at").map(String::from));
+    let now = now();
+    db::run(
+        c,
+        "INSERT INTO pv_cursors (user_id, source, at, updated_at) VALUES (?, ?, ?, ?) \
+         ON CONFLICT (user_id, source) DO UPDATE SET at = excluded.at, updated_at = excluded.updated_at",
+        params![who.user, &source, &at, &now],
+    )?;
+    Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
+}
+
+/// Pensieve 안의 규칙: 태그 pensieve 가 붙은 유효한 rule
+pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Value>> {
+    let rows = db::all(
+        c,
+        "SELECT * FROM pv_entries WHERE user_id = ? AND kind = 'rule' AND status = 'valid' ORDER BY created_at, id",
+        params![who.user],
+    )?;
+    Ok(rows
+        .iter()
+        .filter(|r| strings(r, "tags").iter().any(|t| t == "pensieve"))
+        .map(|r| {
+            let mut v = brief(r, today);
+            v["text"] = json!(body::plain(&body::load(db::text(r, "body"))));
+            v
+        })
+        .collect())
+}
+
+/// 백업으로 내보내는 파일. 경로 -> JSON 줄. 계정마다 폴더 하나이고 순서는 늘 같다
+pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
+    let mut out = BTreeMap::new();
+    let lines = |rows: Vec<Value>| -> String { rows.iter().map(|r| format!("{r}\n")).collect() };
+    let users = db::all(
+        c,
+        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors) ORDER BY user_id",
+        params![],
+    )?;
+    for u in users {
+        let user = db::int(&u, "user_id").unwrap_or(0);
+        let dir = format!("u{user}");
+        let entries = db::all(
+            c,
+            "SELECT * FROM pv_entries WHERE user_id = ? ORDER BY id",
+            params![user],
+        )?;
+        let links = db::all(
+            c,
+            "SELECT l.* FROM pv_links l JOIN pv_entries e ON e.id = l.src WHERE e.user_id = ? ORDER BY l.src, l.dst, l.rel",
+            params![user],
+        )?;
+        let history = db::all(
+            c,
+            "SELECT id, entry_id, rev, action, before, reason, key_id, at FROM pv_history WHERE user_id = ? ORDER BY id",
+            params![user],
+        )?;
+        let cursors = db::all(
+            c,
+            "SELECT source, at, updated_at FROM pv_cursors WHERE user_id = ? ORDER BY source",
+            params![user],
+        )?;
+        let files = [
+            ("entries", entries.iter().map(raw).collect::<Vec<_>>()),
+            (
+                "links",
+                links
+                    .into_iter()
+                    .map(|mut l| {
+                        let p = parsed(&l, "props");
+                        l.insert("props".into(), p);
+                        Value::Object(l)
+                    })
+                    .collect(),
+            ),
+            (
+                "history",
+                history
+                    .into_iter()
+                    .map(|mut h| {
+                        let b = h
+                            .get("before")
+                            .and_then(Value::as_str)
+                            .and_then(|t| serde_json::from_str(t).ok())
+                            .unwrap_or(Value::Null);
+                        h.insert("before".into(), b);
+                        Value::Object(h)
+                    })
+                    .collect(),
+            ),
+            ("cursors", cursors.into_iter().map(Value::Object).collect()),
+        ];
+        for (name, rows) in files {
+            if !rows.is_empty() {
+                out.insert(format!("{dir}/{name}.jsonl"), lines(rows));
+            }
+        }
+    }
+    Ok(out)
+}

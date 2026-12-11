@@ -252,6 +252,7 @@ pub fn whole(
                 }
                 Target::File(id) if !known.files.contains(id) => Some("없는 파일을 가리켜요"),
                 Target::User(id) if !known.users.contains(id) => Some("없는 사용자를 가리켜요"),
+                Target::Memory(_) => Some("memory 조각은 Pensieve 에만 쓸 수 있어요"),
                 _ => None,
             };
             if let Some(why) = why {

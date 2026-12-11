@@ -13,6 +13,7 @@ pub mod mcp;
 pub mod notices;
 pub mod order;
 pub mod pending;
+pub mod pensieve;
 pub mod routes;
 pub mod server;
 pub mod shares;

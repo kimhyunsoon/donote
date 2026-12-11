@@ -461,7 +461,7 @@ impl Snapshot {
                 Target::User(u) => {
                     out.users.insert(*u);
                 }
-                Target::Table { .. } => {}
+                Target::Table { .. } | Target::Memory(_) => {}
             }
         }
         out.page["tables"] = Value::Object(tables);
@@ -684,18 +684,18 @@ fn cell_text(col: &Object, v: &Value, text: &dyn Fn(&[Value]) -> String) -> Opti
 }
 
 /// 글자 수가 바뀌지 않게 한 글자씩 소문자로
-fn fold(s: &str) -> Vec<char> {
+pub(crate) fn fold(s: &str) -> Vec<char> {
     s.chars()
         .map(|c| c.to_lowercase().next().unwrap_or(c))
         .collect()
 }
 
-fn find(hay: &[char], needle: &[char]) -> Option<usize> {
+pub(crate) fn find(hay: &[char], needle: &[char]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
 /// 찾은 자리가 든 줄에서 앞뒤를 자른 것
-fn snippet(text: &[char], at: usize) -> String {
+pub(crate) fn snippet(text: &[char], at: usize) -> String {
     let line = text[..at]
         .iter()
         .rposition(|c| *c == '\n')

@@ -507,7 +507,7 @@ pub fn delete(key: &Key, args: &Value) -> Out {
     Ok(result(&id, &s, vec![]))
 }
 
-/// 쓰기 호출을 남긴다. 화면에는 보이지 않는다
+/// 쓰기 호출을 남긴다. 화면에는 보이지 않는다. Pensieve 쓰기는 `pages` 에 기억 id 가 들어간다
 pub fn log(key: &Key, tool: &str, args: &Value, out: &Out) {
     let (pages, commit, ok) = match out {
         Ok(v) => (
@@ -519,6 +519,7 @@ pub fn log(key: &Key, tool: &str, args: &Value, out: &Out) {
             let page = args
                 .get("page")
                 .or_else(|| args.get("parent"))
+                .or_else(|| args.get("id"))
                 .and_then(Value::as_str);
             (json!(page.into_iter().collect::<Vec<_>>()), None, false)
         }

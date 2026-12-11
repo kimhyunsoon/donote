@@ -304,7 +304,17 @@ async fn mcp_connects() {
     let memory_auth = [("authorization", memory_auth.as_str())];
     let (status, body) = rpc(&app, &memory_auth, modern("tools/list", 8, json!({}))).await;
     assert_eq!(status, 200);
-    assert_eq!(body["result"]["tools"], json!([]));
+    let names: Vec<&str> = body["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 13);
+    assert!(
+        names.iter().all(|n| n.starts_with("pensieve_")),
+        "{names:?}"
+    );
     let call = modern(
         "tools/call",
         9,

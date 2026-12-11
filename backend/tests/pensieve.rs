@@ -1,0 +1,1062 @@
+use std::path::Path;
+use std::process::Command;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, header};
+use donote_backend::backup::push;
+use donote_backend::core::app::App;
+use donote_backend::core::{db, password};
+use donote_backend::pensieve::{allowed, body, secret};
+use donote_backend::{bootstrap, params, server};
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
+
+const MODERN: &str = "2026-07-28";
+
+#[test]
+fn secret_shapes() {
+    let caught = [
+        "-----BEGIN OPENSSH PRIVATE KEY-----",
+        "키는 sk-ant-api03-abcdefghijklmnopqrstuvwx 이다",
+        "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+        "xoxb-1234567890-abcdefghij",
+        "AKIAABCDEFGHIJKLMNOP",
+        "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+        "dn_0123456789abcdefghijABCDEFGHIJ0123456789xyz",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
+        "postgres://app:s3cretPw9@db.local:5432/main",
+        "DB_PASSWORD=hunter22abc",
+        "api_key: \"a8f9c0d1e2f3a4b5\"",
+        "주민번호 900101-1234567",
+    ];
+    for c in caught {
+        assert!(secret::find(c).is_some(), "{c}");
+    }
+    let passed = [
+        "연락은 someone@example.org 나 010-1234-5678 로",
+        "커밋 e7126613bc0d2e9a6f1a7c4b5d8e9f0a1b2c3d4e 에서 고침",
+        "password=${DB_PASSWORD}",
+        "token: <비밀값>",
+        "TOKEN=MCP_KEY",
+        "max_tokens: 4096",
+        "https://user@github.com/x/y",
+        "postgres://app:<비밀값>@db/main",
+        "access_token 은 1시간 뒤 끝난다",
+    ];
+    for p in passed {
+        assert_eq!(secret::find(p), None, "{p}");
+    }
+}
+
+#[test]
+fn link_rules() {
+    let ok = [
+        ("uses", ("project", ""), ("tech", "stack")),
+        ("has_pattern", ("project", ""), ("tech", "pattern")),
+        ("matches", ("alert", "open"), ("tech", "pattern")),
+        ("found_in", ("alert", "open"), ("project", "")),
+        ("affects", ("alert", "closed"), ("project", "")),
+        ("follows", ("project", ""), ("rule", "must")),
+        ("applies_to", ("case", "fix"), ("project", "")),
+        ("proposes", ("alert", "open"), ("rule", "default")),
+        ("supersedes", ("rule", "must"), ("rule", "default")),
+        ("related", ("chore", ""), ("case", "howto")),
+    ];
+    for (rel, a, b) in ok {
+        assert!(allowed(rel, a, b).is_ok(), "{rel}");
+    }
+    let bad = [
+        ("uses", ("tech", "stack"), ("project", "")),
+        ("has_pattern", ("project", ""), ("tech", "stack")),
+        ("supersedes", ("rule", "must"), ("case", "fix")),
+        ("related", ("project", ""), ("rule", "must")),
+        ("owns", ("project", ""), ("tech", "stack")),
+    ];
+    for (rel, a, b) in bad {
+        assert!(allowed(rel, a, b).is_err(), "{rel}");
+    }
+}
+
+#[test]
+fn body_subset() {
+    let ok = json!([
+        { "t": "heading", "level": 2, "c": ["제목"] },
+        { "id": "b_old", "rev": 3, "t": "text", "c": ["글 ", { "s": "굵게", "b": true }, { "page": "p_abc" }, { "memory": "m_abc" }] },
+        { "t": "code", "lang": "rust", "c": ["fn main() {}"] },
+        { "t": "check", "on": false, "c": ["할 일"], "indent": 1 }
+    ]);
+    let b = body::parse(&ok).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(b.blocks.len(), 4);
+    assert_eq!(b.memories, vec!["m_abc".to_string()]);
+    assert_ne!(b.blocks[1]["id"], "b_old");
+    assert!(b.blocks[1].get("rev").is_none());
+    for (bad, word) in [
+        (
+            json!([{ "t": "remind", "at": "2026-12-01T10:00", "c": [] }]),
+            "remind",
+        ),
+        (
+            json!([{ "t": "table", "view": "table", "table": "t_x" }]),
+            "table",
+        ),
+        (json!([{ "t": "text", "c": [{ "user": 1 }] }]), "user"),
+        (json!([{ "t": "text", "c": [{ "file": "f_1" }] }]), "file"),
+        (
+            json!([{ "t": "text", "c": [{ "memory": "nope" }] }]),
+            "memory",
+        ),
+        (json!([{ "t": "heading", "c": ["x"] }]), "level"),
+        (json!("그냥 글"), "목록"),
+    ] {
+        let e = body::parse(&bad).err().unwrap().join(" ");
+        assert!(e.contains(word), "{e}");
+    }
+    let long = json!([{ "t": "text", "c": ["가".repeat(30_000)] }]);
+    assert!(body::parse(&long).err().unwrap()[0].contains("너무 길어요"));
+}
+
+async fn http(
+    app: &Arc<App>,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut b = Request::builder().method(method).uri(path);
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    let body = match body {
+        Some(v) => {
+            b = b.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx)
+        .oneshot(b.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = res.status().as_u16();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn login(app: &Arc<App>, username: &str) -> String {
+    let body = json!({ "username": username, "password": "secret-pw" }).to_string();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 200);
+    let v = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    v.split(';').next().unwrap().to_string()
+}
+
+async fn make_key(app: &Arc<App>, cookie: &str, name: &str, scopes: Value) -> String {
+    let (status, v) = http(
+        app,
+        "POST",
+        "/api/mcp/keys",
+        &[("cookie", cookie)],
+        Some(json!({ "name": name, "scopes": scopes })),
+    )
+    .await;
+    assert_eq!(status, 200);
+    format!("Bearer {}", v["secret"].as_str().unwrap())
+}
+
+fn modern(method: &str, params: Value) -> Value {
+    let mut params = params;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+}
+
+/// JSON-RPC 응답 전체
+async fn raw(app: &Arc<App>, key: &str, method: &str, params: Value) -> Value {
+    let (status, v) = http(
+        app,
+        "POST",
+        "/api/mcp",
+        &[("authorization", key)],
+        Some(modern(method, params)),
+    )
+    .await;
+    assert!(status == 200, "{status} {v}");
+    v
+}
+
+/// 도구 결과. 실패면 Err(문장과 내용)
+async fn tool(app: &Arc<App>, key: &str, name: &str, args: Value) -> Result<Value, Value> {
+    let v = raw(
+        app,
+        key,
+        "tools/call",
+        json!({ "name": name, "arguments": args }),
+    )
+    .await;
+    let r = &v["result"];
+    assert!(r.is_object(), "{v}");
+    let text: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    if r["isError"] == true {
+        Err(text)
+    } else {
+        assert_eq!(text, r["structuredContent"]);
+        Ok(text)
+    }
+}
+
+fn err(v: Result<Value, Value>) -> String {
+    match v {
+        Ok(v) => panic!("성공하면 안 된다: {v}"),
+        Err(e) => e["error"].as_str().unwrap().to_string(),
+    }
+}
+
+fn conv() -> Value {
+    json!([{ "kind": "conversation" }])
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+// DB 연결이 프로세스에 하나라 서버를 쓰는 시험은 함수 하나로 이어서 본다
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pensieve_tools() {
+    let dir = std::env::temp_dir().join(format!("donote-pensieve-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // SAFETY: 다른 스레드가 환경변수를 읽기 전이다 (이 파일의 서버 시험은 이것뿐)
+    unsafe {
+        std::env::set_var("DATA_DIR", dir.join("data"));
+        std::env::set_var("INITIAL_USERNAME", "tester");
+        std::env::set_var("INITIAL_PASSWORD", "secret-pw");
+    }
+    let app = Arc::new(bootstrap::app().await.unwrap());
+    db::run(
+        &db::conn(),
+        "INSERT INTO users (username, password_hash, name) VALUES ('other', ?, 'other')",
+        params![password::hash_sync("secret-pw")],
+    )
+    .unwrap();
+    let mine = login(&app, "tester").await;
+    let theirs = login(&app, "other").await;
+    let w = make_key(&app, &mine, "노트북", json!(["pensieve:write"])).await;
+    let r = make_key(&app, &mine, "읽기만", json!(["pensieve:read"])).await;
+    let pages_only = make_key(&app, &mine, "페이지", json!(["pages:read"])).await;
+    let tw = make_key(&app, &theirs, "남", json!(["pensieve:write"])).await;
+    let (w, r, pages_only, tw) = (w.as_str(), r.as_str(), pages_only.as_str(), tw.as_str());
+
+    // 읽기 키는 읽는 도구만 보고, 쓰는 도구는 불러도 없는 도구다
+    let v = raw(&app, r, "tools/list", json!({})).await;
+    let names: Vec<&str> = v["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "pensieve_guide",
+            "pensieve_search",
+            "pensieve_get",
+            "pensieve_projects",
+            "pensieve_impact",
+            "pensieve_due",
+            "pensieve_cursor"
+        ]
+    );
+    let v = raw(
+        &app,
+        r,
+        "tools/call",
+        json!({ "name": "pensieve_write", "arguments": {} }),
+    )
+    .await;
+    assert_eq!(v["error"]["code"], -32602);
+    let v = raw(
+        &app,
+        r,
+        "tools/call",
+        json!({ "name": "pensieve_cursor_set", "arguments": { "source": "a", "at": "1" } }),
+    )
+    .await;
+    assert_eq!(v["error"]["code"], -32602);
+
+    // 안내 문장은 키 범위에 맞다
+    let v = raw(&app, r, "server/discover", json!({})).await;
+    let note = v["result"]["instructions"].as_str().unwrap();
+    assert!(
+        note.contains("pensieve_guide") && !note.contains("pages_guide"),
+        "{note}"
+    );
+    let v = raw(&app, pages_only, "server/discover", json!({})).await;
+    let note = v["result"]["instructions"].as_str().unwrap();
+    assert!(
+        !note.contains("pensieve") && note.contains("pages_guide"),
+        "{note}"
+    );
+
+    // memory 조각은 페이지에 쓸 수 없다
+    let pw = make_key(&app, &mine, "페이지 쓰기", json!(["pages:write"])).await;
+    let e = err(
+        tool(
+            &app,
+            &pw,
+            "pages_create",
+            json!({ "title": "기억 가리키기", "blocks": [{ "t": "text", "c": [{ "memory": "m_abc" }] }] }),
+        )
+        .await,
+    );
+    assert!(e.contains("Pensieve 에만"), "{e}");
+
+    let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    assert!(guide["guide"].as_str().unwrap().contains("## 관계"));
+    assert_eq!(guide["rules"], json!([]));
+    assert!(guide["rules_note"].is_string());
+
+    // 필수 칸과 종류별 검사
+    let e = err(tool(&app, w, "pensieve_write", json!({ "title": "x" })).await);
+    assert!(e.contains("kind, areas, sources, basis"), "{e}");
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({ "kind": "rule", "title": "x", "areas": ["dev"], "sources": conv(), "basis": "user", "body": body::of_text("x") }),
+        )
+        .await,
+    );
+    assert!(e.contains("subtype") && e.contains("must, default"), "{e}");
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["개발"], "sources": conv(), "basis": "user" }),
+        )
+        .await,
+    );
+    assert!(e.contains("areas 의 개발") && e.contains("dev, ops"), "{e}");
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["dev"], "sources": conv(), "basis": "user" }),
+        )
+        .await,
+    );
+    assert!(e.contains("body 가 필요"), "{e}");
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["dev"], "sources": [{ "kind": "slack" }], "basis": "user", "body": body::of_text("x") }),
+        )
+        .await,
+    );
+    assert!(e.contains("sources 1번째(slack)"), "{e}");
+
+    let project = |title: &str, props: Value| json!({ "kind": "project", "title": title, "areas": ["dev", "ops"], "sources": conv(), "basis": "user", "props": props });
+    let donote = tool(
+        &app,
+        w,
+        "pensieve_write",
+        project("donote", json!({ "repo": "kimhyunsoon/donote" })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(donote["rev"], 1);
+    assert_eq!(donote["status"], "valid");
+    let donote = donote["id"].as_str().unwrap().to_string();
+    assert!(donote.starts_with("m_"));
+    let id_of = |v: Result<Value, Value>| v.unwrap()["id"].as_str().unwrap().to_string();
+    let dogroo = id_of(tool(&app, w, "pensieve_write", project("dogroo", json!({}))).await);
+    let docook = id_of(tool(&app, w, "pensieve_write", project("docook", json!({}))).await);
+    let tech = |title: &str, sub: &str| json!({ "kind": "tech", "subtype": sub, "title": title, "areas": ["dev"], "sources": conv(), "basis": "ai" });
+    let axum = id_of(tool(&app, w, "pensieve_write", tech("Rust axum 0.8", "stack")).await);
+    let pattern = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            tech("미들웨어 뒤 처리기 확인 빠짐", "pattern"),
+        )
+        .await,
+    );
+    let svelte = id_of(tool(&app, w, "pensieve_write", tech("Svelte 5", "stack")).await);
+
+    // 관계는 허용 조합만, 쓰는 기억이 빈 쪽이다
+    let made = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": donote, "rev": 1, "links": [
+            { "rel": "uses", "to": axum },
+            { "rel": "uses", "to": svelte },
+            { "rel": "has_pattern", "to": pattern }
+        ] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(made["links_added"], 3);
+    assert_eq!(made["rev"], 1, "관계만 더하면 rev 는 그대로다");
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_link",
+            json!({ "add": [{ "rel": "uses", "from": dogroo, "to": axum }, { "rel": "has_pattern", "from": dogroo, "to": axum }] }),
+        )
+        .await,
+    );
+    assert!(
+        e.starts_with("add 2번째") && e.contains("허용되지 않아요"),
+        "{e}"
+    );
+    let got = tool(&app, w, "pensieve_get", json!({ "id": dogroo }))
+        .await
+        .unwrap();
+    assert_eq!(got["links"], json!([]), "모두 안 된다");
+    tool(
+        &app,
+        w,
+        "pensieve_link",
+        json!({ "add": [{ "rel": "uses", "from": dogroo, "to": axum }] }),
+    )
+    .await
+    .unwrap();
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_link",
+        json!({ "add": [{ "rel": "supersedes", "from": dogroo, "to": docook }] }),
+    )
+    .await);
+    assert!(e.contains("pensieve_retire"), "{e}");
+
+    // 본문: 다른 기억과 페이지를 가리키고, 알림이 나가는 조각은 받지 않는다
+    let rule = json!({
+        "kind": "rule", "subtype": "must", "title": "커밋 메시지 접두어",
+        "areas": ["dev"], "tags": ["git", "pensieve"],
+        "sources": [{ "kind": "repo", "ref": "donote@e7126613bc0d2e9a6f1a7c4b5d8e9f0a1b2c3d4e", "note": "someone@example.org 가 정함" }],
+        "basis": "user",
+        "body": [
+            { "t": "text", "c": ["접두어는 fix, feat, misc 만 쓴다. ", { "memory": donote }, " 에 적용"] },
+            { "t": "pageref", "page": "p_guide" }
+        ],
+        "links": [{ "rel": "applies_to", "to": donote }],
+        "reason": "사용자가 정함"
+    });
+    let rule = id_of(tool(&app, w, "pensieve_write", rule).await);
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 1, "body": [{ "t": "text", "c": [{ "user": 2 }] }] }),
+    )
+    .await);
+    assert!(e.contains("user 조각"), "{e}");
+
+    // 비밀값은 어느 칸이든 거절하고 그 칸을 알려 준다
+    for (field, value) in [
+        (
+            "title",
+            json!("토큰 ghp_abcdefghijklmnopqrstuvwxyz0123456789"),
+        ),
+        (
+            "body",
+            json!([{ "t": "code", "c": ["DB_PASSWORD=hunter22abc"] }]),
+        ),
+        ("tags", json!(["AKIAABCDEFGHIJKLMNOP"])),
+        (
+            "sources",
+            json!([{ "kind": "conversation", "note": "sk-proj-abcdefghijklmnopqrstuv" }]),
+        ),
+        ("props", json!({ "db": "postgres://app:s3cretPw9@db/main" })),
+    ] {
+        let mut args = json!({ "id": rule, "rev": 1 });
+        args[field] = value;
+        let e = err(tool(&app, w, "pensieve_write", args).await);
+        assert!(e.contains(&format!("{field} 에 비밀값")), "{field}: {e}");
+    }
+    let e = err(
+        tool(
+            &app,
+            w,
+            "pensieve_link",
+            json!({ "add": [{ "rel": "related", "from": rule, "to": rule }], "reason": "xoxb-1234567890-abcdefghij" }),
+        )
+        .await,
+    );
+    assert!(e.contains("reason 에 비밀값"), "{e}");
+
+    // rev 가 다르면 지금 것을 돌려주고, 맞으면 적은 칸만 바뀐다
+    let e = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 7, "title": "새 제목" }),
+    )
+    .await
+    .unwrap_err();
+    assert!(e["error"].as_str().unwrap().contains("그사이 바뀌었어요"));
+    assert_eq!(e["now"]["rev"], 1);
+    assert_eq!(e["now"]["title"], "커밋 메시지 접두어");
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 1, "kind": "case" }),
+    )
+    .await);
+    assert!(e.contains("kind 는 바꿀 수 없어요"), "{e}");
+    let same = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 1, "title": "커밋 메시지 접두어" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(same["rev"], 1, "바뀐 것이 없으면 rev 도 그대로다");
+    let up = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 1, "title": "커밋 메시지 접두어는 fix feat misc", "reason": "제목에 값을 넣음" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(up["rev"], 2);
+    let got = tool(&app, r, "pensieve_get", json!({ "id": rule }))
+        .await
+        .unwrap();
+    assert_eq!(got["rev"], 2);
+    assert_eq!(got["tags"], json!(["git", "pensieve"]));
+    assert_eq!(got["sources"][0]["at"].as_str().unwrap().len(), 10);
+    assert!(got["body"][0].get("id").is_none());
+    assert_eq!(got["body"][0]["c"][1], json!({ "memory": donote }));
+    assert_eq!(got["links"][0]["rel"], "applies_to");
+    assert_eq!(got["links"][0]["dir"], "out");
+    assert_eq!(got["links"][0]["id"], donote);
+    assert_eq!(got["history"][0]["action"], "update");
+    assert_eq!(got["history"][0]["key"], "노트북");
+    assert_eq!(got["history"][0]["reason"], "제목에 값을 넣음");
+    assert_eq!(got["history"][1]["action"], "link");
+    assert_eq!(got["history"][2]["action"], "create");
+
+    // 태그 pensieve 인 규칙은 안내의 규칙이 된다
+    let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    assert_eq!(guide["rules"][0]["id"], rule);
+    assert!(guide["rules"][0]["text"].as_str().unwrap().contains("misc"));
+    assert!(guide.get("rules_note").is_none());
+
+    // 경보와 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
+    let alert = json!({
+        "kind": "alert", "subtype": "open", "title": "미들웨어 예외 뒤 처리기 확인 빠짐",
+        "areas": ["dev", "ops"], "sources": conv(), "basis": "user", "security": true,
+        "body": body::of_text("donote 에서 찾음"),
+        "links": [
+            { "rel": "matches", "to": pattern },
+            { "rel": "matches", "to": axum },
+            { "rel": "found_in", "to": donote },
+            { "rel": "affects", "to": dogroo, "props": { "fixed": true } }
+        ]
+    });
+    let alert = id_of(tool(&app, w, "pensieve_write", alert).await);
+    let hit = tool(&app, r, "pensieve_impact", json!({ "id": alert }))
+        .await
+        .unwrap();
+    let ranks: Vec<(String, Value)> = hit["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["id"].as_str().unwrap().to_string(), p["rank"].clone()))
+        .collect();
+    assert_eq!(
+        ranks,
+        [(donote.clone(), json!(1)), (dogroo.clone(), json!(2))]
+    );
+    let first = &hit["projects"][0];
+    assert_eq!(first["found_in"], true);
+    assert!(
+        first["reasons"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("같은 패턴")
+    );
+    assert_eq!(hit["projects"][1]["affects"], json!({ "fixed": true }));
+    let hit = tool(&app, r, "pensieve_impact", json!({ "id": axum }))
+        .await
+        .unwrap();
+    assert_eq!(hit["projects"].as_array().unwrap().len(), 2);
+    assert_eq!(hit["alerts"][0]["id"], alert);
+    let e = err(tool(&app, r, "pensieve_impact", json!({ "id": rule })).await);
+    assert!(e.contains("alert 나 tech"), "{e}");
+
+    let list = tool(&app, r, "pensieve_projects", json!({})).await.unwrap();
+    let p = &list["projects"][2];
+    assert_eq!(p["id"], donote);
+    assert_eq!(p["techs"].as_array().unwrap().len(), 3);
+    assert_eq!(p["rules"][0]["id"], rule);
+    assert_eq!(p["rules"][0]["rels"], json!(["applies_to"]));
+    assert_eq!(p["open_alerts"][0]["id"], alert);
+    assert_eq!(list["projects"][1]["id"], dogroo);
+    assert_eq!(list["projects"][1]["open_alerts"][0]["fixed"], true);
+
+    // 닫은 관계는 다시 열 수 있다
+    tool(
+        &app,
+        w,
+        "pensieve_link",
+        json!({ "close": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+    )
+    .await
+    .unwrap();
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_link",
+        json!({ "close": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+    )
+    .await);
+    assert!(e.contains("열린 관계가 아니에요"), "{e}");
+    let again = tool(
+        &app,
+        w,
+        "pensieve_link",
+        json!({ "add": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again["added"], 1);
+
+    // 찾기: 제목이 먼저, 할 일 후보는 따로, 거르기
+    let chore = json!({
+        "kind": "chore", "title": "매달 커밋 보고를 손으로 만든다", "areas": ["work"],
+        "sources": conv(), "basis": "ai", "body": body::of_text("자동화 후보")
+    });
+    let chore = id_of(tool(&app, w, "pensieve_write", chore).await);
+    let case = json!({
+        "kind": "case", "subtype": "howto", "title": "헤드리스 크롬 시험",
+        "areas": ["tools"], "sources": conv(), "basis": "user",
+        "body": body::of_text("vite 개발 서버에서 새로 고침하면 빈 화면이라 빌드본으로 커밋 전에 본다"),
+        "links": [{ "rel": "applies_to", "to": donote }]
+    });
+    let case = id_of(tool(&app, w, "pensieve_write", case).await);
+    let found = tool(&app, r, "pensieve_search", json!({ "query": "커밋" }))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [rule.as_str(), case.as_str()], "{found}");
+    assert!(
+        found["results"][1]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("커밋")
+    );
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "커밋", "kind": "chore" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["results"][0]["id"], chore);
+    let found = tool(&app, r, "pensieve_search", json!({ "area": "tools" }))
+        .await
+        .unwrap();
+    assert_eq!(found["total"], 1);
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "project": donote, "kind": "case" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["results"][0]["id"], case);
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "KIMHYUNSOON/DONOTE" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["results"][0]["id"], donote, "props 에서도 찾는다");
+    let found = tool(&app, r, "pensieve_search", json!({ "tag": "GIT" }))
+        .await
+        .unwrap();
+    assert_eq!(found["results"][0]["id"], rule);
+
+    // 기한이 지나면 overdue 로 보이고, 늘리면 다시 valid
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET review_due = '2020-01-01' WHERE id = ?",
+        params![&case],
+    )
+    .unwrap();
+    let got = tool(&app, r, "pensieve_get", json!({ "id": case }))
+        .await
+        .unwrap();
+    assert_eq!(got["status"], "overdue");
+    let due = tool(&app, r, "pensieve_due", json!({})).await.unwrap();
+    assert_eq!(due["results"].as_array().unwrap().len(), 1);
+    assert_eq!(due["results"][0]["id"], case);
+    let soon = tool(&app, r, "pensieve_due", json!({ "within_days": 100 }))
+        .await
+        .unwrap();
+    assert!(soon["results"].as_array().unwrap().len() >= 3, "{soon}");
+    let found = tool(&app, r, "pensieve_search", json!({ "query": "커밋" }))
+        .await
+        .unwrap();
+    assert_eq!(found["results"][1]["status"], "overdue");
+    let found = tool(&app, r, "pensieve_search", json!({ "status": "overdue" }))
+        .await
+        .unwrap();
+    assert_eq!(found["total"], 1);
+    let e = err(tool(&app, w, "pensieve_extend", json!({ "id": case })).await);
+    assert!(e.contains("reason"), "{e}");
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_extend",
+        json!({ "id": case, "reason": "아직 맞음", "review_due": "2020-02-02" }),
+    )
+    .await);
+    assert!(e.contains("review_due 는 오늘"), "{e}");
+    let ext = tool(
+        &app,
+        w,
+        "pensieve_extend",
+        json!({ "id": case, "reason": "사용자가 아직 맞다고 함" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(ext["status"], "valid");
+    let got = tool(&app, r, "pensieve_get", json!({ "id": case }))
+        .await
+        .unwrap();
+    assert_eq!(got["status"], "valid");
+    assert_eq!(got["history"][0]["action"], "extend");
+
+    // 대체와 내림
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_retire",
+        json!({ "id": rule, "superseded_by": case, "reason": "x" }),
+    )
+    .await);
+    assert!(e.contains("같은 종류끼리"), "{e}");
+    let newer = json!({
+        "kind": "rule", "subtype": "must", "title": "커밋 메시지는 한 줄",
+        "areas": ["dev"], "sources": conv(), "basis": "user", "body": body::of_text("접두어 fix, feat, misc")
+    });
+    let newer = id_of(tool(&app, w, "pensieve_write", newer).await);
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_forget",
+        json!({ "id": rule, "reason": "x" }),
+    )
+    .await);
+    assert!(e.contains("아직 내리지 않은"), "{e}");
+    let done = tool(
+        &app,
+        w,
+        "pensieve_retire",
+        json!({ "id": rule, "superseded_by": newer, "reason": "규칙을 합침" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done["status"], "superseded");
+    let got = tool(&app, r, "pensieve_get", json!({ "id": rule }))
+        .await
+        .unwrap();
+    assert_eq!(got["superseded_by"], newer);
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": got["rev"], "title": "x" }),
+    )
+    .await);
+    assert!(e.contains("내린 기억"), "{e}");
+    let found = tool(&app, r, "pensieve_search", json!({ "query": "접두어" }))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [newer.as_str()]);
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "접두어", "status": "all" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["total"], 2);
+    let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    assert_eq!(guide["rules"], json!([]), "내린 규칙은 안내에서 빠진다");
+
+    // 읽은 지점
+    let set = tool(
+        &app,
+        w,
+        "pensieve_cursor_set",
+        json!({ "source": "slack:hc/dev", "at": "1733900000.000100" }),
+    )
+    .await
+    .unwrap();
+    assert!(set["before"].is_null());
+    let set = tool(
+        &app,
+        w,
+        "pensieve_cursor_set",
+        json!({ "source": "slack:hc/dev", "at": "1733900500.000200" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(set["before"], "1733900000.000100");
+    let cur = tool(&app, r, "pensieve_cursor", json!({})).await.unwrap();
+    assert_eq!(cur["cursors"][0]["at"], "1733900500.000200");
+
+    // 다른 계정의 키로는 내 기억이 없는 것과 같다
+    let none = err(tool(&app, tw, "pensieve_get", json!({ "id": "m_nothere" })).await);
+    let e = err(tool(&app, tw, "pensieve_get", json!({ "id": donote })).await);
+    assert_eq!(e.replace(&donote, "m_nothere"), none);
+    let found = tool(&app, tw, "pensieve_search", json!({ "status": "all" }))
+        .await
+        .unwrap();
+    assert_eq!(found["total"], 0);
+    let list = tool(&app, tw, "pensieve_projects", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(list["projects"], json!([]));
+    let cur = tool(&app, tw, "pensieve_cursor", json!({})).await.unwrap();
+    assert_eq!(cur["cursors"], json!([]));
+    let due = tool(&app, tw, "pensieve_due", json!({ "within_days": 365 }))
+        .await
+        .unwrap();
+    assert_eq!(due["results"], json!([]));
+    for (name, args) in [
+        ("pensieve_impact", json!({ "id": alert })),
+        (
+            "pensieve_write",
+            json!({ "id": donote, "rev": 1, "title": "남이 고침" }),
+        ),
+        (
+            "pensieve_retire",
+            json!({ "id": case, "reason": "남이 내림" }),
+        ),
+        (
+            "pensieve_extend",
+            json!({ "id": case, "reason": "남이 늘림" }),
+        ),
+        (
+            "pensieve_forget",
+            json!({ "id": rule, "reason": "남이 지움" }),
+        ),
+        (
+            "pensieve_link",
+            json!({ "close": [{ "rel": "uses", "from": donote, "to": axum }] }),
+        ),
+    ] {
+        let e = err(tool(&app, tw, name, args).await);
+        assert!(e.contains("기억이 없어요"), "{name}: {e}");
+    }
+    let their_project =
+        id_of(tool(&app, tw, "pensieve_write", project("남의 것", json!({}))).await);
+    let their_alert = json!({
+        "kind": "alert", "subtype": "open", "title": "남의 경보", "areas": ["dev"],
+        "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": [{ "memory": donote }] }]
+    });
+    let e = err(tool(&app, tw, "pensieve_write", their_alert.clone()).await);
+    assert!(
+        e.contains(&format!("memory 조각 {donote} 은 없는 기억")),
+        "{e}"
+    );
+    let mut their_alert = their_alert;
+    their_alert["body"] = body::of_text("x");
+    their_alert["links"] = json!([{ "rel": "found_in", "to": donote }]);
+    let e = err(tool(&app, tw, "pensieve_write", their_alert).await);
+    assert!(e.contains("기억이 없어요"), "{e}");
+    let e = err(tool(
+        &app,
+        tw,
+        "pensieve_link",
+        json!({ "add": [{ "rel": "uses", "from": their_project, "to": axum }] }),
+    )
+    .await);
+    assert!(e.contains("기억이 없어요"), "{e}");
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_retire",
+        json!({ "id": case, "superseded_by": their_project, "reason": "x" }),
+    )
+    .await);
+    assert!(e.contains("기억이 없어요"), "{e}");
+    tool(
+        &app,
+        tw,
+        "pensieve_cursor_set",
+        json!({ "source": "slack:hc/dev", "at": "1" }),
+    )
+    .await
+    .unwrap();
+    let cur = tool(
+        &app,
+        r,
+        "pensieve_cursor",
+        json!({ "source": "slack:hc/dev" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cur["cursors"][0]["at"], "1733900500.000200");
+    let got = tool(&app, r, "pensieve_get", json!({ "id": donote }))
+        .await
+        .unwrap();
+    assert_eq!(got["title"], "donote");
+
+    // 백업: 계정마다 폴더 하나, pensieve 브랜치에 이력이 쌓인다
+    let remote = dir.join("remote.git");
+    let made = Command::new("git")
+        .args(["init", "-q", "--bare", "-b", "main"])
+        .arg(&remote)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let url = remote.to_str().unwrap();
+    assert!(push(url).await.unwrap());
+    let first = git(&remote, &["rev-parse", "pensieve"]);
+    let files = git(&remote, &["ls-tree", "-r", "--name-only", "pensieve"]);
+    assert_eq!(
+        files.lines().collect::<Vec<_>>(),
+        [
+            "u1/cursors.jsonl",
+            "u1/entries.jsonl",
+            "u1/history.jsonl",
+            "u1/links.jsonl",
+            "u2/cursors.jsonl",
+            "u2/entries.jsonl",
+            "u2/history.jsonl"
+        ]
+    );
+    let entries = git(&remote, &["show", "pensieve:u1/entries.jsonl"]);
+    assert!(entries.contains("커밋 메시지 접두어는 fix feat misc"));
+    assert!(!entries.contains("남의 것"));
+    let other = git(&remote, &["show", "pensieve:u2/entries.jsonl"]);
+    assert!(other.contains("남의 것") && !other.contains("donote"));
+    assert!(push(url).await.unwrap());
+    assert_eq!(
+        git(&remote, &["rev-parse", "pensieve"]),
+        first,
+        "바뀐 것이 없으면 커밋하지 않는다"
+    );
+
+    // 지우기: 이력의 옛 내용까지 지우고 지웠다는 줄과 이유만 남는다
+    let gone = tool(
+        &app,
+        w,
+        "pensieve_forget",
+        json!({ "id": rule, "reason": "사용자가 지우라고 함" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(gone["forgotten"], true);
+    let e = err(tool(&app, r, "pensieve_get", json!({ "id": rule })).await);
+    assert!(e.contains("기억이 없어요"), "{e}");
+    let rows = db::all(
+        &db::conn(),
+        "SELECT action, before, reason FROM pv_history WHERE entry_id = ?",
+        params![&rule],
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["action"], "forget");
+    assert!(rows[0]["before"].is_null());
+    assert_eq!(rows[0]["reason"], "사용자가 지우라고 함");
+    let links = db::all(
+        &db::conn(),
+        "SELECT * FROM pv_links WHERE src = ?1 OR dst = ?1",
+        params![&rule],
+    )
+    .unwrap();
+    assert!(links.is_empty());
+    let dump = db::all(&db::conn(), "SELECT before FROM pv_history", params![]).unwrap();
+    assert!(
+        !serde_json::to_string(&dump)
+            .unwrap()
+            .contains("커밋 메시지 접두어")
+    );
+
+    // 쓰기 호출은 mcp_log 에 기억 id 로 남는다
+    let log = db::all(
+        &db::conn(),
+        "SELECT tool, pages, ok FROM mcp_log WHERE tool = 'pensieve_forget'",
+        params![],
+    )
+    .unwrap();
+    assert_eq!(log.len(), 3, "실패한 호출과 다른 계정의 호출도 남는다");
+    assert!(
+        log.iter()
+            .any(|l| l["ok"] == 1 && l["pages"].as_str().unwrap().contains(&rule))
+    );
+
+    // 내보내기 저장소를 잃어도 원격의 끝을 부모로 이어 쌓는다
+    std::fs::remove_dir_all(dir.join("data/pensieve-backup")).unwrap();
+    assert!(push(url).await.unwrap());
+    let second = git(&remote, &["rev-parse", "pensieve"]);
+    assert_ne!(second, first);
+    assert_eq!(git(&remote, &["rev-parse", "pensieve^"]), first);
+    let entries = git(&remote, &["show", "pensieve:u1/entries.jsonl"]);
+    assert!(!entries.contains("커밋 메시지 접두어는"));
+    let ok: Value = http(&app, "GET", "/api/backup", &[("cookie", &mine)], None)
+        .await
+        .1;
+    assert!(ok["at"].is_string());
+}

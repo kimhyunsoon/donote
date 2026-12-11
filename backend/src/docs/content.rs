@@ -18,6 +18,8 @@ pub enum Target {
     },
     File(String),
     User(i64),
+    /// Pensieve 기억. 페이지와 표에는 쓸 수 없다
+    Memory(String),
 }
 
 pub struct Ref {
@@ -245,6 +247,10 @@ fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
         "file" => match v.as_str().filter(|s| is_file_id(s)) {
             Some(id) => Ok(Some(Target::File(id.into()))),
             None => Err("file 은 파일 id 여야 해요"),
+        },
+        "memory" => match v.as_str().filter(|s| super::values::is_id(s, 'm')) {
+            Some(id) => Ok(Some(Target::Memory(id.into()))),
+            None => Err("memory 는 기억 id(m_ 로 시작)여야 해요"),
         },
         "icon" => match v.as_str().filter(|s| super::page::is_icon(s)) {
             Some(_) => Ok(None),

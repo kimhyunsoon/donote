@@ -140,3 +140,60 @@ CREATE TABLE IF NOT EXISTS mcp_log (
   at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS mcp_log_at ON mcp_log (at);
+
+-- Pensieve: 계정마다 외부 AI 가 쓰는 기억. 사람은 열람만 한다
+CREATE TABLE IF NOT EXISTS pv_entries (
+  id          TEXT PRIMARY KEY,           -- m_ + 영숫자
+  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  kind        TEXT NOT NULL,              -- rule, case, alert, project, tech, chore
+  subtype     TEXT,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '[]', -- JSON [페이지 블럭]
+  areas       TEXT NOT NULL,              -- JSON [dev, ops, tools, work, life]
+  tags        TEXT NOT NULL DEFAULT '[]',
+  sources     TEXT NOT NULL,              -- JSON [{kind, ref, at, note}]
+  basis       TEXT NOT NULL,              -- user, ai
+  security    INTEGER NOT NULL DEFAULT 0,
+  props       TEXT NOT NULL DEFAULT '{}',
+  review_due  TEXT NOT NULL,              -- 한국 날짜. 지나면 읽을 때 overdue 로 보인다
+  status      TEXT NOT NULL DEFAULT 'valid', -- valid, retired, superseded
+  rev         INTEGER NOT NULL DEFAULT 1,
+  created_at  TEXT NOT NULL,              -- 한국 시각
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS pv_entries_user ON pv_entries (user_id, kind, status);
+
+-- 기억 사이의 관계. 지우지 않고 닫는다
+CREATE TABLE IF NOT EXISTS pv_links (
+  src        TEXT NOT NULL REFERENCES pv_entries(id) ON DELETE CASCADE,
+  dst        TEXT NOT NULL REFERENCES pv_entries(id) ON DELETE CASCADE,
+  rel        TEXT NOT NULL,
+  props      TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL,
+  retired_at TEXT,
+  PRIMARY KEY (src, dst, rel)
+);
+CREATE INDEX IF NOT EXISTS pv_links_dst ON pv_links (dst);
+
+-- 기억의 모든 쓰기. 지운 기억은 지웠다는 줄과 이유만 남는다
+CREATE TABLE IF NOT EXISTS pv_history (
+  id       INTEGER PRIMARY KEY,
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  entry_id TEXT NOT NULL,
+  rev      INTEGER NOT NULL,
+  action   TEXT NOT NULL,                 -- create, update, link, unlink, retire, supersede, extend, forget
+  before   TEXT,                          -- 바뀌기 전 줄(JSON). 관계는 그 관계
+  reason   TEXT,
+  key_id   INTEGER,                       -- 쓴 키
+  at       TEXT NOT NULL                  -- 한국 시각
+);
+CREATE INDEX IF NOT EXISTS pv_history_entry ON pv_history (entry_id, id);
+
+-- 외부 출처에서 마지막으로 읽은 지점. 슬랙 채널 같은 것
+CREATE TABLE IF NOT EXISTS pv_cursors (
+  user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source     TEXT NOT NULL,
+  at         TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, source)
+);
