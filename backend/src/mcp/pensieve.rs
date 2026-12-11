@@ -4,7 +4,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::core::db;
-use crate::mcp::keys::Key;
+use crate::mcp::keys::{Key, Scope};
 use crate::mcp::pages::{Fail, Out};
 use crate::pensieve::store::{self, Error, Who};
 use crate::pensieve::{AREAS, KINDS, today};
@@ -36,9 +36,13 @@ pub fn guide(key: &Key, args: &Value) -> Out {
         .and_then(Value::as_str)
         .filter(|x| !x.is_empty());
     let brief = args.get("brief").and_then(Value::as_bool).unwrap_or(false);
+    let writable = key.allows(Scope::PensieveWrite);
     with(key, |c, who, today| {
         let rules = store::house_rules(c, who, today)?;
-        let start = store::start(c, who, cwd, today)?;
+        let mut start = store::start(c, who, cwd, today)?;
+        if start["setup"] == "offer" && !writable {
+            start["setup"] = json!("offer_read");
+        }
         let day = today.format("%Y-%m-%d").to_string();
         if brief {
             return Ok(json!({
@@ -61,13 +65,16 @@ pub fn guide(key: &Key, args: &Value) -> Out {
         if cwd.is_some() {
             v["projects"] = start["projects"].clone();
         }
-        if v["rules"].as_array().is_some_and(Vec::is_empty) {
-            v["rules_note"] = json!(
-                "아직 Pensieve 안의 규칙이 없어요. 무엇을 남길지 사용자와 정하면 kind rule, areas [tools], tags [pensieve] 로 남겨 주세요"
-            );
+        if let Some(text) = store::setup_text(start["setup"].as_str()) {
+            v["setup"] = json!(text);
         }
         Ok(v)
     })
+}
+
+/// 처음 설정: 기본 안의 규칙 문구 보기, 고른 것 넣기, 하지 않기
+pub fn setup(key: &Key, args: &Value) -> Out {
+    with(key, |c, who, today| store::setup(c, who, args, today))
 }
 
 pub fn search(key: &Key, args: &Value) -> Out {

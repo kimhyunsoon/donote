@@ -2,7 +2,8 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind } from '../../lib/pensieve';
+  import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
@@ -31,6 +32,8 @@
   {#if empty}
     <div class="note" in:fade>
       <p>AI 를 연결하면 여기에 기억이 쌓여요.</p>
+      <p class="small">연결한 AI 에게 이 문장을 말하면 처음 설정을 도와줘요.</p>
+      <div class="ask"><CopyField label="첫 문장" value={SETUP_ASK} /></div>
       <Button onclick={onsettings}>설정 열기</Button>
     </div>
   {:else}
@@ -116,6 +119,7 @@
   .st.overdue { border-color: currentColor; color: var(--danger); }
   .when { margin-left: auto; }
   .snippet { font-size: var(--fs-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ask { width: min(360px, 100%); }
   .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
   @media (hover: hover) {
     .list a:hover { background: var(--sel); }

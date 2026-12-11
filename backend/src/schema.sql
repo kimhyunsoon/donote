@@ -190,6 +190,13 @@ CREATE TABLE IF NOT EXISTS pv_history (
 );
 CREATE INDEX IF NOT EXISTS pv_history_entry ON pv_history (entry_id, id);
 
+-- Pensieve 처음 설정. 줄이 없으면 아직 묻지 않았다
+CREATE TABLE IF NOT EXISTS pv_setup (
+  user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  state   TEXT NOT NULL,                -- done, declined
+  at      TEXT NOT NULL                 -- 한국 시각
+);
+
 -- 외부 출처에서 마지막으로 읽은 지점. 슬랙 채널 같은 것
 CREATE TABLE IF NOT EXISTS pv_cursors (
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

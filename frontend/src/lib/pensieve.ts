@@ -2,6 +2,9 @@ import type { Block } from './page';
 
 // Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람만 하고, 서버의 코드 값을 한글로 보인다
 
+/** 연결한 AI 에게 Pensieve 처음 설정을 부탁하는 첫 문장 */
+export const SETUP_ASK = 'Pensieve 처음 설정을 도와줘';
+
 export const KINDS = ['rule', 'case', 'alert', 'project', 'tech', 'chore'] as const;
 export type MemoryKind = (typeof KINDS)[number];
 

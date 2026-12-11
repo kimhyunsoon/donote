@@ -7,7 +7,7 @@ use axum::http::{Request, header};
 use donote_backend::backup::push;
 use donote_backend::core::app::App;
 use donote_backend::core::{db, password};
-use donote_backend::pensieve::{allowed, body, secret, store};
+use donote_backend::pensieve::{self, allowed, body, secret, store};
 use donote_backend::{bootstrap, params, server};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -303,6 +303,214 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
+/// 처음 설정: 제안, 문구 보기, 넣기, 거절. `mine_w` 는 안의 규칙이 없는 계정의 쓰기 키
+async fn setup_flow(app: &Arc<App>, mine_w: &str) {
+    for name in ["fresh", "nope"] {
+        db::run(
+            &db::conn(),
+            "INSERT INTO users (username, password_hash, name) VALUES (?, ?, ?)",
+            params![name, password::hash_sync("secret-pw"), name],
+        )
+        .unwrap();
+    }
+    let fresh = login(app, "fresh").await;
+    let nope = login(app, "nope").await;
+    let fw = make_key(app, &fresh, "처음", json!(["pensieve:write"])).await;
+    let fr = make_key(app, &fresh, "처음 읽기", json!(["pensieve:read"])).await;
+    let nw = make_key(app, &nope, "안 함", json!(["pensieve:write"])).await;
+    let (fw, fr, nw) = (fw.as_str(), fr.as_str(), nw.as_str());
+
+    // 쓰기 키는 제안을 묶음 맨 위와 안내 둘 다에서 받는다
+    let brief = tool(app, fw, "pensieve_guide", json!({ "brief": true }))
+        .await
+        .unwrap();
+    let text = brief["text"].as_str().unwrap();
+    let offer = text.find("## 처음 설정 (제안)").expect("제안이 있다");
+    assert!(offer < text.find("## 안의 규칙").unwrap(), "맨 위에 둔다");
+    let full = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
+    assert_eq!(full["setup"], store::SETUP_OFFER);
+    assert!(full.get("rules_note").is_none());
+    let note = raw(app, fw, "server/discover", json!({})).await["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(note.contains("처음 설정 전"), "{note}");
+    let note = raw(app, fr, "server/discover", json!({})).await["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!note.contains("처음 설정 전"), "읽기 키에는 안내 줄이 없다");
+    let brief = tool(app, fr, "pensieve_guide", json!({ "brief": true }))
+        .await
+        .unwrap();
+    assert!(
+        brief["text"]
+            .as_str()
+            .unwrap()
+            .contains(store::SETUP_READ_ONLY)
+    );
+    let v = raw(
+        app,
+        fr,
+        "tools/call",
+        json!({ "name": "pensieve_setup", "arguments": { "action": "preview" } }),
+    )
+    .await;
+    assert_eq!(v["error"]["code"], -32602, "읽기 키에는 설정 도구가 없다");
+
+    // preview 는 쓰지 않는다
+    let pv = tool(app, fw, "pensieve_setup", json!({ "action": "preview" }))
+        .await
+        .unwrap();
+    let keys: Vec<&str> = pv["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(keys.len(), 11);
+    assert!(
+        pv["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["exists"] == false)
+    );
+    let allow = pv["claude_code"]["allow"].to_string();
+    assert!(allow.contains("pensieve_write"));
+    for no in ["pensieve_retire", "pensieve_forget", "pensieve_setup"] {
+        assert!(!allow.contains(no), "{no} 는 허용 목록에 넣지 않는다");
+    }
+    assert!(pv["claude_ai"].is_string());
+    let count = |user: &str| {
+        db::all(
+            &db::conn(),
+            "SELECT e.id FROM pv_entries e JOIN users u ON u.id = e.user_id WHERE u.username = ?",
+            params![user],
+        )
+        .unwrap()
+        .len()
+    };
+    assert_eq!(count("fresh"), 0);
+
+    // 잘못된 pick 은 아무것도 넣지 않는다
+    let e = err(tool(
+        app,
+        fw,
+        "pensieve_setup",
+        json!({ "action": "apply", "pick": ["d1", "x"] }),
+    )
+    .await);
+    assert!(e.contains("pick"), "{e}");
+    let e = err(tool(
+        app,
+        fw,
+        "pensieve_setup",
+        json!({ "action": "apply", "pick": [] }),
+    )
+    .await);
+    assert!(e.contains("pick"), "{e}");
+    assert_eq!(count("fresh"), 0);
+
+    // 고른 것만 넣고, 다시 넣으면 있는 것은 건너뛴다
+    let done = tool(
+        app,
+        fw,
+        "pensieve_setup",
+        json!({ "action": "apply", "pick": ["d1", "d7"] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["created"].as_array().unwrap().len(), 2);
+    assert_eq!(done["changed"].as_array().unwrap().len(), 2);
+    let id = done["created"][0]["id"].as_str().unwrap().to_string();
+    let got = tool(app, fw, "pensieve_get", json!({ "id": id }))
+        .await
+        .unwrap();
+    assert_eq!(got["kind"], "rule");
+    assert_eq!(got["subtype"], "must");
+    assert_eq!(got["basis"], "user");
+    assert_eq!(got["tags"], json!(["pensieve"]));
+    assert_eq!(got["props"]["setup"], "d1");
+    assert_eq!(got["sources"][0]["kind"], "user");
+    let due = pensieve::after_days(pensieve::today(), 365);
+    assert_eq!(got["review_due"], due);
+    assert_eq!(got["history"][0]["action"], "create");
+    let again = tool(app, fw, "pensieve_setup", json!({ "action": "apply" }))
+        .await
+        .unwrap();
+    assert_eq!(again["created"].as_array().unwrap().len(), 9);
+    assert_eq!(again["skipped"], json!(["d1", "d7"]));
+    assert_eq!(count("fresh"), 11);
+    let pv = tool(app, fw, "pensieve_setup", json!({ "action": "preview" }))
+        .await
+        .unwrap();
+    assert!(
+        pv["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["exists"] == true)
+    );
+
+    // 설정을 마치면 제안도 안내 줄도 없다. 규칙을 다 내려도 다시 묻지 않는다
+    let full = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
+    assert_eq!(full["rules"].as_array().unwrap().len(), 11);
+    assert!(full.get("setup").is_none());
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET status = 'retired' WHERE user_id = (SELECT id FROM users WHERE username = 'fresh')",
+        params![],
+    )
+    .unwrap();
+    let full = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
+    assert!(full.get("setup").is_none());
+    let note = raw(app, fw, "server/discover", json!({})).await["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!note.contains("처음 설정 전"));
+    let late = tool(app, fw, "pensieve_setup", json!({ "action": "decline" }))
+        .await
+        .unwrap();
+    assert_eq!(late["state"], "done", "마친 설정은 거절로 바뀌지 않는다");
+
+    // 거절하면 한 줄만 남고 쓰기는 없다. 그 뒤에도 원하면 설정된다
+    let no = tool(app, nw, "pensieve_setup", json!({ "action": "decline" }))
+        .await
+        .unwrap();
+    assert_eq!(no["state"], "declined");
+    assert_eq!(count("nope"), 0);
+    let brief = tool(app, nw, "pensieve_guide", json!({ "brief": true }))
+        .await
+        .unwrap();
+    let text = brief["text"].as_str().unwrap();
+    assert!(text.contains(store::SETUP_DECLINED_LINE) && !text.contains("(제안)"));
+    let note = raw(app, nw, "server/discover", json!({})).await["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!note.contains("처음 설정 전"));
+
+    // 거절만 한 계정도 내보내기에 남는다
+    let Ok(out) = store::export(&db::conn()) else {
+        panic!("내보내기 실패")
+    };
+    assert!(
+        out.iter()
+            .any(|(k, v)| k.ends_with("/setup.jsonl") && v.contains("declined")),
+        "{:?}",
+        out.keys().collect::<Vec<_>>()
+    );
+
+    // 이 계정(시험의 주 계정)은 아직 묻지 않은 상태 그대로다
+    let full = tool(app, mine_w, "pensieve_guide", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(full["setup"], store::SETUP_OFFER);
+}
+
 // DB 연결이 프로세스에 하나라 서버를 쓰는 시험은 함수 하나로 이어서 본다
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pensieve_tools() {
@@ -396,7 +604,12 @@ async fn pensieve_tools() {
     let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
     assert!(guide["guide"].as_str().unwrap().contains("## 관계"));
     assert_eq!(guide["rules"], json!([]));
-    assert!(guide["rules_note"].is_string());
+    assert_eq!(
+        guide["setup"],
+        store::SETUP_READ_ONLY,
+        "읽기 키는 설정할 수 없다"
+    );
+    setup_flow(&app, w).await;
 
     // 필수 칸과 종류별 검사
     let e = err(tool(&app, w, "pensieve_write", json!({ "title": "x" })).await);
@@ -640,7 +853,10 @@ async fn pensieve_tools() {
     let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
     assert_eq!(guide["rules"][0]["id"], rule);
     assert!(guide["rules"][0]["text"].as_str().unwrap().contains("misc"));
-    assert!(guide.get("rules_note").is_none());
+    assert!(
+        guide.get("setup").is_none(),
+        "안의 규칙이 있으면 묻지 않는다"
+    );
 
     // 경보와 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
     let alert = json!({
@@ -1361,7 +1577,11 @@ async fn pensieve_tools() {
             "u1/links.jsonl",
             "u2/cursors.jsonl",
             "u2/entries.jsonl",
-            "u2/history.jsonl"
+            "u2/history.jsonl",
+            "u3/entries.jsonl",
+            "u3/history.jsonl",
+            "u3/setup.jsonl",
+            "u4/setup.jsonl"
         ]
     );
     let entries = git(&remote, &["show", "pensieve:u1/entries.jsonl"]);

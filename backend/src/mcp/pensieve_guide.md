@@ -59,6 +59,7 @@
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
 - `pensieve_extend` 는 사용자가 아직 맞다고 했을 때 기한을 늘린다.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.
+- `pensieve_setup` 은 안의 규칙이 없는 계정의 처음 설정이다. `preview` 로 기본 안의 규칙 문구와 AI 도구에 붙일 글을 받아 사용자에게 보이고, 사용자가 고른 것만 `apply`(pick), 하지 않기로 하면 `decline`. 묻기 전에 부르지 않는다. 결과의 `setup` 이 있으면 그 글을 따른다.
 - `pensieve_cursor`, `pensieve_cursor_set` 은 슬랙 채널 같은 출처의 마지막으로 읽은 지점(예: source `slack:<워크스페이스>/<채널>`, at 은 마지막 메시지 ts).
 - 모든 쓰기는 이력에 키 이름과 함께 남는다. 쓰기마다 `reason` 을 짧게 적는다.
 

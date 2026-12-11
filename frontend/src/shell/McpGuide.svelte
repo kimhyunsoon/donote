@@ -3,6 +3,7 @@
   import menuShot from '../assets/mcp/claude-menu.webp';
   import urlShot from '../assets/mcp/claude-url.webp';
   import Segmented from '../ui/Segmented.svelte';
+  import { SETUP_ASK } from '../lib/pensieve';
   import CopyField from './CopyField.svelte';
 
   // AI 에 키를 등록하는 순서. 키를 모르면 넣을 자리만 보인다
@@ -20,6 +21,8 @@
   }
 
   const address = `${location.origin}/api/mcp`;
+  /** Pensieve 처음 설정을 AI 에게 부탁하는 첫 문장 */
+  const firstAsk: Step = { text: 'Pensieve 를 처음 쓰면 AI 에게 이 문장을 말해 기본 설정을 받아요', copy: { label: '첫 문장', value: SETUP_ASK } };
   const key = $derived(secret ?? '<키>');
 
   let client = $state<Client>('claude');
@@ -31,11 +34,13 @@
         { text: '서버 URL 에 아래 주소를 넣고 계속', copy: { label: '서버 주소', value: address }, image: urlShot, width: 560 },
         { text: '이름은 donote, 로그인 방식은 API 키. API 키 칸에 만든 키를 붙여 넣고 추가. 전송 방식은 Authorization: Bearer 그대로', image: keyShot, width: 560 },
         { text: '추가한 커넥터는 Claude 데스크톱과 모바일 앱에도 그대로 보임. 키를 바꿀 때는 커넥터를 제거하고 다시 추가' },
+        firstAsk,
       ];
     }
     return [
       { text: '터미널에서 아래 명령 실행', copy: { label: '연결 명령', value: `claude mcp add --transport http donote ${address} --header "Authorization: Bearer ${key}"`, mono: true } },
       { text: 'Claude Code 를 다시 열고 /mcp 에서 donote 연결 확인' },
+      firstAsk,
     ];
   });
 </script>
