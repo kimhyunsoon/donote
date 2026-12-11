@@ -1,10 +1,12 @@
-//! 받기. WebView2 가 정한 다운로드 폴더에 받고, 시작과 끝을 페이지에 알린다.
+//! 받기. 다운로드 폴더에 받고, 시작과 끝을 페이지에 알린다.
 //! 페이지는 받은 파일의 경로를 모르고 번호로만 열기를 부탁한다.
+//! 리눅스는 앱 창으로 파일을 보이지 않고 캐시 폴더에 받아 기본 앱으로 연다.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::thread;
+#[cfg(windows)]
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -21,12 +23,20 @@ struct Download {
     /// 끝나고 파일이 남았을 때만 있다.
     path: Option<PathBuf>,
     done: bool,
+    /// 받은 뒤 기본 앱으로 열 것. 페이지의 받기 화면에 알리지 않는다.
+    open: bool,
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static LIST: Mutex<Vec<Download>> = Mutex::new(Vec::new());
+/// 받아서 열기로 한 주소. 받기가 시작되면 빠진다.
+static TO_OPEN: Mutex<Vec<Url>> = Mutex::new(Vec::new());
+/// 열려고 받은 파일을 두는 캐시 안의 폴더.
+const OPEN_DIR: &str = "open";
 const KEEP: usize = 30;
+#[cfg(windows)]
 const WATCH_EVERY: Duration = Duration::from_millis(700);
+#[cfg(windows)]
 /// 이보다 오래 걸리는 받기는 끝을 알리지 못한다. 파일은 그대로 받아진다.
 const WATCH_LIMIT: Duration = Duration::from_secs(6 * 60 * 60);
 
@@ -60,6 +70,8 @@ fn tell(webview: &Webview, value: serde_json::Value, then: impl Fn(bool) + Send 
 pub fn event(webview: &Webview, event: DownloadEvent) {
     match event {
         DownloadEvent::Requested { url, destination } => {
+            let open = take_to_open(&url);
+            place(webview, destination, open);
             note(|| {
                 format!(
                     "받기 시작 {}: {url} -> {}",
@@ -77,15 +89,20 @@ pub fn event(webview: &Webview, event: DownloadEvent) {
                     url,
                     path: None,
                     done: false,
+                    open,
                 });
                 let extra = list.len().saturating_sub(KEEP);
                 list.drain(..extra);
+            }
+            if open {
+                return;
             }
             tell(
                 webview,
                 json!({ "id": id, "state": "start", "name": name, "path": path }),
                 |_| {},
             );
+            #[cfg(windows)]
             watch(webview.clone(), id, destination.clone());
         }
         DownloadEvent::Finished { url, path, success } => {
@@ -103,9 +120,87 @@ pub fn event(webview: &Webview, event: DownloadEvent) {
     }
 }
 
+fn take_to_open(url: &Url) -> bool {
+    let Ok(mut list) = TO_OPEN.lock() else {
+        return false;
+    };
+    match list.iter().position(|u| u == url) {
+        Some(at) => {
+            list.remove(at);
+            true
+        }
+        None => false,
+    }
+}
+
+/// WebKitGTK 는 받을 자리를 실행한 폴더 기준으로 주므로 다운로드 폴더나 캐시 폴더로 옮긴다.
+/// WebView2 는 사용자의 다운로드 폴더를 주므로 열 파일만 옮긴다. 같은 이름이 있으면 ` (1)` 을 붙인다.
+fn place(webview: &Webview, destination: &mut PathBuf, open: bool) {
+    if cfg!(windows) && !open {
+        return;
+    }
+    let paths = webview.app_handle().path();
+    let dir = if open {
+        paths.app_cache_dir().map(|d| d.join(OPEN_DIR))
+    } else {
+        // 사용자 폴더 설정(user-dirs.dirs)이 없으면 다운로드 폴더를 몰라 집의 Downloads 를 쓴다.
+        paths
+            .download_dir()
+            .or_else(|_| paths.home_dir().map(|d| d.join("Downloads")))
+    };
+    let (Ok(dir), Some(name)) = (dir, destination.file_name().map(|n| n.to_owned())) else {
+        return;
+    };
+    let _ = std::fs::create_dir_all(&dir);
+    let name = Path::new(&name);
+    let stem = name
+        .file_stem()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let ext = name
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    let mut path = dir.join(name);
+    let mut n = 1;
+    while path.exists() {
+        path = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    *destination = path;
+}
+
+#[cfg(not(windows))]
+/// 앱 창 대신 기본 앱으로 열 파일을 주 창에서 받기 시작한다.
+pub fn open_outside(app: &tauri::AppHandle, url: &Url) -> bool {
+    let Some(main) = app.get_webview_window("main") else {
+        return false;
+    };
+    let Ok(href) = serde_json::to_string(url.as_str()) else {
+        return false;
+    };
+    if let Ok(mut list) = TO_OPEN.lock() {
+        list.push(url.clone());
+    }
+    main.eval(format!(
+        "(function (h) {{ var a = document.createElement('a'); a.href = h; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }})({href})"
+    ))
+    .is_ok()
+}
+
+#[cfg(not(windows))]
+/// 지난 실행에서 열려고 받은 파일을 지운다. 연 앱은 이미 읽었다.
+pub fn clear_opened(app: &tauri::AppHandle) {
+    if let Ok(dir) = app.path().app_cache_dir() {
+        let _ = std::fs::remove_dir_all(dir.join(OPEN_DIR));
+    }
+}
+
 /// WebView2 가 끝을 알리지 않을 때가 있어 받을 자리를 지켜본다.
 /// 받는 동안은 다른 이름에 쓰다가 끝나면 이 이름으로 옮기므로, 파일이 생기고 크기가 그대로면 끝난 것이다.
 /// 이름만 미리 잡아 둔 빈 파일은 끝으로 보지 않는다.
+#[cfg(windows)]
 fn watch(webview: Webview, id: u32, path: PathBuf) {
     thread::spawn(move || {
         let started = Instant::now();
@@ -130,6 +225,7 @@ fn watch(webview: Webview, id: u32, path: PathBuf) {
     });
 }
 
+#[cfg(windows)]
 fn is_done(id: u32) -> bool {
     LIST.lock()
         .map(|list| list.iter().any(|d| d.id == id && d.done))
@@ -142,11 +238,21 @@ fn finish(webview: &Webview, id: u32, path: Option<PathBuf>, success: bool) {
         let found = list.iter_mut().find(|d| d.id == id && !d.done)?;
         found.done = true;
         found.path = path.clone();
-        Some(found.url.clone())
+        Some((found.url.clone(), found.open))
     });
-    let Some(url) = found else {
+    let Some((url, open)) = found else {
         return;
     };
+    if open {
+        if let Some(path) = path {
+            let app = webview.app_handle().clone();
+            thread::spawn(move || {
+                let result = app.opener().open_path(path.to_string_lossy(), None::<&str>);
+                note(|| format!("받아서 열기 {id}: {result:?}"));
+            });
+        }
+        return;
+    }
     let value = json!({
         "id": id,
         "state": if success { "done" } else { "fail" },

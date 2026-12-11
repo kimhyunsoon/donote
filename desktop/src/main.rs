@@ -35,6 +35,9 @@ const HIDDEN_ARG: &str = "--hidden";
 /// 시험 빌드에서 이 인자로 시작하면 트레이를 누르지 않아도 자동 시험을 돌린다.
 #[cfg(feature = "autotest")]
 const AUTOTEST_ARG: &str = "--autotest";
+/// 시험 빌드에서 `--autotest-save=<주소>` 로 시작하면 그 주소를 받아 본다.
+#[cfg(feature = "autotest")]
+const AUTOTEST_SAVE_ARG: &str = "--autotest-save=";
 
 /// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
 pub fn window_state_flags() -> StateFlags {
@@ -87,6 +90,8 @@ fn main() {
             let app = app.handle();
             #[cfg(windows)]
             settings::autostart_first_run(app);
+            #[cfg(not(windows))]
+            downloads::clear_opened(app);
             main_window(app)?;
             tray(app)?;
             if !hidden {
@@ -95,6 +100,7 @@ fn main() {
             update::watch(app);
             #[cfg(feature = "autotest")]
             {
+                autotest::watch_page(app.clone());
                 links::note(|| format!("앱 시작, 숨은 채 {hidden}"));
                 autotest::watch_clock();
                 if hidden {
@@ -102,6 +108,11 @@ fn main() {
                 }
                 if std::env::args().any(|arg| arg == AUTOTEST_ARG) {
                     autotest::start_later(app.clone());
+                }
+                if let Some(url) = std::env::args()
+                    .find_map(|arg| arg.strip_prefix(AUTOTEST_SAVE_ARG).map(str::to_string))
+                {
+                    autotest::save_later(app.clone(), url);
                 }
             }
             Ok(())
@@ -115,6 +126,8 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     let builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
+    #[cfg(feature = "autotest")]
+    let builder = builder.initialization_script(autotest::CAPTURE);
     let window = links::guard(app, builder).build()?;
     let handle = app.clone();
     window.on_window_event(move |event| {

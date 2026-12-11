@@ -17,10 +17,43 @@ static HIDDEN_START: Mutex<Option<HiddenStart>> = Mutex::new(None);
 static HIDDEN_PENDING: AtomicBool = AtomicBool::new(false);
 /// 새 창 요청, 막은 이동, 받기, 알림 기록. 결과표 끝에 붙인다.
 static LINKS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// 기록을 이어 쓰는 파일. 결과표를 기다리지 않고 볼 수 있다.
+static LOG: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+/// 페이지 기록을 가져오는 간격.
+const PAGE_EVERY: Duration = Duration::from_secs(2);
 const LINKS_KEEP: usize = 300;
 /// 시계를 보는 간격과, 이보다 크게 건너뛰면 절전이나 멈춤으로 보는 기준.
 const CLOCK_EVERY: Duration = Duration::from_secs(5);
 const CLOCK_JUMP: Duration = Duration::from_secs(60);
+
+/// 끌어 놓기와 붙여 넣기 때 페이지가 받은 것을 남긴다. 페이지마다 처음 읽힐 때 붙는다.
+pub const CAPTURE: &str = r#"(function () {
+  if (window.__donoteCapture) return;
+  window.__donoteCapture = [];
+  var seen = {};
+  var describe = function (e, phase) {
+    var dt = e.dataTransfer || e.clipboardData;
+    var items = [];
+    if (dt && dt.items) for (var i = 0; i < dt.items.length; i++) items.push(dt.items[i].kind + ':' + dt.items[i].type);
+    var files = [];
+    if (dt && dt.files) for (var j = 0; j < dt.files.length; j++) files.push(dt.files[j].name + '(' + dt.files[j].size + ')');
+    var t = e.target;
+    window.__donoteCapture.push(phase + ' ' + e.type + ' types=' + (dt ? JSON.stringify(Array.prototype.slice.call(dt.types || [])) : 'none') +
+      ' items=' + JSON.stringify(items) + ' files=' + JSON.stringify(files) + ' prevented=' + e.defaultPrevented +
+      ' target=' + (t && t.tagName ? t.tagName.toLowerCase() + (t.className && typeof t.className === 'string' ? '.' + t.className.split(' ')[0] : '') : String(t)));
+    if (window.__donoteCapture.length > 50) window.__donoteCapture.shift();
+  };
+  ['dragenter', 'drop', 'paste'].forEach(function (type) {
+    window.addEventListener(type, function (e) { describe(e, '앞'); }, true);
+    window.addEventListener(type, function (e) { describe(e, '뒤'); }, false);
+  });
+  window.addEventListener('dragover', function (e) {
+    var key = (e.dataTransfer ? Array.prototype.slice.call(e.dataTransfer.types || []).join(',') : '') + e.defaultPrevented;
+    if (seen[key]) return;
+    seen[key] = true;
+    describe(e, '뒤');
+  }, false);
+})();"#;
 
 const SETTLE: Duration = Duration::from_millis(1500);
 /// 숨은 창에서 타이머가 도는지 볼 때 기다리는 시간.
@@ -161,6 +194,23 @@ const PANEL: &str = r#"(function (text, final) {
     return String(e);
   }
 })"#;
+
+/// 시작 인자 `--autotest-save=<주소>` 로 그 주소를 받기로 받아 본다. 받은 자리는 기록에 남는다.
+pub fn save_later(app: AppHandle, url: String) {
+    thread::spawn(move || {
+        thread::sleep(HIDDEN_START_WAIT);
+        let Some(main) = app.get_webview_window("main") else {
+            return;
+        };
+        let Ok(href) = serde_json::to_string(&url) else {
+            return;
+        };
+        note(format!("받기 시험 {url}"));
+        let _ = main.eval(format!(
+            "(function (h) {{ var a = document.createElement('a'); a.href = h; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }})({href})"
+        ));
+    });
+}
 
 /// 시작 인자로 부른 자동 시험. 페이지가 읽힐 때를 기다렸다가 돌린다.
 pub fn start_later(app: AppHandle) {
@@ -595,9 +645,43 @@ pub fn watch_clock() {
     });
 }
 
+/// 기록 파일을 정하고 페이지의 끌어 놓기와 붙여 넣기 기록을 주기적으로 가져온다.
+pub fn watch_page(app: AppHandle) {
+    if let Ok(dir) = app.path().app_local_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = LOG.set(dir.join("notes.txt"));
+    }
+    thread::spawn(move || loop {
+        thread::sleep(PAGE_EVERY);
+        let Some(main) = app.get_webview_window("main") else {
+            continue;
+        };
+        if let Value::Array(lines) = eval(
+            &main,
+            "window.__donoteCapture ? window.__donoteCapture.splice(0) : []",
+        ) {
+            for line in lines {
+                if let Value::String(line) = line {
+                    note(format!("페이지 {line}"));
+                }
+            }
+        }
+    });
+}
+
 /// 링크와 받기 처리에서 일어난 일을 시각과 함께 남긴다.
 pub fn note(line: String) {
     let line = format!("{} {line}", platform::local_time());
+    if let Some(path) = LOG.get() {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path)
+        {
+            let _ = writeln!(file, "{line}");
+        }
+    }
     if let Ok(mut links) = LINKS.lock() {
         links.push(line);
         let extra = links.len().saturating_sub(LINKS_KEEP);

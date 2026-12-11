@@ -68,6 +68,14 @@ pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
                 open_outside(&new_app, &url);
                 return NewWindowResponse::Deny;
             }
+            // WebKitGTK 의 내장 뷰어 대신 사용자가 정한 앱으로 연다.
+            #[cfg(not(windows))]
+            if url.path().starts_with("/api/files/")
+                && crate::downloads::open_outside(&new_app, &url)
+            {
+                note(|| format!("새 창 대신 받아서 엶: {url}"));
+                return NewWindowResponse::Deny;
+            }
             match child(&new_app, features) {
                 Ok(window) => {
                     note(|| format!("새 창 {}: {url}", window.label()));
