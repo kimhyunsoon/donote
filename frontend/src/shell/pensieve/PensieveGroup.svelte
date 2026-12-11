@@ -26,6 +26,12 @@
   @media (hover: hover) {
     .go:hover { background: var(--edge); }
   }
+  /* 다크는 테두리가 바탕에 묻히므로 놓인 자리보다 어둡게 깔아 단추로 보이게 한다. 사이드바와 시트의 바탕이 달라 검정을 겹친다 */
+  :global(:root[data-theme='dark']) .go { background: rgb(0 0 0 / 0.2); }
+  :global(:root[data-theme='dark']) .here { background: rgb(0 0 0 / 0.32); }
+  @media (hover: hover) {
+    :global(:root[data-theme='dark']) .go:hover { background: rgb(0 0 0 / 0.32); }
+  }
   @media (pointer: coarse) {
     .go { min-height: 44px; }
   }
