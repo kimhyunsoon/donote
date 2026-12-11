@@ -11,16 +11,12 @@ services:
       - /etc/donote/backend.env
     environment:
       DATA_DIR: /data
-      WORK_DIR: /work
-      AGENT_URL: http://donote-agent:4448
       BACKUP_SSH_DIR: /backup
       # 1MB 넘는 할당은 따로 받아 다 쓰면 바로 돌려준다
       MALLOC_MMAP_THRESHOLD_: "1048576"
       # 스레드마다 메모리 묶음을 따로 두면 몰린 요청 뒤에 돌려주지 않고 남는다
       MALLOC_ARENA_MAX: "4"
-    # 실행기 사본의 주인을 바꾸고 그 사본을 다시 고치는 데 필요한 것만 둔다
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     security_opt:
       - no-new-privileges:true
     mem_limit: 1g
@@ -29,8 +25,6 @@ services:
     pids_limit: 1024
     volumes:
       - /root/workspace/donote-data:/data
-      # 실행기와 같은 절대 경로로 봐야 한다
-      - /root/workspace/donote-work:/work
       - /etc/donote/backup:/backup:ro
     # 공인 DNS 를 쓴다
     dns: [1.1.1.1, 8.8.8.8]
@@ -38,39 +32,6 @@ services:
       - "4446"
     networks:
       - gateway
-      - agent
-
-  # claude 를 실행한다
-  agent:
-    build:
-      context: ../backend
-      target: agent
-    container_name: donote-agent
-    restart: unless-stopped
-    env_file:
-      - /etc/donote/agent.env
-    environment:
-      WORK_DIR: /work
-      TZ: Asia/Seoul
-    init: true
-    read_only: true
-    tmpfs:
-      - /tmp:size=256m,mode=1777
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
-    mem_limit: 2g
-    memswap_limit: 2g
-    pids_limit: 256
-    stop_grace_period: 20s
-    volumes:
-      - /root/workspace/donote-work:/work
-      - /root/workspace/donote-claude:/claude
-    dns: [1.1.1.1, 8.8.8.8]
-    expose:
-      - "4448"
-    networks:
-      - agent
 
   frontend:
     build: ../frontend
@@ -90,7 +51,3 @@ services:
 networks:
   gateway:
     external: true
-  # firewall.sh 가 이 브리지 이름을 쓴다
-  agent:
-    driver_opts:
-      com.docker.network.bridge.name: br-donote

@@ -880,7 +880,7 @@ fn repo_commits_and_reads() {
     let mut docs = valid();
     docs.insert("/pages/p_new.jsonl".into(), HEAD.into());
     let first = repo
-        .commit(None, &docs, Author::Claude, "처음\n\n작업 1")
+        .commit(None, &docs, Author::Manual, "처음")
         .unwrap()
         .unwrap();
     let s = repo.snapshot().unwrap();
@@ -909,7 +909,7 @@ fn repo_commits_and_reads() {
     assert!(!dir.join("pages/p_new.jsonl").exists());
     assert_eq!(
         git(&dir, &["log", "--format=%an/%cn/%s", "main"]),
-        "manual/manual/지움\nclaude/claude/처음\n"
+        "manual/manual/지움\nmanual/manual/처음\n"
     );
 
     // 다시 열어도 그대로다

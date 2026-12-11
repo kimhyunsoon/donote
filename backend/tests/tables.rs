@@ -149,7 +149,7 @@ fn reset() {
         .map(|(p, t)| (p.to_string(), t.to_string()))
         .collect();
     store::repo()
-        .commit(s.commit.as_deref(), &docs, Author::Claude, "처음")
+        .commit(s.commit.as_deref(), &docs, Author::Manual, "처음")
         .unwrap();
 }
 

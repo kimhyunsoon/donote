@@ -2,7 +2,6 @@ pub mod auth;
 pub mod backup;
 pub mod diag;
 pub mod files;
-pub mod jobs;
 pub mod mcp;
 pub mod notices;
 pub mod pages;
@@ -20,7 +19,6 @@ pub fn build() -> Routes {
     auth::register(&mut r);
     backup::register(&mut r);
     pages::register(&mut r);
-    jobs::register(&mut r);
     notices::register(&mut r);
     diag::register(&mut r);
     // 파일 하나와 multipart 머리에 여유를 둔다

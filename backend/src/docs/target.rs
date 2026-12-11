@@ -14,10 +14,6 @@ pub enum Target {
     Bad,
 }
 
-pub struct Link {
-    pub target: Target,
-}
-
 /// 링크 주소 읽기
 pub fn of(dest: &str) -> Target {
     if dest.starts_with('#') {

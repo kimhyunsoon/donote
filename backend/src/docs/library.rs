@@ -192,32 +192,6 @@ impl Snapshot {
         }
     }
 
-    /// `paths` 를 `files` 의 것으로 바꾼 다른 커밋. `files` 에 없는 경로는 없는 것이다
-    pub fn replaced(
-        &self,
-        commit: Option<String>,
-        paths: &BTreeSet<String>,
-        files: Tree,
-    ) -> Snapshot {
-        let mut next = self.at(commit);
-        for p in paths {
-            next.docs.remove(p);
-        }
-        next.other.retain(|p| !paths.contains(p));
-        for (path, bytes) in files {
-            let text = bytes.and_then(|b| String::from_utf8(b).ok());
-            match (paths::split(&path), text) {
-                (Some((kind, id)), Some(text)) => {
-                    let doc = Doc::new(kind, id, text);
-                    next.docs.insert(path, Arc::new(doc));
-                }
-                _ => next.other.push(path),
-            }
-        }
-        next.other.sort();
-        next
-    }
-
     /// 글이 다른 문서의 경로. 한쪽에만 있는 것도 든다
     pub fn differ_from(&self, other: &Snapshot) -> BTreeSet<String> {
         let same = |a: &Arc<Doc>, b: &Arc<Doc>| Arc::ptr_eq(a, b) || a.text == b.text;

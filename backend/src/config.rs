@@ -8,8 +8,6 @@ use crate::core::webpush::Vapid;
 const PORT: u16 = 4446;
 pub const HOST: &str = "0.0.0.0";
 
-const AGENT_URL: &str = "http://127.0.0.1:4448";
-const JOB_SECONDS: u64 = 600;
 const COMMIT_SECONDS: u64 = 30;
 const SOCKET_SECONDS: u64 = 30;
 const MENTION_MS: u64 = 5000;
@@ -21,13 +19,6 @@ pub struct Config {
     pub session_secret: String,
     pub initial_username: Option<String>,
     pub initial_password: Option<String>,
-    pub agent_url: String,
-    /// 실행기와 함께 쓰는 비밀값. 없으면 요청을 처리하지 못한다
-    pub agent_token: Option<String>,
-    /// 실행기와 함께 보는 문서 사본의 자리
-    pub work_dir: String,
-    /// 작업 하나의 시간 제한(초)
-    pub job_seconds: u64,
     /// 편집이 이만큼(초) 멈추면 커밋한다
     pub commit_seconds: u64,
     /// 소켓이 이어져 있는지 이만큼(초)마다 확인한다
@@ -54,14 +45,6 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         session_secret: c::load_secret_file(&data_dir, ".session-secret", 48),
         initial_username: c::env_nonempty("INITIAL_USERNAME"),
         initial_password: c::env_nonempty("INITIAL_PASSWORD"),
-        agent_url: c::env_nonempty("AGENT_URL").unwrap_or_else(|| AGENT_URL.into()),
-        agent_token: c::env_nonempty("AGENT_TOKEN"),
-        work_dir: absolute(
-            c::env_nonempty("WORK_DIR").unwrap_or_else(|| format!("{data_dir}/work")),
-        ),
-        job_seconds: c::env_nonempty("JOB_SECONDS")
-            .and_then(|s| s.parse().ok())
-            .unwrap_or(JOB_SECONDS),
         commit_seconds: c::env_nonempty("COMMIT_SECONDS")
             .and_then(|s| s.parse().ok())
             .unwrap_or(COMMIT_SECONDS),
@@ -88,12 +71,4 @@ fn vapid() -> Option<Vapid> {
         private_key: c::env_nonempty("VAPID_PRIVATE_KEY")?,
         subject: c::env_nonempty("VAPID_SUBJECT")?,
     })
-}
-
-/// 실행기가 알려 주는 경로와 견줄 수 있게 한다
-fn absolute(path: String) -> String {
-    match std::path::absolute(&path) {
-        Ok(p) => p.to_string_lossy().into_owned(),
-        Err(_) => path,
-    }
 }

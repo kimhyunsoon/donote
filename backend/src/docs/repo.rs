@@ -14,14 +14,12 @@ const BRANCH: &str = "refs/heads/main";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Author {
     Manual,
-    Claude,
 }
 
 impl Author {
     fn ident(self) -> &'static str {
         match self {
             Author::Manual => "manual <manual@donote>",
-            Author::Claude => "claude <claude@donote>",
         }
     }
 }
@@ -192,38 +190,6 @@ impl Repo {
         check_id(commit)?;
         let files = self.read(commit)?;
         Ok(Snapshot::new(Some(commit.to_string()), files))
-    }
-
-    /// 다른 커밋의 문서 전체. `near` 와 그 커밋 사이에 다른 문서만 읽는다
-    pub fn snapshot_near(&self, near: &Snapshot, commit: &str) -> Result<Snapshot> {
-        check_id(commit)?;
-        let Some(from) = near.commit.as_deref() else {
-            return self.snapshot_at(commit);
-        };
-        if from == commit {
-            return Ok(near.at(Some(commit.to_string())));
-        }
-        let paths = self.differ(from, commit)?;
-        let files = if paths.is_empty() {
-            Tree::new()
-        } else {
-            let list: Vec<&str> = paths.iter().map(String::as_str).collect();
-            self.read_some(commit, &list)?
-        };
-        Ok(near.replaced(Some(commit.to_string()), &paths, files))
-    }
-
-    /// 두 커밋에서 내용이 다른 경로
-    pub fn differ(&self, a: &str, b: &str) -> Result<BTreeSet<String>> {
-        check_id(a)?;
-        check_id(b)?;
-        let out = self.git(&["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b])?;
-        Ok(out
-            .split(|c| *c == 0)
-            .filter_map(|p| std::str::from_utf8(p).ok())
-            .filter(|p| !p.is_empty())
-            .map(|p| format!("/{p}"))
-            .collect())
     }
 
     /// 앞 커밋. 첫 커밋이면 None

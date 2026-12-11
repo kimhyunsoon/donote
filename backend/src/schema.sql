@@ -27,49 +27,6 @@ CREATE TABLE IF NOT EXISTS pending (
   at   INTEGER                            -- 마지막으로 고친 때(초)
 );
 
--- 프롬프트로 이어지는 대화
-CREATE TABLE IF NOT EXISTS threads (
-  id                INTEGER PRIMARY KEY,
-  title             TEXT NOT NULL,
-  claude_session_id TEXT,                 -- 이어 갈 수 없으면 NULL 이고 다음 요청이 새로 시작한다
-  last_commit       TEXT,                 -- 마지막 요청이 본 문서의 커밋
-  created_at        TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at        TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-CREATE TABLE IF NOT EXISTS jobs (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  thread_id   INTEGER NOT NULL REFERENCES threads(id),
-  user_id     INTEGER,                    -- 요청한 사용자
-  prompt      TEXT NOT NULL,              -- 글자만
-  c           TEXT,                       -- JSON 글 조각
-  page        TEXT,                       -- 요청한 페이지, 모든 페이지면 NULL
-  block       TEXT,                       -- 요청을 적은 블럭. AI 창의 요청이면 NULL
-  -- queued, running, done, conflict, failed, cancelled, reverted
-  status      TEXT NOT NULL DEFAULT 'queued',
-  reply       TEXT,
-  refs        TEXT NOT NULL DEFAULT '[]', -- JSON [페이지 id]
-  base_commit TEXT,
-  "commit"    TEXT,                       -- 바뀐 것이 없으면 NULL
-  kept        INTEGER NOT NULL DEFAULT 0, -- 그사이 사용자가 고쳐 그대로 둔 곳
-  error       TEXT,                       -- 화면에 그대로 보이는 문구
-  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-  started_at  TEXT,
-  finished_at TEXT
-);
-CREATE INDEX IF NOT EXISTS jobs_thread ON jobs (thread_id);
-CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status);
-
--- 진행 화면에 보이는 문구
-CREATE TABLE IF NOT EXISTS job_events (
-  id     INTEGER PRIMARY KEY,
-  job_id INTEGER NOT NULL REFERENCES jobs(id),
-  seq    INTEGER NOT NULL,
-  kind   TEXT NOT NULL,
-  text   TEXT NOT NULL,
-  UNIQUE (job_id, seq)
-);
-
 -- 멘션과 리마인더 알림. place 는 블럭 id 이거나 '표 행 열' 이다
 CREATE TABLE IF NOT EXISTS notices (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -148,12 +105,6 @@ CREATE TABLE IF NOT EXISTS visits (
   page    TEXT NOT NULL,
   at      INTEGER NOT NULL,               -- ms
   PRIMARY KEY (user_id, page)
-);
-
--- 요청이 Claude 로그인 문제로 실패한 때 (한 줄). 요청이 다시 Claude 를 통과하면 지운다
-CREATE TABLE IF NOT EXISTS claude_login (
-  id INTEGER PRIMARY KEY CHECK (id = 1),
-  at TEXT NOT NULL
 );
 
 -- 로그인 없이 읽는 페이지 주소. 끄면 줄을 지우고 다시 켜면 새 주소다

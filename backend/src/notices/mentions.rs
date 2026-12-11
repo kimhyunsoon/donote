@@ -15,8 +15,6 @@ const LONGEST: i64 = 60_000;
 #[derive(Clone, Copy)]
 pub enum Change {
     By(Option<i64>),
-    /// 되돌린 것이라 돌아온 멘션을 알리지 않는다
-    Back,
 }
 
 /// 저장하기 전과 뒤에 바뀐 문서의 멘션
@@ -80,7 +78,6 @@ pub fn saved(before: &Snapshot, after: &Snapshot, change: Change) -> Result<()> 
                 // 자기 자신을 부른 것은 알리지 않는다
                 Change::By(by) if by == Some(m.user) => insert(by, None, None)?,
                 Change::By(by) => insert(by, Some(now + wait), Some(now + LONGEST))?,
-                Change::Back => insert(None, None, None)?,
             };
         }
         Ok(())

@@ -351,18 +351,6 @@ fn parsed(docs: &Docs) -> BTreeMap<&str, Parsed> {
         .collect()
 }
 
-/// 문서가 가리키는 파일
-pub fn files_in(docs: &Docs) -> HashSet<String> {
-    parsed(docs)
-        .into_values()
-        .flat_map(|p| p.refs)
-        .filter_map(|r| match r.target {
-            Target::File(id) => Some(id),
-            _ => None,
-        })
-        .collect()
-}
-
 /// 사람이 같은 항목으로 알아보는 값: 블럭은 글, 행은 첫 내용 열(없으면 첫 열)
 fn name_of(p: &Parsed, item: &Object) -> Option<String> {
     let key = match &p.body {

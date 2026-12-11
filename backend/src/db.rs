@@ -24,18 +24,6 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "files")?.iter().any(|n| n == "unused_at") {
         db::exec(&c, "ALTER TABLE files ADD COLUMN unused_at TEXT")?;
     }
-    let jobs = db::columns(&c, "jobs")?;
-    for (name, kind) in [
-        ("user_id", "INTEGER"),
-        ("c", "TEXT"),
-        ("page", "TEXT"),
-        ("block", "TEXT"),
-        ("kept", "INTEGER NOT NULL DEFAULT 0"),
-    ] {
-        if !jobs.iter().any(|n| n == name) {
-            db::exec(&c, &format!("ALTER TABLE jobs ADD COLUMN {name} {kind}"))?;
-        }
-    }
     if !db::columns(&c, "users")?.iter().any(|n| n == "name") {
         db::exec(
             &c,
@@ -46,5 +34,11 @@ pub fn migrate() -> Result<()> {
         db::exec(&c, "ALTER TABLE users ADD COLUMN emoji TEXT")?;
     }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
+    // 쓰지 않는 표. 가리키는 쪽부터 지운다
+    db::exec(
+        &c,
+        "DROP TABLE IF EXISTS job_events; DROP TABLE IF EXISTS jobs; \
+         DROP TABLE IF EXISTS threads; DROP TABLE IF EXISTS claude_login",
+    )?;
     Ok(())
 }

@@ -160,7 +160,7 @@ async fn told(ws: &mut Ws, time: Duration) -> Option<Value> {
         };
         if let Message::Text(t) = m {
             let v: Value = serde_json::from_str(&t).unwrap();
-            if v.get("notice").is_some() || v.get("job").is_some() {
+            if v.get("notice").is_some() {
                 return Some(v);
             }
         }
@@ -437,10 +437,8 @@ async fn moved(a: &Device, b: &Device) {
         (&list[0]["page"], &list[0]["spot"], &list[0]["text"]),
         (&json!("p_a"), &Value::Null, &json!("전혀 다른 글 @other!"))
     );
-    // 되돌린 커밋으로 돌아온 것은 알리지 않고, AI 의 결과는 알린다
+    // 화면 밖에서 바로 커밋한 것도 알린다
     let n = b.list().await.0.len();
-    commit("b_r", Change::Back);
-    b.still(n).await;
     commit("b_ai", Change::By(Some(1)));
     let list = b.until(n + 1).await;
     assert_eq!(
@@ -457,7 +455,7 @@ fn commit(id: &str, change: Change) {
     let text = now.docs[&path].text.clone()
         + &format!("{{\"id\":\"{id}\",\"t\":\"text\",\"c\":[\"{id} \",{{\"user\":2}}]}}\n");
     let next = now.with([(path.clone(), Some(text))]);
-    w.commit_changes(&next, &[path].into(), Author::Claude, "x", change)
+    w.commit_changes(&next, &[path].into(), Author::Manual, "x", change)
         .unwrap()
         .unwrap();
 }

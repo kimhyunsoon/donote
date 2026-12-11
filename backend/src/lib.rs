@@ -1,5 +1,5 @@
-pub mod agent;
 pub mod backup;
+pub mod blocking;
 pub mod bootstrap;
 pub mod config;
 pub mod convert;
@@ -9,7 +9,6 @@ pub mod docs;
 pub mod edits;
 pub mod files;
 pub mod image_size;
-pub mod jobs;
 pub mod mcp;
 pub mod notices;
 pub mod order;

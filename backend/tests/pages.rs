@@ -169,7 +169,7 @@ fn outside(path: &str, from: &str, to: &str) {
     let now = docs[path].replacen(from, to, 1);
     docs.insert(path.into(), now);
     store::repo()
-        .commit(s.commit.as_deref(), &docs, Author::Claude, "밖에서")
+        .commit(s.commit.as_deref(), &docs, Author::Manual, "밖에서")
         .unwrap()
         .unwrap();
 }
@@ -537,7 +537,7 @@ async fn moves(c: &Client) {
     docs.insert("/pages/p_work.jsonl".into(), work);
     docs.insert("/tables/t_1.jsonl".into(), TABLE.into());
     store::repo()
-        .commit(s.commit.as_deref(), &docs, Author::Claude, "표")
+        .commit(s.commit.as_deref(), &docs, Author::Manual, "표")
         .unwrap();
     c.post("/api/pages", json!({ "title": "보관", "id": "p_box" }))
         .await;

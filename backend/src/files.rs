@@ -17,8 +17,6 @@ pub const KEEP_DAYS: i64 = 7;
 /// 안 쓰는 파일을 살피는 사이
 const SWEEP: std::time::Duration = std::time::Duration::from_secs(3600);
 const MAX_NAME: usize = 150;
-/// AI 에게 보일 글 파일의 크기
-const MAX_TEXT: i64 = 5 * 1024 * 1024;
 pub const UNKNOWN: &str = "application/octet-stream";
 /// 화면에 주는 것
 const SHOWN: &str = "id, name, mime, size, width, height";
@@ -61,35 +59,6 @@ pub fn is_image(mime: &str) -> bool {
 /// 화면에서 여는 종류. 나머지는 항상 내려받는다
 pub fn opens_inline(mime: &str) -> bool {
     is_image(mime) || mime == "application/pdf"
-}
-
-/// AI 에게 내용을 보일 수 있는 파일이면 그 확장자. 이미지, PDF, 글 파일이다
-pub fn readable(f: &Row) -> Option<String> {
-    let text = |k: &str| db::text(f, k).unwrap_or("");
-    match text("mime") {
-        "image/jpeg" => return Some("jpg".into()),
-        "image/png" => return Some("png".into()),
-        "image/gif" => return Some("gif".into()),
-        "image/webp" => return Some("webp".into()),
-        "application/pdf" => return Some("pdf".into()),
-        _ => {}
-    }
-    if db::int(f, "size").is_none_or(|n| n > MAX_TEXT) {
-        return None;
-    }
-    let data = std::fs::read(dir().join(text("id"))).ok()?;
-    let body = std::str::from_utf8(&data).ok()?;
-    if body
-        .chars()
-        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t' | '\u{c}'))
-    {
-        return None;
-    }
-    let ext = text("name")
-        .rsplit_once('.')
-        .map(|(_, e)| e.to_ascii_lowercase())
-        .filter(|e| (1..=8).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()));
-    Some(ext.unwrap_or_else(|| "txt".into()))
 }
 
 /// 올린 이름에서 폴더와 보이지 않는 글자를 뺀다

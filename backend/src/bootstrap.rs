@@ -1,7 +1,7 @@
 use crate::config::CONFIG;
 use crate::core::app::App;
 use crate::core::{config, db, password, session};
-use crate::{backup, files, jobs, notices, params, pending, routes, store};
+use crate::{backup, files, notices, params, pending, routes, store};
 
 // users 테이블이 비어 있으면 env 의 초기 계정을 만든다
 async fn initial_user() -> db::Result<()> {
@@ -37,7 +37,6 @@ pub async fn app() -> db::Result<App> {
     store::open().map_err(|e| db::DbError::msg(e.to_string()))?;
     pending::start()?;
     notices::start()?;
-    jobs::worker::start()?;
     backup::start();
     files::start();
     Ok(App {

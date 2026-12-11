@@ -42,7 +42,7 @@ enum Event {
     },
     /// 이 사용자의 알림
     Notice { user: i64, text: Utf8Bytes },
-    /// 요청의 상태나 하던 일, 사용자 이름처럼 모든 화면에 알릴 것
+    /// 사용자 이름처럼 모든 화면에 알릴 것
     All(Utf8Bytes),
     /// 끝난 세션이 있다
     Sessions,
@@ -65,11 +65,6 @@ pub fn notify(tab: Option<&str>, notices: &[Notice]) {
 pub fn notice(user: i64, id: i64) {
     let text = json!({ "notice": id }).to_string().into();
     let _ = EVENTS.send(Arc::new(Event::Notice { user, text }));
-}
-
-pub fn job(id: i64) {
-    let text = json!({ "job": id }).to_string().into();
-    let _ = EVENTS.send(Arc::new(Event::All(text)));
 }
 
 /// 사용자 이름이 바뀌었다

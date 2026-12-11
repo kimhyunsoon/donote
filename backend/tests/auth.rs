@@ -152,8 +152,26 @@ async fn login_then_documents_then_logout() {
         [&hash, &hash],
     )
     .unwrap();
+    // 쓰지 않는 표는 줄이 있어도 기동할 때 지운다
+    old.execute_batch(
+        "CREATE TABLE threads (id INTEGER PRIMARY KEY, title TEXT NOT NULL);
+         CREATE TABLE jobs (id INTEGER PRIMARY KEY, thread_id INTEGER NOT NULL REFERENCES threads(id), prompt TEXT NOT NULL);
+         CREATE TABLE job_events (id INTEGER PRIMARY KEY, job_id INTEGER NOT NULL REFERENCES jobs(id), seq INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL);
+         CREATE TABLE claude_login (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL);
+         INSERT INTO threads VALUES (1, 'x');
+         INSERT INTO jobs VALUES (1, 1, 'x');
+         INSERT INTO job_events VALUES (1, 1, 1, 'x', 'x');
+         INSERT INTO claude_login VALUES (1, 'x');",
+    )
+    .unwrap();
     drop(old);
     let app = Arc::new(bootstrap::app().await.unwrap());
+    donote_backend::db::migrate().unwrap();
+    {
+        let c = db::conn();
+        let sql = "SELECT name FROM sqlite_master WHERE name IN ('threads', 'jobs', 'job_events', 'claude_login')";
+        assert!(db::all(&c, sql, &[]).unwrap().is_empty());
+    }
 
     let res = send(&app, "GET", "/api/health", None, None).await;
     assert_eq!(res.status(), 200);
@@ -185,7 +203,7 @@ async fn login_then_documents_then_logout() {
         (&json!("tester"), &json!("tester"))
     );
     let res = send(&app, "GET", "/api/claude", Some(&cookie), None).await;
-    assert_eq!(json_of(res).await["state"], "off");
+    assert_eq!(res.status(), 404);
 
     // 화면의 진단 기록은 로그인한 사용자에게서만 받는다
     let diag = json!({ "entries": [{ "kind": "error", "msg": "x" }] });

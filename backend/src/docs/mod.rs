@@ -1,5 +1,4 @@
 //! 문서 형식, 검사기, 저장소. 형식 검사는 DB 와 설정에 기대지 않는 순수 함수다
-pub mod changes;
 pub mod check;
 pub mod content;
 pub mod edit;
@@ -7,7 +6,6 @@ pub mod json;
 pub mod library;
 pub mod markdown;
 pub mod merge;
-pub mod mix;
 pub mod notice;
 pub mod owner;
 pub mod page;

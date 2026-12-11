@@ -3,9 +3,9 @@
 //! `initialize` 로 여는 클라이언트와 요청마다 `_meta` 에 판을 싣는 클라이언트를 함께 받는다.
 use serde_json::{Map, Value, json};
 
+use crate::blocking::blocking;
 use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
 use crate::core::password;
-use crate::jobs::run::blocking;
 use crate::mcp::keys::{self, Key, Scope};
 use crate::{order, pending};
 

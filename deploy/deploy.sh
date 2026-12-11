@@ -13,7 +13,6 @@ STATE_DIR="${DEPLOY_STATE_DIR:-/var/lib/do-deploy/$APP}"
 # 서비스 → 이미지에 영향을 주는 경로 (저장소 루트 기준)
 declare -A PATHS=(
   [backend]="backend deploy/docker-compose.yml"
-  [agent]="backend deploy/docker-compose.yml"
   [frontend]="frontend deploy/docker-compose.yml"
 )
 
@@ -31,12 +30,8 @@ main() {
   local head; head=$(git rev-parse HEAD)
   mkdir -p "$STATE_DIR"
 
-  # 방화벽 규칙을 먼저 적용한다. 실패하면 배포하지 않는다
-  install -m755 deploy/firewall.sh /usr/local/sbin/donote-firewall
-  /usr/local/sbin/donote-firewall
-
   local targets=() svc last
-  for svc in backend agent frontend; do
+  for svc in backend frontend; do
     last=$(cat "$STATE_DIR/$svc" 2>/dev/null || true)
     if [[ "${FORCE:-0}" == 1 || -z "$last" ]] \
       || ! git cat-file -e "$last^{commit}" 2>/dev/null \
