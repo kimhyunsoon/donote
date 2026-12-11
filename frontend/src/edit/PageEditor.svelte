@@ -15,18 +15,15 @@
   import { flip, touch } from '../lib/motion';
   import { follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import { pickFiles } from '../lib/upload';
-  import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
   import { emoji } from '../stores/emoji.svelte';
   import type { Editor, Target } from '../stores/editor.svelte';
   import { library } from '../stores/library.svelte';
   import { lit } from '../stores/lit.svelte';
-  import { locks } from '../stores/locks.svelte';
   import { network } from '../stores/network.svelte';
   import { pageActions } from '../stores/page-actions.svelte';
   import { pages } from '../stores/pages.svelte';
   import { prefs } from '../stores/prefs.svelte';
-  import { requests } from '../stores/requests.svelte';
   import { router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
   import { users } from '../stores/users.svelte';
@@ -422,9 +419,9 @@
     prefs.reveal(editor.blocks, id);
   }
 
-  // 고를 것이 있거나 처리 중이거나 비추는 블럭은 접힌 채 두지 않는다
+  // 고를 것이 있거나 비추는 블럭은 접힌 채 두지 않는다
   $effect(() => {
-    const ids = [...editor.conflicts.keys(), ...lit.blocks, ...locks.ids];
+    const ids = [...editor.conflicts.keys(), ...lit.blocks];
     untrack(() => ids.forEach(reveal));
   });
 
@@ -538,8 +535,6 @@
       }
     } else if (e.key === 'Escape') {
       done(() => rows[b.id]?.focusGrip());
-    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-      done(() => void askAi(b.id));
     } else if (!plain || !caret) {
       return;
     } else if (e.key === 'ArrowLeft' && at.to === 0) {
@@ -649,29 +644,6 @@
     else if (what === 'page') void addPage(b.id);
     else if (what === 'fileref') open = { what: 'file', id: b.id, at: s.at };
     else if (what === 'upload') void chooseFiles(b.id, s.at);
-  }
-
-  // 요청
-
-  async function askAi(id: string): Promise<void> {
-    const b = editor.get(id);
-    if (b?.t !== 'text' || isBlank(b) || editor.state === 'gone' || claude.blocked) return;
-    slash = null;
-    const sent = requests.sendBlock(editor, id);
-    void go({ id, at: 0 });
-    const why = await sent;
-    if (why !== '') {
-      toast.show(why, 6000);
-      if (document.activeElement === document.body) void go({ id, at: -1 });
-    }
-  }
-
-  /** 초점을 둔 곳이 없을 때의 Esc 는 하나뿐인 요청을 멈춘다 */
-  function onwindowkey(e: KeyboardEvent): void {
-    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.target !== document.body || document.querySelector('dialog[open], .pop[role=dialog]')) return;
-    const here = requests.active.filter((j) => j.block !== null && requests.isMine(j.id) && editor.get(j.block));
-    const [only] = here;
-    if (here.length === 1 && only) void requests.cancel(only.id);
   }
 
   function pickIcon(name: string): void {
@@ -800,12 +772,10 @@
     else saveFile(b.file, meta.name);
   }
 
-  /** 그 종류의 블럭에만 있는 메뉴. 모바일은 글이 있는 텍스트 블럭의 요청도 여기서 한다 */
+  /** 그 종류의 블럭에만 있는 메뉴 */
   function fileItems(id: string, ids: readonly string[]): MenuItem[] {
-    const top = editor.get(id);
-    const ask = !viewport.desktop && !claude.blocked && ids.length === 1 && top?.t === 'text' && !isBlank(top) && !requests.busy(id) && !editor.conflicts.has(id);
     const turn = turning(id).length > 0;
-    return [...(ask ? [{ id: 'ask', label: 'AI 에게 요청', icon: 'sparkle' } as const] : []), ...(turn ? [{ id: 'turn', label: '바꾸기', icon: 'arrows-clockwise' } as const] : []), ...kindItems(id, ids)];
+    return [...(turn ? [{ id: 'turn', label: '바꾸기', icon: 'arrows-clockwise' } as const] : []), ...kindItems(id, ids)];
   }
 
   /** '바꾸기' 로 종류를 바꿀 블럭. 고른 블럭이면 고른 것 모두, 아니면 그 블럭 하나다. 안쪽 블럭은 들지 않는다 */
@@ -813,7 +783,7 @@
     const ids = picked.includes(id) ? picked : [id];
     return ids.filter((i) => {
       const b = editor.get(i);
-      return isWritten(b) && b.t !== 'remind' && !editor.conflicts.has(i) && !locks.ids.has(i) && !requests.busy(i);
+      return isWritten(b) && b.t !== 'remind' && !editor.conflicts.has(i);
     });
   }
 
@@ -948,8 +918,7 @@
     else if (what === 'when') {
       const el = rows[id]?.element()?.querySelector<HTMLElement>('button.when');
       if (el) open = { what: 'when', id, at: null, el };
-    } else if (what === 'ask') void askAi(id);
-    else if (what === 'open') openFile(id);
+    } else if (what === 'open') openFile(id);
     else if (what === 'file' || what === 'thumb') editor.showAs(id, what);
     else if (what === 'save') {
       const b = editor.get(id);
@@ -974,16 +943,8 @@
     const list = editor.blocks.filter((b) => ids.includes(b.id));
     const last = list.at(-1);
     if (!last) return;
-    // 요청을 지우면 처리도 멈춘다
-    const stop = (): void => {
-      for (const b of list) {
-        const job = requests.of(b.id);
-        if (job) void requests.cancel(job.id);
-      }
-    };
     if (!list.some(ownsDocument)) {
       range = null;
-      stop();
       void go(moving(() => editor.remove(ids), { exit: true }));
       return;
     }
@@ -992,7 +953,6 @@
       else void go({ id: last.id, at: 0 });
       return;
     }
-    stop();
     try {
       if (!(await moving(() => editor.destroy(ids), { exit: true }))) toast.show('아직 저장하지 못한 글이 있어요. 저장한 뒤 다시 해 주세요.');
       else {
@@ -1165,7 +1125,7 @@
 
 <svelte:document oncopy={oncopy} oncut={oncopy} {onpaste} {ondragover} {ondragleave} {ondrop} />
 
-<svelte:window {onpointerdown} onkeydown={onwindowkey} />
+<svelte:window {onpointerdown} />
 
 <article>
   <div class="top">
@@ -1235,7 +1195,6 @@
         }}
         oncompose={(on) => (on ? self.hold(b.id) : self.release(b.id))}
         onremind={(at, el) => (open = open?.what === 'when' && open.el === el ? null : { what: 'when', id: b.id, at, el })}
-        onask={() => void askAi(b.id)}
         onblockkey={(e, where) => onblockkey(b, e, where)}
         ongrip={(e) => ongrip(b, e)}
         onleave={(by) => leaveTable(b, by)}

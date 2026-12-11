@@ -5,8 +5,6 @@
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './shell/Login.svelte';
   import OfflineScreen from './shell/OfflineScreen.svelte';
-  import { ask } from './stores/ask.svelte';
-  import { claude } from './stores/claude.svelte';
   import { library } from './stores/library.svelte';
   import { network } from './stores/network.svelte';
   import { notices } from './stores/notices.svelte';
@@ -19,7 +17,6 @@
   import { socket } from './stores/socket.svelte';
   import { sync } from './stores/sync.svelte';
   import { toast } from './stores/toast.svelte';
-  import { uploads } from './stores/uploads.svelte';
   import { viewport } from './stores/viewport.svelte';
   import { visits } from './stores/visits.svelte';
   import { pageActions } from './stores/page-actions.svelte';
@@ -95,11 +92,6 @@
     if (session.state === 'in') untrack(() => void push.load());
   });
 
-  $effect(() => {
-    const on = session.state === 'in';
-    untrack(() => (on ? claude.start() : claude.stop()));
-  });
-
   // 다른 곳의 변경을 받는다
   $effect(() => {
     const on = session.state === 'in';
@@ -114,7 +106,6 @@
   $effect(() => {
     if (!network.down && session.state === 'in') untrack(() => {
       pages.resume();
-      uploads.resume(ask);
     });
   });
 
@@ -126,7 +117,6 @@
     if (document.visibilityState !== 'visible' || session.state !== 'in') return;
     sync.all();
     socket.wake();
-    claude.wake();
   }
 
   const blocked = $derived(network.down || session.state === 'unreachable');

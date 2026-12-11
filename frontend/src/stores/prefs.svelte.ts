@@ -3,7 +3,6 @@ import type { Block } from '../lib/page';
 import { load, save } from '../lib/storage';
 
 export type HomeView = 'open' | 'preview';
-export type TreeSheet = 'tree' | 'settings';
 
 function ids(key: string): Set<string> {
   const v = load<unknown>(key, []);
@@ -24,8 +23,6 @@ class Prefs {
   autoUnfolded = $state.raw<Set<string>>(ids('unfolded-auto'));
   /** 펼친 토글 블럭. 처음 보는 토글은 접혀 있다 */
   opened = $state.raw<Set<string>>(ids('opened'));
-  /** 모바일 트리 시트에서 마지막으로 본 쪽 */
-  sheet = $state<TreeSheet>(load<unknown>('sheet', 'tree') === 'settings' ? 'settings' : 'tree');
   /** 알림 목록에서 읽지 않은 것만 본다. 끄기 전까지는 켜져 있다 */
   unreadOnly = $state(load<unknown>('notice-unread-only', true) !== false);
 
@@ -83,11 +80,6 @@ class Prefs {
   setUnreadOnly(on: boolean): void {
     this.unreadOnly = on;
     save('notice-unread-only', on);
-  }
-
-  setSheet(sheet: TreeSheet): void {
-    this.sheet = sheet;
-    save('sheet', sheet);
   }
 }
 

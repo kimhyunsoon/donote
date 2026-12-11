@@ -1,29 +1,24 @@
 <script lang="ts">
-  import { tick, untrack } from 'svelte';
-  import { allowsBreaks, isEmpty, isWritten, plainOf } from '../lib/blocks';
+  import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
   import { langLabel, langs, PLAIN } from '../lib/code.svelte';
   import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
-  import { noteOf } from '../lib/job';
   import { bulletShape } from '../lib/outline';
   import type { Block, FileBlock, Page, Piece } from '../lib/page';
   import BlockView from '../parts/BlockView.svelte';
   import Pieces from '../parts/Pieces.svelte';
   import UploadRow from '../parts/UploadRow.svelte';
   import type { Conflict } from '../lib/merge';
-  import { claude } from '../stores/claude.svelte';
   import type { Caret, Editor } from '../stores/editor.svelte';
   import { textOf } from '../lib/pieces';
   import CodeFrame from '../parts/CodeFrame.svelte';
   import { lit } from '../stores/lit.svelte';
-  import { requests } from '../stores/requests.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import ConflictChoice from '../ui/ConflictChoice.svelte';
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
-  import RequestBox from '../ui/RequestBox.svelte';
   import type { Span } from './dom';
   import Fold from '../parts/Fold.svelte';
   import FileEdit from './FileEdit.svelte';
@@ -70,8 +65,6 @@
     oncompose: (on: boolean) => void;
     /** 리마인더를 눌렀다. at 이 null 이면 블럭의 것 */
     onremind: (at: number | null, el: HTMLElement) => void;
-    /** 이 글을 요청한다 */
-    onask: () => void;
     /** 글 칸이 아닌 블럭과 손잡이에서 누른 키 */
     onblockkey: (e: KeyboardEvent, where: 'block' | 'grip') => void;
     ongrip: (e: PointerEvent) => void;
@@ -92,7 +85,7 @@
     onbreak: () => void;
   }
   let {
-    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, sizing = false, onsized = () => {}, onremove, onfocus, onblur, oncompose, onremind, onask, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside, onlang, onbreak,
+    editor, page, block, depth, marker, open, hollow, conflict, current, picked, moving, lifted = false, onwrite, oncheck, onkey, onenter, ontyped, onmoved, onpaste, onfiles, onshow, onresize, sizing = false, onsized = () => {}, onremove, onfocus, onblur, oncompose, onremind, onblockkey, ongrip, onleave, onundo, onresolve, ontab, onfold, oninside, onlang, onbreak,
   }: Props = $props();
 
   const NAMES: Record<Block['t'], string> = {
@@ -117,32 +110,7 @@
   const label = $derived(block.t === 'heading' ? (TITLES[block.level - 1] as string) : NAMES[block.t]);
   const hint = $derived(block.t === 'text' ? (current ? "글을 쓰거나 '/' 로 고르기" : '') : block.t === 'remind' ? '알릴 내용' : label);
 
-  // 처리하는 동안에는 글 대신 진행을 보인다
-  const job = $derived(requests.of(block.id));
-  const asking = $derived(requests.busy(block.id));
-  const writable = $derived(isWritten(block) && !asking);
-  // 모바일은 블럭 메뉴에서 요청한다
-  const askable = $derived(viewport.desktop && !claude.blocked && current && !asking && !conflict && block.t === 'text' && !isEmpty(block));
-
-  // 글이 돌아오면 이어서 쓸 수 있게 한다
-  let was = false;
-  $effect.pre(() => {
-    const on = asking;
-    untrack(() => {
-      if (was && !on && document.activeElement === root) void tick().then(() => line?.focus(-1));
-      was = on;
-    });
-  });
-
-  function cancelKey(e: KeyboardEvent): boolean {
-    if (!job || e.isComposing) return false;
-    const copy = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'c' && getSelection()?.isCollapsed !== false;
-    if (e.key !== 'Escape' && !copy) return false;
-    e.preventDefault();
-    e.stopPropagation();
-    void requests.cancel(job.id);
-    return true;
-  }
+  const writable = $derived(isWritten(block));
 
   export function focus(at: number, cell?: Caret['cell']): void {
     if (line) line.focus(at);
@@ -189,7 +157,6 @@
   class:current
   class:lit={lit.blocks.has(block.id)}
   class:still={!writable}
-  class:asking
   class:thumbed={block.t === 'file' && block.as === 'thumb'}
   data-block={block.id}
   bind:this={root}
@@ -198,7 +165,6 @@
   tabindex={writable ? undefined : -1}
   aria-label={label}
   onkeydown={(e) => {
-    if (cancelKey(e)) return;
     // 글 칸과 표의 칸은 Tab 을 먼저 쓴다. 블럭 안에 뜬 창과 입력 칸, 고르는 상자에서는 초점을 옮긴다
     const inner = (e.target as Element).closest('.pop, dialog, input, textarea, select, section');
     if (e.key === 'Tab' && !inner && !conflict && !e.defaultPrevented && !e.ctrlKey && !e.altKey && !e.metaKey && !e.isComposing) {
@@ -236,12 +202,7 @@
         }} onclose={() => (picker = null)} />
       </Popover>
     {/if}
-  {:else if isWritten(block) && asking}
-    <RequestBox note={job ? noteOf(job) : '보내는 중'} value={null} stopping={!job || requests.stopping(job.id)} oncancel={() => job && void requests.cancel(job.id)}><Pieces {page} pieces={block.c} /></RequestBox>
   {:else if isWritten(block)}
-    {#if askable}
-      <button type="button" class="ask" tabindex="-1" aria-label="AI 에게 요청" title="AI 에게 요청 (Ctrl Enter)" onmousedown={(e) => e.preventDefault()} onclick={onask}><Icon name="sparkle" size={18} /></button>
-    {/if}
     <div class="row" class:off={block.t === 'check' && block.on}>
       {#if block.t === 'check'}<span class="mark"><CheckBox checked={block.on} label={block.on ? '함' : '안 함'} tabindex={-1} onchange={oncheck} /></span>
       {:else if block.t === 'bullet'}<span class="mark dot s{bulletShape(marker)}"></span>
@@ -276,16 +237,6 @@
   .blk.code > .grip { top: 12px; }
   /* 높은 사진에서는 위쪽에 둔다 */
   .blk.file > .grip { top: min(50% - 10px, 16px); }
-  .blk.asking { padding: 5px 0; }
-  .blk.asking > .grip { top: 22px; }
-  .blk.still.asking:focus-visible::before { content: none; }
-  .ask { position: absolute; right: -46px; top: 2px; display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 50%; background: var(--raise); color: var(--ink); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08); animation: ask var(--t) var(--ease); transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
-  .ask::before { content: ''; position: absolute; inset: -5px; }
-  .ask:active { transform: scale(0.9); }
-  @keyframes ask { from { opacity: 0; transform: translateX(-6px); } }
-  @media (hover: hover) {
-    .ask:hover { background: var(--acc); color: var(--on); border-color: transparent; }
-  }
   .blk:focus { outline: none; }
   .blk.picked::before { content: ''; position: absolute; inset: 0 -8px; border-radius: var(--r); background: var(--sel); z-index: -1; }
   /* 글 칸이 없는 블럭에 키보드로 들어오면 얇은 테두리로 보인다. 누른 초점은 표시하지 않는다 */

@@ -5,7 +5,6 @@
   import { dateLabel } from '../lib/dates';
   import { desktop, desktopMain, desktopUpdates, downloadInstaller, installerVersion } from '../lib/desktop';
   import { applyTheme, currentTheme } from '../lib/theme';
-  import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
   import { push } from '../stores/push.svelte';
   import { session } from '../stores/session.svelte';
@@ -61,14 +60,6 @@
   let theme = $state(currentTheme());
   let backup = $state.raw<Backup | 'failed' | null>(null);
 
-  const claudeStatus = $derived.by(() => {
-    const retry = () => void claude.check();
-    if (claude.state === null) return claude.failed ? { text: FAILED, onretry: retry } : { text: CHECKING };
-    if (claude.state === 'ready') return { text: '연결됐어요' };
-    if (claude.state === 'off') return { text: '요청을 처리하지 못해요' };
-    if (claude.state === 'login') return { text: '다시 로그인이 필요해요', bad: true };
-    return { text: '지금은 연결할 수 없어요', bad: true, onretry: retry };
-  });
   const backupStatus = $derived.by(() => {
     if (backup === null) return { text: CHECKING };
     if (backup === 'failed') return { text: FAILED, onretry: () => void loadBackup() };
@@ -107,7 +98,6 @@
   }
 
   onMount(() => {
-    void claude.check();
     void loadBackup();
     if (desktopMain()) {
       void desktop.autostart().then((on) => (autostart = on));
@@ -133,7 +123,6 @@
     onemoji={(e) => void setEmoji(e)}
     {only}
     {grouped}
-    claude={claudeStatus}
     backup={backupStatus}
     onpush={(on) => void turn(on)}
     ontheme={(t) => applyTheme((theme = t))}

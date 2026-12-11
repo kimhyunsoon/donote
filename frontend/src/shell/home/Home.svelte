@@ -34,7 +34,8 @@
   <!-- 뒤로 가기와 앞으로 가기로 돌아오면 옅게 나타나지 않는다 -->
   <div in:arrive|global={{ now: router.returning }}>
     <Recent />
-    {#if prefs.home === 'preview'}
+    <!-- 모바일은 펼침으로만 본다 -->
+    {#if prefs.home === 'preview' && viewport.desktop}
       <PreviewView />
     {:else if viewport.desktop}
       <OpenView />

@@ -13,7 +13,6 @@ import { own, ownedBy, piecesOf, type Block, type CellValue, type Column, type F
 import { clean, lengthOf, oneLine, slice, splice, swapRemind, textOf, tidy } from '../lib/pieces';
 import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
 import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
-import { locks } from './locks.svelte';
 import { network } from './network.svelte';
 import { session } from './session.svelte';
 import { toast } from './toast.svelte';
@@ -218,7 +217,7 @@ export class Editor {
 
   #written(id: string): Written | undefined {
     const b = this.get(id);
-    return isWritten(b) && !this.conflicts.has(id) && !locks.ids.has(id) ? b : undefined;
+    return isWritten(b) && !this.conflicts.has(id) ? b : undefined;
   }
 
   #at(id: string): number {
@@ -391,7 +390,7 @@ export class Editor {
     const done = new Set<string>();
     let changed = false;
     for (const id of list.map((b) => b.id).filter((x) => ids.includes(x))) {
-      if (done.has(id) || this.conflicts.has(id) || locks.ids.has(id)) continue;
+      if (done.has(id) || this.conflicts.has(id)) continue;
       const depths = depthsOf(list);
       const i = list.findIndex((b) => b.id === id);
       const end = endOf(depths, i);
@@ -988,8 +987,8 @@ export class Editor {
     for (;;) {
       const step = from.pop();
       if (!step) return null;
-      // 고르지 않은 충돌과 요청을 처리하는 블럭은 그대로 둔다
-      const keep = new Set([...this.conflicts.keys(), ...[...locks.ids].filter((id) => this.get(id))]);
+      // 고르지 않은 충돌은 그대로 둔다
+      const keep = new Set(this.conflicts.keys());
       const blocks = keep.size > 0 ? pin(step.blocks, this.blocks, keep) : step.blocks;
       const tables = mapTables(this.tables, (now, id) => {
         const past = own(step.tables, id);

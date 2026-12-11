@@ -7,7 +7,7 @@ import { session } from './session.svelte';
 const AT_ONCE = 2;
 const AGAIN = [1500, 3000, 6000];
 
-/** 올리는 파일이 놓인 페이지. 요청 글이면 id 가 빈 글이다 */
+/** 올리는 파일이 놓인 페이지 */
 export interface Owner {
   readonly id: string;
   uploaded: (up: string, file: StoredFile) => void;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BLOCK_ITEMS, REQUEST_ITEMS } from '../lib/block-menu';
+  import { BLOCK_ITEMS } from '../lib/block-menu';
   import type { ColumnType } from '../lib/columns';
   import { dateLabel } from '../lib/dates';
   import Line from '../edit/Line.svelte';
@@ -12,7 +12,6 @@
   import { applyTheme, currentTheme } from '../lib/theme';
   import { confirm } from '../stores/confirm.svelte';
   import { toast } from '../stores/toast.svelte';
-  import AnswerCard from '../ui/AnswerCard.svelte';
   import BlockMenu from '../ui/BlockMenu.svelte';
   import Breadcrumb, { type Crumb } from '../ui/Breadcrumb.svelte';
   import Button from '../ui/Button.svelte';
@@ -36,9 +35,7 @@
   import Offline from '../ui/Offline.svelte';
   import Popover from '../ui/Popover.svelte';
   import ProgressCard from '../ui/ProgressCard.svelte';
-  import PromptBar from '../ui/PromptBar.svelte';
   import ReminderMenu from '../ui/ReminderMenu.svelte';
-  import RequestBox from '../ui/RequestBox.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import SettingsView from '../ui/SettingsView.svelte';
   import Tag from '../ui/Tag.svelte';
@@ -78,7 +75,6 @@
   let column = $state('일시2');
   let colType = $state<ColumnType>('datetime');
   let push = $state(true);
-  let ask = $state.raw<Piece[]>([]);
   let last = $state('');
   let codeLine = $state.raw<Piece[]>(['fn main() {\n    println!("선반 {}", 2);\n}']);
   let breaks = $state(0);
@@ -241,10 +237,6 @@
         <h2 class="lab">멘션</h2>
         <div class="pop"><Menu label="멘션" items={[{ id: '1', label: '수진', icon: 'user' }, { id: '2', label: '민호', icon: 'user' }]} onpick={() => say('불렀어요.')} /></div>
       </div>
-      <div>
-        <h2 class="lab">요청 글의 / 메뉴</h2>
-        <div class="pop"><Menu label="넣기" items={REQUEST_ITEMS} onpick={() => {}} /></div>
-      </div>
     </section>
 
     <section class="w2">
@@ -332,7 +324,6 @@
         <h2 class="lab">진행</h2>
         <ProgressCard label="영수증 3장 올리는 중" value={0.62} />
       </div>
-      <ProgressCard label="문서를 살펴보는 중" value={null} />
       <div class="toast"><ToastBody notice={{ message: '구매 표에 행 2개를 넣었어요.', action: { label: '되돌리기', run: () => {} } }} onaction={() => {}} /></div>
       <div><Button onclick={() => toast.show('구매 표에 행 2개를 넣었어요.', 6000, { label: '되돌리기', run: () => say('되돌렸어요.') })}>토스트 띄워 보기</Button></div>
     </section>
@@ -340,22 +331,6 @@
     <section>
       <h2 class="lab">연결 없음</h2>
       <div class="frame"><Offline onretry={() => {}} /></div>
-    </section>
-
-    <section class="w2 new">
-      <h2 class="lab">처리 중인 요청</h2>
-      <RequestBox note="구매 표에 행 2개를 넣는 중" value={0.62} oncancel={() => say('취소했어요.')}>아래 구매 표에 벽 선반 두 개를 더하고 합계를 예산에 맞춰 줘</RequestBox>
-    </section>
-
-    <section class="new">
-      <h2 class="lab">답변 카드</h2>
-      <AnswerCard
-        question="목재 값이 지난달보다 올랐어?"
-        answer={'물푸레 상판은 320,000 으로 지난달과 같아요.\n벽 선반은 이번에 처음 넣은 값이라 비교할 것이 없어요.'}
-        pages={[{ label: '가계 정리', href: '#/', emoji: '1f45b' }]}
-        onfollow={() => {}}
-        onclose={() => say('닫았어요.')}
-      />
     </section>
 
     <section class="w2 new">
@@ -377,7 +352,6 @@
         installer="0.1.0"
         {theme}
         name={kitName}
-        claude={{ text: '연결됐어요' }}
         backup={{ text: dateLabel('2026-12-01T04:10') }}
         onpush={(v) => (push = v)}
         ontheme={(t) => applyTheme((theme = t))}
@@ -396,15 +370,8 @@
 
     <section class="w3">
       <h2 class="lab">아래 막대</h2>
-      <div class="dockrow"><Dock items={['new', 'search', 'ai', 'notices']} active={dock} unread={2} onpick={(id) => (dock = id)} /></div>
-      <div class="dockrow"><Dock items={['tree', 'new', 'search', 'ai', 'notices']} active={null} unread={0} onpick={(id) => (dock = id)} /></div>
-    </section>
-
-    <section>
-      <h2 class="lab">모바일 프롬프트</h2>
-      <PromptBar ready={ask.length > 0} onsend={() => ((ask = []), say('보냈어요.'))}>
-        <Line page={{ pages: {}, files: {}, users: {} }} pieces={ask} breaks label="요청" placeholder="Claude에게 요청 ('/'로 파일과 페이지 넣기)" onchange={(c) => (ask = c)} />
-      </PromptBar>
+      <div class="dockrow"><Dock items={['new', 'search', 'notices', 'settings']} active={dock} unread={2} onpick={(id) => (dock = id)} /></div>
+      <div class="dockrow"><Dock items={['tree', 'search', 'notices', 'settings']} active={null} unread={0} onpick={(id) => (dock = id)} /></div>
     </section>
 
     <section class="w2">

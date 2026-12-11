@@ -20,11 +20,6 @@ export const BLOCK_ITEMS: MenuItem[] = [
 /** 표의 내용 칸에서 고를 수 있는 것 */
 export const CELL_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['remind', 'pageref', 'upload', 'fileref'].includes(i.id));
 
-/** 요청 글에서 '/' 로 여는 것 */
-export const REQUEST_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['upload', 'fileref', 'pageref'].includes(i.id)).sort(
-  (a, b) => ['upload', 'fileref', 'pageref'].indexOf(a.id) - ['upload', 'fileref', 'pageref'].indexOf(b.id),
-);
-
 /** 블럭 메뉴의 '바꾸기' 에서 고르는 종류 */
 export const TURN_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['text', 'heading1', 'heading2', 'heading3', 'check', 'bullet', 'toggle', 'code'].includes(i.id));
 

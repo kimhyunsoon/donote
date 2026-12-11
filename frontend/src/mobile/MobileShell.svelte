@@ -4,14 +4,9 @@
   import PageView from '../parts/PageView.svelte';
   import { crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
-  import HomeViewPick from '../shell/home/HomeViewPick.svelte';
-  import RequestCards from '../shell/RequestCards.svelte';
   import DownloadCards from '../shell/DownloadCards.svelte';
-  import AskPanel, { warm } from '../shell/AskPanel.svelte';
-  import { ask } from '../stores/ask.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import PageMenu from '../shell/PageMenu.svelte';
-  import { claude } from '../stores/claude.svelte';
   import { pages } from '../stores/pages.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { session } from '../stores/session.svelte';
@@ -20,11 +15,13 @@
   import { notices, type Notice } from '../stores/notices.svelte';
   import { href, router } from '../stores/route.svelte';
   import { fade } from '../lib/motion';
+  import Avatar from '../ui/Avatar.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
+  import SettingsSheet from './SettingsSheet.svelte';
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
   import TreeSheet from './TreeSheet.svelte';
@@ -50,13 +47,6 @@
     });
   }
 
-  // AI 창이 지난 요청을 가진 채 열리게, 페이지를 열고 잠시 뒤 받아 둔다
-  $effect(() => {
-    const id = ask.page?.id ?? null;
-    const timer = setTimeout(() => void warm(id), 1500);
-    return () => clearTimeout(timer);
-  });
-
   onMount(() => {
     const stops = [trackVisualViewport()];
     const vv = window.visualViewport;
@@ -71,9 +61,10 @@
     };
   });
 
-  type Panel = 'search' | 'notices' | 'ai';
+  type Panel = 'search' | 'notices';
 
   let tree = $state(false);
+  let settings = $state(false);
   let panel = $state<Panel | null>(null);
 
   let sheet: Sheet | undefined = $state();
@@ -88,7 +79,7 @@
   const view = $derived(router.current);
   /** 넓게 보기로 둔 페이지. 본문 폭보다 넓은 화면에서만 넓어진다 */
   const wide = $derived(view.name === 'page' && viewport.roomy && prefs.wide.has(view.id));
-  const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
+  const LABELS = { search: '찾기', notices: '알림' };
 
   // 다른 것은 창이 다 내려간 뒤에 한다
   let picked: Notice | null = null;
@@ -101,6 +92,9 @@
     } else if (id === 'tree') {
       leaving = false;
       tree = true;
+    } else if (id === 'settings') {
+      leaving = false;
+      settings = true;
     } else if (id !== 'new') {
       leaving = false;
       panel = id;
@@ -124,15 +118,20 @@
   }
 </script>
 
+{#snippet me()}
+  <button type="button" class="me" aria-label="프로필, 설정 열기" title={session.name} onclick={() => pick('settings')}><Avatar emoji={session.emoji} size={34} /></button>
+{/snippet}
+
 <div class="shell" inert={sheets.count > 0}>
   <header>
     {#if view.name === 'page'}
       <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold />
+      {@render me()}
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={viewport.roomy} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
       <span class="grow"></span>
-      <span class="pick"><HomeViewPick /></span>
+      {@render me()}
     {/if}
   </header>
 
@@ -147,9 +146,8 @@
   </main>
 
   <div class="bottom" class:away data-bottom inert={away}>
-    <RequestCards onfollow={() => panel !== 'ai' && pick('ai')} />
     <DownloadCards />
-    <div class="dock"><Dock items={['tree', 'search', 'ai', 'notices']} profile={session.emoji} active={leaving ? null : (panel ?? (tree ? 'tree' : null))} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} /></div>
+    <div class="dock"><Dock items={['tree', 'search', 'notices', 'settings']} active={leaving ? null : (panel ?? (tree ? 'tree' : settings ? 'settings' : null))} unread={notices.unread} muted={push.muted} onpick={pick} /></div>
   </div>
   {#if writing}
     <!-- 글을 쓰는 동안 숨긴 아래 막대 대신 자판을 내리는 단추를 둔다. 눌러도 쓰던 칸의 초점을 먼저 빼앗지 않는다 -->
@@ -162,16 +160,16 @@
 {#if tree}
   <TreeSheet onclosing={() => (leaving = true)} onclosed={() => (tree = false)} />
 {/if}
+{#if settings}
+  <SettingsSheet onclosing={() => (leaving = true)} onclosed={() => (settings = false)} />
+{/if}
 {#if panel}
   {#key panel}
-  <Sheet bind:this={sheet} title={LABELS[panel]} fill={panel === 'ai'} snug={panel === 'search'} onclosing={() => (leaving = true)} onclosed={closed}>
+  <Sheet bind:this={sheet} title={LABELS[panel]} snug={panel === 'search'} onclosing={() => (leaving = true)} onclosed={closed}>
     {#if panel === 'search'}
       <SearchPanel focus={false} onpick={() => {}} />
-    {:else if panel === 'notices'}
-      <NoticeList notices={notices.list} unreadOnly={prefs.unreadOnly} onunreadonly={(on) => prefs.setUnreadOnly(on)} muted={push.muted} onunmute={() => void push.unmute()} onopen={pickNotice} onreadall={() => void notices.read()} />
     {:else}
-      <!-- 쓰는 칸은 제자리에 두고 지난 요청만 시트 높이 안에서 스크롤한다 -->
-      <div class="ask"><AskPanel focus={false} onclose={shut} /></div>
+      <NoticeList notices={notices.list} unreadOnly={prefs.unreadOnly} onunreadonly={(on) => prefs.setUnreadOnly(on)} muted={push.muted} onunmute={() => void push.unmute()} onopen={pickNotice} onreadall={() => void notices.read()} />
     {/if}
   </Sheet>
   {/key}
@@ -203,10 +201,10 @@
     header { padding-top: calc(18px + env(safe-area-inset-top)); }
     main { padding-top: calc(94px + env(safe-area-inset-top)); scroll-padding-top: calc(78px + env(safe-area-inset-top)); }
   }
-  .brand, .pick > :global(.seg) { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+  .brand, .me { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
   .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
-  .pick > :global(.seg) { border-radius: 22px; padding: 4px; }
-  .pick > :global(.seg button) { border-radius: 18px; }
+  .me { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
+  .me:active { transform: scale(var(--press)); }
   main {
     flex: 1;
     min-height: 0;
@@ -220,7 +218,6 @@
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */
   .bottom > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
-  .ask { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; padding: 4px max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .bottom { position: absolute; left: 0; right: 0; bottom: 0; z-index: 40; padding: 8px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); pointer-events: none; transition: opacity var(--t-pop) var(--ease-pop), transform var(--t-pop) var(--ease-pop); }
   /* 화면 자판 위에서는 아래 안전 영역이 없다 */
   :global(html.kb) .bottom { padding-bottom: 8px; }

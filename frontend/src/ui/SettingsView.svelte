@@ -48,7 +48,6 @@
     only?: SettingsPart;
     /** 모두 보일 때 쪽마다 제목을 단다 */
     grouped?: boolean;
-    claude: Status;
     backup: Status;
     onpush: (on: boolean) => void;
     onautostart?: (on: boolean) => void;
@@ -60,7 +59,7 @@
     /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
     onrename: (name: string) => Promise<string>;
   }
-  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, emoji = null, onemoji, only, grouped = false, claude, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
+  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, emoji = null, onemoji, only, grouped = false, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 
@@ -109,7 +108,6 @@
   {/if}
   {#if show('link')}
     {@render head('link')}
-    <SettingRow label="Claude 연결">{@render status(claude)}</SettingRow>
     <SettingRow label="마지막 백업">{@render status(backup)}</SettingRow>
   {/if}
 </div>

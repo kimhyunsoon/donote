@@ -8,15 +8,12 @@
   import PageMenu from '../shell/PageMenu.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
   import SettingsModal from '../shell/SettingsModal.svelte';
-  import { claude } from '../stores/claude.svelte';
   import { newPage } from '../stores/new-page';
   import { notices } from '../stores/notices.svelte';
   import { pages } from '../stores/pages.svelte';
   import { push } from '../stores/push.svelte';
   import { prefs } from '../stores/prefs.svelte';
   import { router } from '../stores/route.svelte';
-  import AskPanel from '../shell/AskPanel.svelte';
-  import RequestCards from '../shell/RequestCards.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
   import DownloadCards from '../shell/DownloadCards.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
@@ -24,10 +21,10 @@
   import NoticeList from '../ui/NoticeList.svelte';
   import SidePanel from './SidePanel.svelte';
 
-  let panel = $state<'search' | 'notices' | 'ai' | null>(null);
+  let panel = $state<'search' | 'notices' | null>(null);
 
   let settings = $state(false);
-  const LABELS = { search: '찾기', notices: '알림', ai: 'AI' };
+  const LABELS = { search: '찾기', notices: '알림' };
 
   let panelEl: HTMLElement | undefined = $state();
 
@@ -36,11 +33,14 @@
   const shown = $derived(view.name === 'page' && pages.page !== null && pages.editor !== null);
 
   function pick(id: DockId): void {
-    if (id === 'search' || id === 'notices' || id === 'ai') {
+    if (id === 'search' || id === 'notices') {
       panel = panel === id ? null : id;
     } else if (id === 'new') {
       panel = null;
       void newPage();
+    } else if (id === 'settings') {
+      panel = null;
+      settings = true;
     }
   }
 
@@ -112,24 +112,21 @@
 </div>
 
 <div class="float">
-  <RequestCards onfollow={() => (panel = 'ai')} quiet={panel === 'ai'} />
   <UploadCard />
   <DownloadCards />
 </div>
 
 <div class="dock" data-bottom>
   {#if panel}
-    <div class="pop panel" class:narrow={panel === 'notices'} class:fill={panel === 'ai'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} out:leave>
-      {#if panel === 'ai'}
-        <AskPanel onclose={closePanel} />
-      {:else if panel === 'search'}
+    <div class="pop panel" class:narrow={panel === 'notices'} role="dialog" aria-label={LABELS[panel]} bind:this={panelEl} out:leave>
+      {#if panel === 'search'}
         <SearchPanel onpick={() => (panel = null)} />
       {:else}
         <NoticeList notices={notices.list} unreadOnly={prefs.unreadOnly} onunreadonly={(on) => prefs.setUnreadOnly(on)} muted={push.muted} onunmute={() => void push.unmute()} onopen={(n) => ((panel = null), void notices.open(n.id))} onreadall={() => void notices.read()} />
       {/if}
     </div>
   {/if}
-  <Dock items={['new', 'search', 'ai', 'notices']} active={panel} unread={notices.unread} muted={push.muted} alert={claude.blocked} onpick={pick} />
+  <Dock items={['new', 'search', 'notices', 'settings']} active={settings ? 'settings' : panel} unread={notices.unread} muted={push.muted} onpick={pick} />
 </div>
 
 {#if settings}<SettingsModal onclosed={() => (settings = false)} />{/if}
@@ -151,7 +148,6 @@
   .dock > :global(*) { pointer-events: auto; }
   .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; transform-origin: 50% 100%; animation: pop-in var(--t-pop) var(--ease-pop); }
   .panel.narrow { width: 420px; padding: 10px; }
-  .panel.fill { display: flex; flex-direction: column; overflow: hidden; }
   .float { position: fixed; right: 28px; bottom: 28px; z-index: 45; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; width: 380px; pointer-events: none; }
   .float > :global(*) { pointer-events: auto; }
   .float > :global(.cards) { width: 100%; }
