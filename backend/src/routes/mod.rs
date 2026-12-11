@@ -5,6 +5,7 @@ pub mod files;
 pub mod mcp;
 pub mod notices;
 pub mod pages;
+pub mod pensieve;
 pub mod share;
 
 use serde_json::json;
@@ -26,5 +27,6 @@ pub fn build() -> Routes {
     files::register(&mut r);
     share::register(&mut r);
     mcp::register(&mut r);
+    pensieve::register(&mut r);
     r
 }

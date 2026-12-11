@@ -253,6 +253,7 @@ async fn devices_edit_together() {
     sessions(port).await;
     stuck(&a, &b).await;
     renamed(&a, &b).await;
+    pensieve(&a, &b).await;
 
     // 끝낼 때 열린 소켓을 닫고 바로 끝난다
     let (mut x, mut y) = (a.open().await, b.open().await);
@@ -268,6 +269,42 @@ async fn devices_edit_together() {
     );
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 외부 AI 가 기억을 쓰면 그 계정의 화면에만 알린다
+async fn pensieve(a: &Device, b: &Device) {
+    let (status, v) = a
+        .call(
+            "POST",
+            "/api/mcp/keys",
+            Some(json!({ "name": "키", "scopes": ["pensieve:write"] })),
+        )
+        .await;
+    assert_eq!(status, 200, "{v}");
+    let key = v["secret"].as_str().unwrap().to_string();
+    let (mut mine, mut theirs) = (a.open().await, b.open().await);
+    let msg = json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {
+            "name": "pensieve_write",
+            "arguments": { "kind": "case", "subtype": "fix", "title": "소켓", "areas": ["dev"], "sources": [{ "kind": "conversation" }], "basis": "user", "body": [{ "t": "text", "c": ["글"] }] },
+            "_meta": {
+                "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+                "io.modelcontextprotocol/clientCapabilities": {}
+            }
+        }
+    })
+    .to_string();
+    let headers = format!("Authorization: Bearer {key}\r\nContent-Type: application/json\r\n");
+    let (status, text) = http(a.port, "POST", "/api/mcp", &headers, &msg).await;
+    assert_eq!(status, 200, "{text}");
+    let body: Value = serde_json::from_str(text.split_once("\r\n\r\n").unwrap().1).unwrap();
+    let id = body["result"]["structuredContent"]["id"].clone();
+    assert!(id.is_string(), "{body}");
+    assert_eq!(notice(&mut mine).await, json!({ "pensieve": [id] }));
+    quiet(&mut theirs).await;
 }
 
 async fn refused(port: u16) {

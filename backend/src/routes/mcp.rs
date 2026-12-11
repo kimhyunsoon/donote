@@ -540,6 +540,15 @@ async fn call(key: &Key, params: &Value) -> Result<Option<Value>, AppError> {
         if tool.writes {
             pages::log(&key, tool.name, &args, &out);
         }
+        if tool.writes
+            && matches!(tool.scope, Scope::PensieveWrite)
+            && let Ok(v) = &out
+        {
+            let ids = changed(v);
+            if !ids.is_empty() {
+                crate::socket::pensieve(key.user_id, &ids);
+            }
+        }
         Ok(out)
     })
     .await
@@ -571,6 +580,24 @@ async fn call(key: &Key, params: &Value) -> Result<Option<Value>, AppError> {
             })
         }
     }))
+}
+
+/// 쓰기 도구가 바꾼 기억
+fn changed(v: &Value) -> Vec<String> {
+    let list = v.get("changed").and_then(Value::as_array);
+    let ids: Vec<String> = list
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(String::from)
+        .collect();
+    if !ids.is_empty() {
+        return ids;
+    }
+    v.get("id")
+        .and_then(Value::as_str)
+        .map(|id| vec![id.to_string()])
+        .unwrap_or_default()
 }
 
 async fn post(req: Req) -> HResult {

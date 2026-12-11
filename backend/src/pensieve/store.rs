@@ -956,29 +956,52 @@ fn opt_str<'a>(args: &'a Value, key: &str, list: &[&str]) -> Result<Option<&'a s
 
 /// 거르기와 낱말 찾기. 낱말이 없으면 거르기만 한다
 pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
-    let query = opt_str(args, "query", &[])?.unwrap_or("");
-    let kind = opt_str(args, "kind", &super::KINDS)?;
-    let area = opt_str(args, "area", &super::AREAS)?;
-    let tag = opt_str(args, "tag", &[])?;
-    let project = opt_str(args, "project", &[])?;
-    let which =
-        opt_str(args, "status", &["current", "overdue", "retired", "all"])?.unwrap_or("current");
+    let f = Filter {
+        query: opt_str(args, "query", &[])?.unwrap_or(""),
+        kind: opt_str(args, "kind", &super::KINDS)?,
+        area: opt_str(args, "area", &super::AREAS)?,
+        tag: opt_str(args, "tag", &[])?,
+        project: opt_str(args, "project", &[])?,
+        which: opt_str(args, "status", &["current", "overdue", "retired", "all"])?
+            .unwrap_or("current"),
+        chores: false,
+    };
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
         .unwrap_or(SEARCH_LIMIT)
         .clamp(1, SEARCH_MAX) as usize;
-    let near: Option<HashSet<String>> = match project {
+    let hits = found(c, who.user, &f, today)?;
+    let total = hits.len();
+    let results: Vec<Value> = hits.into_iter().take(limit).collect();
+    Ok(json!({ "results": results, "total": total }))
+}
+
+struct Filter<'a> {
+    query: &'a str,
+    kind: Option<&'a str>,
+    area: Option<&'a str>,
+    tag: Option<&'a str>,
+    project: Option<&'a str>,
+    /// current, overdue, retired, all
+    which: &'a str,
+    /// 종류를 고르지 않았을 때도 할 일 후보를 넣는다
+    chores: bool,
+}
+
+/// 거른 기억의 목록 모양. 제목에서 찾은 것과 유효한 것이 먼저다
+fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<Value>> {
+    let near: Option<HashSet<String>> = match f.project {
         None => None,
         Some(p) => {
-            let row = need(c, who.user, p)?;
+            let row = need(c, user, p)?;
             if s(&row, "kind") != "project" {
                 return Err(bad(format!(
                     "project 에는 project 기억의 id 를 적어 주세요({p} 는 {})",
                     s(&row, "kind")
                 )));
             }
-            let links = links_of_user(c, who.user)?;
+            let links = links_of_user(c, user)?;
             Some(
                 links
                     .iter()
@@ -995,11 +1018,11 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
             )
         }
     };
-    let words: Vec<Vec<char>> = nfc(query).split_whitespace().map(fold).collect();
+    let words: Vec<Vec<char>> = nfc(f.query).split_whitespace().map(fold).collect();
     let mut hits = vec![];
-    for row in entries_of_user(c, who.user)? {
+    for row in entries_of_user(c, user)? {
         let st = status(&row, today);
-        let keep = match which {
+        let keep = match f.which {
             "current" => st == VALID || st == super::OVERDUE,
             "overdue" => st == super::OVERDUE,
             "retired" => st == RETIRED || st == SUPERSEDED,
@@ -1007,10 +1030,11 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         };
         let k = s(&row, "kind");
         if !keep
-            || kind.is_some_and(|x| x != k)
-            || (kind.is_none() && k == "chore")
-            || area.is_some_and(|a| !strings(&row, "areas").iter().any(|x| x == a))
-            || tag.is_some_and(|t| {
+            || f.kind.is_some_and(|x| x != k)
+            || (f.kind.is_none() && !f.chores && k == "chore")
+            || f.area
+                .is_some_and(|a| !strings(&row, "areas").iter().any(|x| x == a))
+            || f.tag.is_some_and(|t| {
                 !strings(&row, "tags")
                     .iter()
                     .any(|x| x.eq_ignore_ascii_case(t))
@@ -1021,10 +1045,10 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         }
         let title = fold(s(&row, "title"));
         let (folded, text) = search_text(&row);
-        let found = words
+        let hit = words
             .iter()
             .all(|w| find(&title, w).is_some() || find(&folded, w).is_some());
-        if !found {
+        if !hit {
             continue;
         }
         let in_title = !words.is_empty() && words.iter().all(|w| find(&title, w).is_some());
@@ -1043,9 +1067,7 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     }
     // 같은 순위 안에서는 최근에 고친 것이 먼저다(목록이 이미 그 순서다)
     hits.sort_by_key(|h| (h.0, h.1));
-    let total = hits.len();
-    let results: Vec<Value> = hits.into_iter().take(limit).map(|h| h.2).collect();
-    Ok(json!({ "results": results, "total": total }))
+    Ok(hits.into_iter().map(|h| h.2).collect())
 }
 
 /// 같은 기억은 한 번만 두고 관계 이름을 `rels` 에 모은다
@@ -1283,6 +1305,168 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
         params![who.user, &source, &at, &now],
     )?;
     Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
+}
+
+/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것). `all` 이면 내린 것과 대체된 것도 넣는다
+pub fn screen_list(
+    c: &Connection,
+    user: i64,
+    query: &str,
+    kind: Option<&str>,
+    all: bool,
+    today: NaiveDate,
+) -> Result<Value> {
+    let f = Filter {
+        query,
+        kind,
+        area: None,
+        tag: None,
+        project: None,
+        which: if all { "all" } else { "current" },
+        chores: true,
+    };
+    let results = found(c, user, &f, today)?;
+    let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
+    let mut overdue = 0;
+    for row in entries_of_user(c, user)? {
+        let st = status(&row, today);
+        if st != VALID && st != super::OVERDUE {
+            continue;
+        }
+        if let Some(n) = counts.get_mut(s(&row, "kind")) {
+            *n += 1;
+        }
+        if st == super::OVERDUE {
+            overdue += 1;
+        }
+    }
+    Ok(json!({ "results": results, "counts": counts, "overdue": overdue }))
+}
+
+/// 화면이 그리는 본문. 토글과 목록의 키로 블럭 id 를 남긴다
+fn screen_body(
+    c: &Connection,
+    user: i64,
+    v: &mut Value,
+    row: &Row,
+    today: NaiveDate,
+) -> Result<()> {
+    let blocks = body::load(db::text(row, "body"));
+    let mut names = Map::new();
+    for id in body::memories(&blocks) {
+        if let Some(r) = entry_row(c, user, &id)? {
+            names.insert(id, brief(&r, today));
+        }
+    }
+    v["body"] = Value::Array(blocks.into_iter().map(Value::Object).collect());
+    v["memories"] = Value::Object(names);
+    Ok(())
+}
+
+/// 화면의 하나 보기. 이 계정의 것이 아니면 None
+pub fn screen_entry(
+    c: &Connection,
+    user: i64,
+    id: &str,
+    today: NaiveDate,
+) -> Result<Option<Value>> {
+    let Some(row) = entry_row(c, user, id)? else {
+        return Ok(None);
+    };
+    let mut v = view(c, user, &row, today)?;
+    if let Some(m) = v.as_object_mut() {
+        m.remove("history");
+    }
+    screen_body(c, user, &mut v, &row, today)?;
+    Ok(Some(v))
+}
+
+/// rev 를 올리는 쓰기. 그 이력 줄의 `before` 가 바로 앞 rev 의 줄이다
+const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
+
+/// 화면의 이력 전체. 최근 것이 먼저다
+pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
+    if entry_row(c, user, id)?.is_none() {
+        return Ok(None);
+    }
+    let rows = db::all(
+        c,
+        "SELECT h.rev, h.action, h.before, h.reason, h.at, k.name AS key FROM pv_history h \
+         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = h.user_id \
+         WHERE h.entry_id = ? AND h.user_id = ? ORDER BY h.id DESC",
+        params![id, user],
+    )?;
+    let mut out = vec![];
+    for r in &rows {
+        let action = s(r, "action");
+        let mut v = json!({
+            "rev": rev_of(r),
+            "action": action,
+            "reason": r.get("reason"),
+            "at": s(r, "at"),
+            "key": r.get("key"),
+        });
+        if matches!(action, "link" | "unlink") {
+            let before = parsed(r, "before");
+            let dst = before["dst"].as_str().unwrap_or("");
+            let mut link = json!({ "rel": before["rel"], "id": dst });
+            if let Some(other) = entry_row(c, user, dst)? {
+                link["title"] = json!(s(&other, "title"));
+            }
+            v["link"] = link;
+        }
+        out.push(v);
+    }
+    Ok(Some(Value::Array(out)))
+}
+
+/// 이력의 `before` 를 표의 줄 모양으로
+fn unraw(v: Value) -> Option<Row> {
+    let Value::Object(mut m) = v else {
+        return None;
+    };
+    for k in ["areas", "tags", "sources", "props", "body"] {
+        if let Some(x) = m.get(k) {
+            let t = x.to_string();
+            m.insert(k.into(), json!(t));
+        }
+    }
+    let secure = m.get("security").and_then(Value::as_bool).unwrap_or(false);
+    m.insert("security".into(), json!(i64::from(secure)));
+    Some(m)
+}
+
+/// 그 rev 때의 기억. 지금 rev 면 지금 줄이다
+pub fn screen_at(
+    c: &Connection,
+    user: i64,
+    id: &str,
+    rev: i64,
+    today: NaiveDate,
+) -> Result<Option<Value>> {
+    let Some(row) = entry_row(c, user, id)? else {
+        return Ok(None);
+    };
+    let then = if rev == rev_of(&row) {
+        Some(row)
+    } else {
+        db::get(
+            c,
+            &format!(
+                "SELECT before FROM pv_history WHERE entry_id = ? AND user_id = ? AND rev = ? \
+                 AND action IN {BUMPS} ORDER BY id LIMIT 1"
+            ),
+            params![id, user, rev + 1],
+        )?
+        .and_then(|h| unraw(parsed(&h, "before")))
+        .filter(|r| rev_of(r) == rev)
+    };
+    let Some(row) = then else {
+        return Ok(None);
+    };
+    let mut v = entry(&row, today);
+    screen_body(c, user, &mut v, &row, today)?;
+    Ok(Some(v))
 }
 
 /// Pensieve 안의 규칙: 태그 pensieve 가 붙은 유효한 rule

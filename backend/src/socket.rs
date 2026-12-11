@@ -40,8 +40,8 @@ enum Event {
         tab: Option<String>,
         texts: Vec<Utf8Bytes>,
     },
-    /// 이 사용자의 알림
-    Notice { user: i64, text: Utf8Bytes },
+    /// 이 사용자의 화면에만 보낸다
+    Own { user: i64, text: Utf8Bytes },
     /// 사용자 이름처럼 모든 화면에 알릴 것
     All(Utf8Bytes),
     /// 끝난 세션이 있다
@@ -64,7 +64,13 @@ pub fn notify(tab: Option<&str>, notices: &[Notice]) {
 /// 새 알림이나 읽은 알림. 0 은 모두
 pub fn notice(user: i64, id: i64) {
     let text = json!({ "notice": id }).to_string().into();
-    let _ = EVENTS.send(Arc::new(Event::Notice { user, text }));
+    let _ = EVENTS.send(Arc::new(Event::Own { user, text }));
+}
+
+/// 이 사용자의 기억이 바뀌었다
+pub fn pensieve(user: i64, ids: &[String]) {
+    let text = json!({ "pensieve": ids }).to_string().into();
+    let _ = EVENTS.send(Arc::new(Event::Own { user, text }));
 }
 
 /// 사용자 이름이 바뀌었다
@@ -198,8 +204,8 @@ async fn run(
                 let texts = match event.as_ref() {
                     Event::Changed { tab: from, .. } if from.is_some() && *from == tab => continue,
                     Event::Changed { texts, .. } => texts.as_slice(),
-                    Event::Notice { user, .. } if *user != who.user => continue,
-                    Event::Notice { text, .. } | Event::All(text) => std::slice::from_ref(text),
+                    Event::Own { user, .. } if *user != who.user => continue,
+                    Event::Own { text, .. } | Event::All(text) => std::slice::from_ref(text),
                     Event::Sessions => continue,
                 };
                 for text in texts {
