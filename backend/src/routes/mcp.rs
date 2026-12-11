@@ -261,6 +261,20 @@ async fn create_key(req: Req) -> HResult {
     Ok(Reply::ok(json!({ "key": row, "secret": secret })))
 }
 
+/// `{"scopes": [범위]}` 로 범위만 바꾼다. 키 글은 그대로다
+async fn set_scopes(req: Req) -> HResult {
+    let scopes = req.field_opt("scopes").unwrap_or(Value::Null);
+    let Some(scopes) = names(&scopes).and_then(|n| keys::normalize(&n)) else {
+        return Ok(Reply::error(400, "invalid_scopes"));
+    };
+    let user = req.user_id().unwrap_or(0);
+    let id = req.param("id").parse::<i64>().unwrap_or(0);
+    match keys::set_scopes(user, id, &scopes)? {
+        Some(row) => Ok(Reply::ok(json!({ "key": row }))),
+        None => Ok(Reply::error(404, "not_found")),
+    }
+}
+
 async fn revoke_key(req: Req) -> HResult {
     let user = req.user_id().unwrap_or(0);
     let id = req.param("id").parse::<i64>().unwrap_or(0);
@@ -274,6 +288,13 @@ pub fn register(r: &mut Routes) {
     r.add("POST", "", "/api/mcp", None, post);
     r.add("GET", "/api/mcp", "/keys", Some(require_auth), list_keys);
     r.add("POST", "/api/mcp", "/keys", Some(require_auth), create_key);
+    r.add(
+        "POST",
+        "/api/mcp",
+        "/keys/:id/scopes",
+        Some(require_auth),
+        set_scopes,
+    );
     r.add(
         "DELETE",
         "/api/mcp",

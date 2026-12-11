@@ -308,6 +308,36 @@ async fn mcp_connects() {
     assert_eq!(body["error"]["code"], -32602);
     assert!(body.get("result").is_none());
 
+    // 범위를 바꾸면 같은 키로 바로 그 도구를 쓴다. 남의 키와 틀린 범위는 바꾸지 못한다
+    let memory_id = memory["key"]["id"].as_i64().unwrap();
+    let path = format!("/api/mcp/keys/{memory_id}/scopes");
+    let (status, _) = api(
+        &app,
+        "POST",
+        &path,
+        &theirs,
+        Some(json!({ "scopes": ["pages:read"] })),
+    )
+    .await;
+    assert_eq!(status, 404);
+    let (status, _) = api(&app, "POST", &path, &mine, Some(json!({ "scopes": [] }))).await;
+    assert_eq!(status, 400);
+    let (status, body) = api(
+        &app,
+        "POST",
+        &path,
+        &mine,
+        Some(json!({ "scopes": ["pages:read", "pensieve:read"] })),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        body["key"]["scopes"],
+        json!(["pages:read", "pensieve:read"])
+    );
+    let (_, body) = rpc(&app, &memory_auth, modern("tools/list", 11, json!({}))).await;
+    assert_eq!(body["result"]["tools"][0]["name"], "pages_tree");
+
     // 쓰면 마지막 사용이 적힌다
     let (_, list) = api(&app, "GET", "/api/mcp/keys", &mine, None).await;
     assert!(
@@ -345,6 +375,15 @@ async fn mcp_connects() {
     assert_eq!(res.status(), 401);
     let (_, list) = api(&app, "GET", "/api/mcp/keys", &mine, None).await;
     assert_eq!(list["keys"].as_array().unwrap().len(), 1);
+    let (status, _) = api(
+        &app,
+        "POST",
+        &format!("/api/mcp/keys/{key_id}/scopes"),
+        &mine,
+        Some(json!({ "scopes": ["pages:read"] })),
+    )
+    .await;
+    assert_eq!(status, 404);
 
     // 로그에는 키 id 만 남고 키 글은 없다
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();

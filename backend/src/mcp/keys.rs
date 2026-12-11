@@ -170,6 +170,21 @@ pub fn list(user_id: i64) -> db::Result<Vec<Value>> {
         .collect())
 }
 
+/// 폐기하지 않은 이 계정의 키의 범위를 바꾼다. 바꾼 목록의 한 줄, 없으면 None
+pub fn set_scopes(user_id: i64, id: i64, scopes: &[Scope]) -> db::Result<Option<Value>> {
+    let names: Vec<&str> = scopes.iter().map(|s| s.name()).collect();
+    let c = db::conn();
+    let r = db::run(
+        &c,
+        "UPDATE mcp_keys SET scopes = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+        params![json!(names).to_string(), id, user_id],
+    )?;
+    if r.changes == 0 {
+        return Ok(None);
+    }
+    one(&c, user_id, id)
+}
+
 /// 이 계정의 키를 폐기한다. 없거나 이미 폐기했으면 false
 pub fn revoke(user_id: i64, id: i64) -> db::Result<bool> {
     let r = db::run(
