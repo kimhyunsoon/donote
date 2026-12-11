@@ -269,12 +269,20 @@ fn save(app: &AppHandle, report: &str) {
 /// 트레이 '알림 시험'. 앞에 있는지와 상관없이 띄우고, 누르면 첫 화면으로 간다.
 pub fn toast(app: &AppHandle) {
     let handle = app.clone();
-    let _ = platform::toast(
+    let shown = platform::toast(
         &app.config().identifier,
-        "두노트 시험",
-        "알림 시험으로 띄운 알림이에요. 누르면 두노트가 열려요.",
-        move || crate::show_main(&handle),
+        &format!("{} 시험", crate::APP_NAME),
+        &format!(
+            "알림 시험으로 띄운 알림이에요. 누르면 {}가 열려요.",
+            crate::APP_NAME
+        ),
+        move || {
+            note("알림 시험 누름".to_string());
+            crate::show_main(&handle);
+            platform::bring_front(&handle);
+        },
     );
+    note(format!("알림 시험 띄움: {shown:?}"));
 }
 
 #[derive(Clone)]
@@ -287,6 +295,7 @@ struct Row {
     wts_locked: Option<bool>,
     desktop_locked: bool,
     idle_ms: u32,
+    screens_off: bool,
     /// 페이지에서 부른 desktop_front 의 답.
     ipc: Value,
     /// 이 상태에서 알림을 띄웠는지. 앞이면 띄우지 않아야 한다.
@@ -301,6 +310,7 @@ impl Row {
             self.focused,
             self.wts_locked,
             self.idle_ms,
+            self.screens_off,
         )
     }
 }
@@ -391,6 +401,7 @@ fn failed(state: &'static str, error: &str) -> Row {
         wts_locked: None,
         desktop_locked: false,
         idle_ms: 0,
+        screens_off: false,
         ipc: Value::Null,
         notified: false,
     }
@@ -448,6 +459,7 @@ fn measure_with(main: &WebviewWindow, state: &'static str, toast: bool) -> Row {
         wts_locked: platform::session_locked(),
         desktop_locked: platform::input_desktop_locked(),
         idle_ms: platform::idle_ms(),
+        screens_off: platform::screens_off(),
     }
 }
 
@@ -744,6 +756,7 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     }
     out.push_str(&format!("CSP 에서 {IPC_URL} 연결: {}\n", checks.csp));
     out.push_str(&format!("앱 ID: {app_id}\n"));
+    out.push_str(&format!("입력 뒤 시간 재기: {}\n", platform::idle_source()));
     if let Some(page) = first {
         out.push_str(&format!("PushManager: {}\n", page_field(page, "push")));
         out.push_str(&format!("setAppBadge: {}\n", page_field(page, "badge")));
@@ -804,15 +817,15 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     }
     out.push('\n');
     out.push_str(
-        "| 상태 | 읽힘 | 앱 화면 | 페이지 ms | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | desktop_front | 페이지에서 부른 desktop_front | 알림 띄움 |\n",
+        "| 상태 | 읽힘 | 앱 화면 | 페이지 ms | visibilityState | hasFocus | 보임 | 최소화 | 초점 | 잠김(세션) | 잠김(입력 데스크톱) | 입력 뒤 ms | 화면 모두 꺼짐 | desktop_front | 페이지에서 부른 desktop_front | 알림 띄움 |\n",
     );
-    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
+    out.push_str("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n");
     for row in rows
         .iter()
         .chain(hidden_start.as_ref().map(|start| &start.row))
     {
         out.push_str(&format!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
+            "| {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} |\n",
             row.state,
             page_field(&row.page, "ready"),
             page_field(&row.page, "app"),
@@ -828,6 +841,7 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
             },
             yes(row.desktop_locked),
             row.idle_ms,
+            yes(row.screens_off),
             yes(row.front()),
             ipc_text(&row.ipc),
             yes(row.notified),

@@ -2,7 +2,6 @@
 
 #[cfg(feature = "autotest")]
 mod autotest;
-#[cfg(windows)]
 mod badge;
 mod downloads;
 mod files;
@@ -113,6 +112,7 @@ fn main() {
             downloads::clear_opened(app);
             main_window(app)?;
             tray(app)?;
+            platform::watch_idle();
             if !hidden {
                 show_main(app);
             }

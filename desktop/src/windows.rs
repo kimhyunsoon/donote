@@ -80,6 +80,22 @@ pub fn idle_ms() -> u32 {
 }
 
 #[cfg(feature = "autotest")]
+pub fn idle_source() -> String {
+    "GetLastInputInfo".to_string()
+}
+
+/// 입력 시각을 그때그때 물어 따로 지켜보지 않는다.
+pub fn watch_idle() {}
+
+/// 화면이 꺼져도 입력이 없으면 자리 비움으로 걸러져 따로 보지 않는다.
+pub fn screens_off() -> bool {
+    false
+}
+
+/// 토스트를 누르면 윈도우가 앱에 앞으로 올 권한을 주어 따로 할 것이 없다.
+pub fn bring_front(_app: &tauri::AppHandle) {}
+
+#[cfg(feature = "autotest")]
 /// 이 PC 의 지금 시각을 `12-10 13:05:22` 꼴로.
 pub fn local_time() -> String {
     // SAFETY: 돌려받을 구조체를 넘긴다.

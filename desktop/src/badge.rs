@@ -1,9 +1,14 @@
-//! 작업 표시줄 겹침 아이콘에 쓰는 숫자 그림. 글꼴 없이 3x5 픽셀 글자로 그려 작은 크기에서도 또렷하다.
+//! 안 읽은 알림 그림. 윈도우는 작업 표시줄 겹침 아이콘에 숫자를, 리눅스는 트레이 아이콘에 점을 붙인다.
+//! 숫자는 글꼴 없이 3x5 픽셀 글자로 그려 작은 크기에서도 또렷하다.
+#![cfg_attr(not(windows), allow(dead_code))]
 
 /// 그림 한 변의 픽셀. 윈도우는 16px 로 줄여 보인다.
 pub const SIZE: u32 = 32;
 /// 이보다 많으면 `9+` 로 보인다.
 pub const MAX: u32 = 9;
+/// 점의 반지름과 점 둘레를 비우는 너비. 아이콘 한 변에 대한 몫이다.
+const DOT_RADIUS: f32 = 0.22;
+const DOT_GAP: f32 = 0.07;
 
 const RED: [u8; 3] = [0xd9, 0x30, 0x25];
 const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
@@ -48,7 +53,7 @@ pub fn rgba(count: u32) -> Option<Vec<u8>> {
     let center = SIZE as f32 / 2.0;
     for y in 0..SIZE {
         for x in 0..SIZE {
-            let cover = circle_cover(x, y, center);
+            let cover = circle_cover(x, y, center, center, center);
             if cover == 0.0 {
                 continue;
             }
@@ -70,14 +75,49 @@ pub fn rgba(count: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// 아이콘 오른쪽 위에 빨간 점을 그린 RGBA. 점 둘레를 조금 비워 아이콘과 갈라 보이게 한다.
+#[cfg_attr(windows, allow(dead_code))]
+pub fn with_dot(icon: &[u8], width: u32, height: u32) -> Vec<u8> {
+    let side = width.min(height) as f32;
+    let radius = side * DOT_RADIUS;
+    let gap = side * DOT_GAP;
+    let (cx, cy) = (width as f32 - radius, radius);
+    let mut out = icon.to_vec();
+    for y in 0..height {
+        for x in 0..width {
+            let at = ((y * width + x) * 4) as usize;
+            let Some(px) = out.get_mut(at..at + 4) else {
+                continue;
+            };
+            let cut = circle_cover(x, y, cx, cy, radius + gap);
+            if cut == 0.0 {
+                continue;
+            }
+            let dot = circle_cover(x, y, cx, cy, radius);
+            let below = px[3] as f32 / 255.0 * (1.0 - cut) * (1.0 - dot);
+            let alpha = dot + below;
+            for (c, red) in px[..3].iter_mut().zip(RED) {
+                let mixed = if alpha > 0.0 {
+                    (red as f32 * dot + *c as f32 * below) / alpha
+                } else {
+                    0.0
+                };
+                *c = mixed.round() as u8;
+            }
+            px[3] = (alpha * 255.0).round() as u8;
+        }
+    }
+    out
+}
+
 /// 픽셀이 원 안에 든 몫. 한 픽셀을 4x4 로 나눠 잰다.
-fn circle_cover(x: u32, y: u32, center: f32) -> f32 {
-    let r2 = center * center;
+fn circle_cover(x: u32, y: u32, cx: f32, cy: f32, radius: f32) -> f32 {
+    let r2 = radius * radius;
     let mut inside = 0;
     for sy in 0..4 {
         for sx in 0..4 {
-            let px = x as f32 + (sx as f32 + 0.5) / 4.0 - center;
-            let py = y as f32 + (sy as f32 + 0.5) / 4.0 - center;
+            let px = x as f32 + (sx as f32 + 0.5) / 4.0 - cx;
+            let py = y as f32 + (sy as f32 + 0.5) / 4.0 - cy;
             if px * px + py * py <= r2 {
                 inside += 1;
             }
@@ -109,5 +149,20 @@ mod tests {
                 .count();
             assert!(white > 0, "{n}");
         }
+    }
+
+    #[test]
+    fn dot_sits_top_right_and_keeps_the_rest() {
+        let icon = vec![0x40u8; 32 * 32 * 4];
+        let out = with_dot(&icon, 32, 32);
+        assert_eq!(out.len(), icon.len());
+        let at = |x: usize, y: usize| &out[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
+        let (r, c) = (
+            (32.0 * DOT_RADIUS) as usize,
+            32 - (32.0 * DOT_RADIUS) as usize,
+        );
+        assert_eq!(at(c, r), [RED[0], RED[1], RED[2], 255]);
+        assert_eq!(at(0, 31), [0x40; 4]);
+        assert_eq!(at(0, 0), [0x40; 4]);
     }
 }

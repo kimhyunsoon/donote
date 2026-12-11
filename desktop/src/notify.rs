@@ -15,15 +15,21 @@ static UNREAD: AtomicU32 = AtomicU32::new(0);
 const TITLE_MAX: usize = 100;
 const BODY_MAX: usize = 300;
 
-/// 창이 보이고 최소화가 아니고 초점이 있고, 화면이 잠기지 않았고 최근 입력이 있다.
+/// 창이 보이고 최소화가 아니고 초점이 있고, 화면이 잠기지도 모두 꺼지지도 않았고 최근 입력이 있다.
 pub fn is_front(
     visible: bool,
     minimized: bool,
     focused: bool,
     locked: Option<bool>,
     idle_ms: u32,
+    screens_off: bool,
 ) -> bool {
-    visible && !minimized && focused && locked != Some(true) && idle_ms < IDLE_LIMIT_MS
+    visible
+        && !minimized
+        && focused
+        && locked != Some(true)
+        && idle_ms < IDLE_LIMIT_MS
+        && !screens_off
 }
 
 pub fn front(app: &AppHandle) -> bool {
@@ -40,6 +46,7 @@ pub fn front(app: &AppHandle) -> bool {
         main.is_focused().unwrap_or(false),
         locked,
         idle,
+        crate::platform::screens_off(),
     )
 }
 
@@ -84,14 +91,15 @@ pub fn notify(app: &AppHandle, id: Option<u64>, title: &str, body: &str) -> bool
         let handle = app.clone();
         let shown = crate::platform::toast(&app.config().identifier, &title, &body, move || {
             links::note(|| format!("알림 누름 {id:?}"));
-            open_notice(&handle, id)
+            open_notice(&handle, id);
+            crate::platform::bring_front(&handle);
         });
         links::note(|| format!("알림 띄움 {id:?} {title}, {}: {shown:?}", window_state(app)));
         shown.is_ok()
     }
 }
 
-/// 작업 표시줄 겹침 아이콘과 트레이 풍선 글에 안 읽은 수를 보인다. 0 이면 지운다.
+/// 작업 표시줄 겹침 아이콘(리눅스는 트레이 아이콘의 점)과 트레이 풍선 글에 안 읽은 수를 보인다. 0 이면 지운다.
 pub fn badge(app: &AppHandle, count: u32) {
     links::note(|| format!("배지 {count}"));
     UNREAD.store(count, Ordering::Relaxed);
@@ -114,14 +122,40 @@ fn overlay(app: &AppHandle, count: u32) {
     }
 }
 
-/// 작업 표시줄이 없는 OS 는 트레이 아이콘으로 보인다.
+/// 작업 표시줄이 없는 OS 는 안 읽은 것이 있으면 트레이 아이콘에 점을 붙인다. 숫자는 보이지 않는다.
 #[cfg(not(windows))]
-fn overlay(_app: &AppHandle, _count: u32) {}
+fn overlay(app: &AppHandle, count: u32) {
+    use std::sync::atomic::AtomicBool;
+    use std::sync::OnceLock;
+    use tauri::image::Image;
+
+    static DOTTED: AtomicBool = AtomicBool::new(false);
+    static ICONS: OnceLock<Option<(Image<'static>, Image<'static>)>> = OnceLock::new();
+    let dot = count > 0;
+    if DOTTED.swap(dot, Ordering::Relaxed) == dot {
+        return;
+    }
+    let icons = ICONS.get_or_init(|| {
+        let icon = app.default_window_icon()?;
+        let (width, height) = (icon.width(), icon.height());
+        let plain = Image::new_owned(icon.rgba().to_vec(), width, height);
+        let dotted = Image::new_owned(
+            crate::badge::with_dot(icon.rgba(), width, height),
+            width,
+            height,
+        );
+        Some((plain, dotted))
+    });
+    if let (Some((plain, dotted)), Some(tray)) = (icons, app.tray_by_id("main")) {
+        let icon = if dot { dotted } else { plain };
+        let _ = tray.set_icon(Some(icon.clone()));
+    }
+}
 
 /// 창을 보인 뒤 작업 표시줄 단추가 생길 때를 기다려 겹침 아이콘을 다시 건다.
 pub fn restore_overlay(app: &AppHandle) {
     let count = UNREAD.load(Ordering::Relaxed);
-    if count == 0 {
+    if count == 0 || cfg!(not(windows)) {
         return;
     }
     let app = app.clone();
@@ -161,13 +195,21 @@ mod tests {
 
     #[test]
     fn front_needs_everything() {
-        assert!(is_front(true, false, true, Some(false), 0));
-        assert!(is_front(true, false, true, None, 1000));
-        assert!(!is_front(false, false, true, Some(false), 0));
-        assert!(!is_front(true, true, true, Some(false), 0));
-        assert!(!is_front(true, false, false, Some(false), 0));
-        assert!(!is_front(true, false, true, Some(true), 0));
-        assert!(!is_front(true, false, true, Some(false), IDLE_LIMIT_MS));
+        assert!(is_front(true, false, true, Some(false), 0, false));
+        assert!(is_front(true, false, true, None, 1000, false));
+        assert!(!is_front(false, false, true, Some(false), 0, false));
+        assert!(!is_front(true, true, true, Some(false), 0, false));
+        assert!(!is_front(true, false, false, Some(false), 0, false));
+        assert!(!is_front(true, false, true, Some(true), 0, false));
+        assert!(!is_front(
+            true,
+            false,
+            true,
+            Some(false),
+            IDLE_LIMIT_MS,
+            false
+        ));
+        assert!(!is_front(true, false, true, None, 0, true));
     }
 
     #[test]
