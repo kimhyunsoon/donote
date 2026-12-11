@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { keyboardUp, trackVisualViewport, typing } from '../lib/visual-viewport';
   import PageView from '../parts/PageView.svelte';
-  import { crumbsOf, siblingsOf } from '../shell/crumbs';
+  import { copyPath, crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
   import DownloadCards from '../shell/DownloadCards.svelte';
   import SearchPanel from '../shell/SearchPanel.svelte';
@@ -125,7 +125,7 @@
 <div class="shell" inert={sheets.count > 0}>
   <header>
     {#if view.name === 'page'}
-      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold />
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} home={href({ name: 'home' })} fold copy={view.name === 'page' ? () => void copyPath(view.id) : undefined} />
       {@render me()}
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={viewport.roomy} float />{/if}
     {:else}

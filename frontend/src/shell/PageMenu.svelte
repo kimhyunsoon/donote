@@ -9,6 +9,7 @@
   import Icon from '../ui/Icon.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
+  import { copyPath } from './crumbs';
   import ShareBox from './ShareBox.svelte';
 
   /** 이 페이지의 메뉴. wide 가 false 면 넓게 보기를 내지 않는다. float 면 떠 있는 둥근 버튼이다 */
@@ -22,6 +23,7 @@
     ...(wide ? [{ id: 'wide', label: '넓게 보기', icon: isWide ? ('arrows-in-line-horizontal' as const) : ('arrows-out-line-horizontal' as const), checked: isWide }] : []),
     { id: 'move', label: '다른 페이지로 옮기기', icon: 'arrow-bend-up-right' as const },
     { id: 'share', label: '공유', icon: 'link' as const },
+    { id: 'path', label: '경로 복사', icon: 'copy' as const },
     { id: 'remove', label: '페이지 지우기', icon: 'trash' as const, danger: true },
   ]);
 
@@ -31,6 +33,10 @@
       open = null;
     } else if (what === 'move') open = 'move';
     else if (what === 'share') open = 'share';
+    else if (what === 'path') {
+      open = null;
+      void copyPath(id);
+    }
     else {
       open = null;
       void pageActions.remove(id);

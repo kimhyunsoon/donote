@@ -29,8 +29,12 @@
     fold?: boolean;
     /** 본문 위에 떠 있는 띠로 그린다. 줄이면 늘 띠다 */
     pill?: boolean;
+    /** 있으면 지금 보는 곳을 눌러 경로를 복사한다 */
+    copy?: () => void;
   }
-  let { items, siblings = [], home, fold = false, pill = false }: Props = $props();
+  let { items, siblings = [], home, fold = false, pill = false, copy }: Props = $props();
+
+  const COPY = '__copy';
 
   /** 줄여도 남기는 칸 */
   const KEEP = 2;
@@ -49,11 +53,16 @@
   const folding = $derived(fold && items.length > KEEP && (cells > CELLS || tight));
   const hidden = $derived(folding ? items.slice(0, items.length - KEEP) : []);
   const shown = $derived(items.slice(hidden.length));
-  const menu = $derived(siblings.map((c): MenuItem => ({ id: c.id, label: c.label, ...(c.emoji !== undefined ? { emoji: c.emoji } : {}), checked: c.on })));
+  const others = $derived(siblings.length > 1 ? siblings : []);
+  const menu = $derived([
+    ...(copy ? [{ id: COPY, label: '경로 복사', icon: 'copy' as const }] : []),
+    ...others.map((c): MenuItem => ({ id: c.id, label: c.label, ...(c.emoji !== undefined ? { emoji: c.emoji } : {}), checked: c.on })),
+  ]);
   const folded = $derived(hidden.map((c, i): MenuItem => ({ id: String(i), label: c.label, ...(c.emoji !== undefined ? { emoji: c.emoji } : {}) })));
 
   function pick(id: string): void {
     open = null;
+    if (id === COPY) return copy?.();
     const to = siblings.find((c) => c.id === id);
     if (to?.href && !to.on) router.open(to.href);
   }
@@ -104,7 +113,7 @@
         {#if i > 0 || home !== undefined}<span class="sep" aria-hidden="true">/</span>{/if}
         {#if c.href}
           <a href={c.href}>{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span></a>
-        {:else if siblings.length > 1}
+        {:else if menu.length > 0}
           <button type="button" class="here" aria-current="page" aria-haspopup="menu" aria-expanded={open === 'siblings'} bind:this={here} onclick={() => (open = open === 'siblings' ? null : 'siblings')}>{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span><Icon name="caret-down" size={14} /></button>
         {:else}
           <span class="here" aria-current="page">{#if c.emoji !== undefined}<Emoji of={c.emoji} size={17} />{/if}<span>{c.label}</span></span>
@@ -116,8 +125,8 @@
 </div>
 
 {#if open === 'siblings' && here}
-  <Popover label="같은 곳의 페이지" anchor={here} width={260} onclose={() => (open = null)}>
-    <Menu label="같은 곳의 페이지" focus items={menu} onpick={pick} onclose={() => (open = null)} />
+  <Popover label="이 페이지" anchor={here} width={260} onclose={() => (open = null)}>
+    <Menu label="이 페이지" focus items={menu} onpick={pick} onclose={() => (open = null)} />
   </Popover>
 {:else if open === 'more' && more}
   <Popover label="줄인 경로" anchor={more} width={260} onclose={() => (open = null)}>

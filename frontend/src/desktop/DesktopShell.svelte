@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { leave } from '../lib/motion';
   import PageView from '../parts/PageView.svelte';
-  import { crumbsOf, siblingsOf } from '../shell/crumbs';
+  import { copyPath, crumbsOf, siblingsOf } from '../shell/crumbs';
   import Home from '../shell/home/Home.svelte';
   import HomeViewPick from '../shell/home/HomeViewPick.svelte';
   import PageMenu from '../shell/PageMenu.svelte';
@@ -93,7 +93,7 @@
 <div class="shell {view.name}" data-scroll>
   <header class="col {view.name}" class:wide>
     {#if view.name === 'page'}
-      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} pill />
+      <Breadcrumb items={crumbsOf(view)} siblings={siblingsOf(view)} pill copy={view.name === 'page' ? () => void copyPath(view.id) : undefined} />
       <span class="grow"></span>
       {#if shown}<PageMenu id={view.id} float />{/if}
     {:else}
