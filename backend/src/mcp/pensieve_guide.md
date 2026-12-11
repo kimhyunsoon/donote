@@ -13,7 +13,7 @@
 | areas | 예 | `dev` 코드, 스택, 설계, 함정. `ops` 서버, 배포, 백업, 보안 대응. `tools` AI 도구, 에디터, 셸, 개발 환경. `work` 회사 일. `life` 그 밖. 여러 개 |
 | tags | 아니오 | 자유 낱말 20개까지 |
 | sources | 예 | `[{"kind", "ref", "at", "note"}]`. kind 는 `conversation`, `slack`(ref 에 메시지 고유 주소), `page`(ref 에 donote 페이지 id), `web`(ref 에 주소), `repo`(ref 에 `저장소@커밋` 이나 경로), `user`. at 은 날짜(없으면 오늘), note 는 한 줄 |
-| basis | 예 | `user` 사용자가 말하거나 확인함, `ai` AI 가 추론함. 사용자가 확인했을 때만 user |
+| basis | 예 | `user` 사용자가 말하거나 확인함, `ai` AI 가 추론함. 사용자가 확인했을 때만 user. rule 의 `must` 는 user 일 때만 쓸 수 있다 |
 | security | 아니오 | 보안에 관한 것이면 true. 경보와 영향 범위 판단 대상 |
 | props | 아니오 | 종류별 칸. project 는 `{"repo", "deploy", "url"}` 처럼 |
 | review_due | 아니오 | 검토 기한 YYYY-MM-DD. 기본값 rule, project, tech 180일, case 90일, alert 30일, chore 60일 |
@@ -41,7 +41,7 @@
 | `found_in` | alert -> project. 처음 발견된 곳 |
 | `affects` | alert -> project. 영향 판단이 끝난 곳. props `{"fixed": true}` 로 고쳤는지 |
 | `follows` | project -> rule |
-| `applies_to` | rule, case -> project. 그 프로젝트에만 해당 |
+| `applies_to` | rule, case, chore -> project. 그 프로젝트에만 해당 |
 | `proposes` | alert -> rule. 재발 방지 규칙 |
 | `supersedes` | 새 것 -> 옛 것(같은 종류). `pensieve_retire` 의 `superseded_by` 로만 |
 | `related` | rule, case, chore 사이 |
@@ -49,12 +49,13 @@
 관계 하나는 `{"rel", "from", "to", "props"}` 다. `pensieve_write` 에서는 from 이나 to 를 비우면 지금 쓰는 기억이다(예: 경보를 쓰며 `{"rel":"matches","to":"m_tech"}`).
 
 ## 도구
-- 작업을 시작하면 `pensieve_search` 로 그 프로젝트와 주제를 찾는다. 의미 검색이 아니라 낱말 부분 일치라서, 비슷한 말(한글과 영문, 줄임말)을 바꿔 여러 번 찾는다. 낱말 없이 kind, area, tag, project 로 거르기만 해도 된다. chore 는 kind 를 chore 로 적을 때만 나온다.
+- `pensieve_guide` 는 이 안내와 함께 안의 규칙(`rules`), 전역 규칙(`global`, applies_to 없는 규칙의 제목과 첫 줄), 기한 지난 개수(`overdue`)를 준다. `cwd` 를 적으면 그 폴더에 맞는 프로젝트(`projects`, props.paths 로 고름)의 규칙, 열린 경보, 사례, 할 일도 준다.
+- 작업을 시작하면 `pensieve_search` 로 그 프로젝트와 주제를 찾는다. 의미 검색이 아니라 낱말 부분 일치라서, 비슷한 말(한글과 영문, 줄임말)을 바꿔 여러 번 찾는다. 낱말 없이 kind, area, tag, project 로 거르기만 해도 된다. chore 는 kind 를 chore 로 적거나 project 로 거를 때만 나온다.
 - `pensieve_get` 은 하나 전체와 관계(양쪽), 최근 이력 5개를 준다. 고칠 때는 여기서 읽은 `rev` 를 쓴다.
 - `pensieve_projects` 는 프로젝트마다 기술, 따르는 규칙, 열린 경보.
 - `pensieve_impact` 는 경보(또는 기술)가 닿는 프로젝트. rank 1 같은 패턴 확인, 2 같은 기술 사용. found_in 과 affects(fixed) 도 함께 보인다.
 - `pensieve_due` 는 기한 지난 것(within_days 로 곧 닿는 것까지).
-- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, tags, sources)과 body 는 적으면 통째로 바뀐다. 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다.
+- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, tags, sources)과 body 는 적으면 통째로 바뀐다. 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다.
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
 - `pensieve_extend` 는 사용자가 아직 맞다고 했을 때 기한을 늘린다.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.

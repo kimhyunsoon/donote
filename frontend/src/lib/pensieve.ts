@@ -59,7 +59,7 @@ const REL_LABEL: Record<string, [string, string]> = {
   found_in: ['처음 발견된 프로젝트', '여기서 발견된 경보'],
   affects: ['영향 받는 프로젝트', '영향을 준 경보'],
   follows: ['따르는 규칙', '따르는 프로젝트'],
-  applies_to: ['해당하는 프로젝트', '이 프로젝트에만 해당하는 규칙과 사례'],
+  applies_to: ['해당하는 프로젝트', '이 프로젝트에만 해당하는 규칙, 사례, 할 일'],
   proposes: ['제안한 규칙', '이 규칙을 제안한 경보'],
   supersedes: ['대체된 이전 기억', '대체한 새 기억'],
   related: ['관련 기억', '관련 기억'],

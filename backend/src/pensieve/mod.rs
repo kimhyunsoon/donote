@@ -93,7 +93,10 @@ pub const RELS: [(&str, &str); 10] = [
         "alert -> project. 영향 판단이 끝난 곳. props.fixed(true, false)로 고쳤는지 적는다",
     ),
     ("follows", "project -> rule. 프로젝트가 따르는 규칙"),
-    ("applies_to", "rule, case -> project. 그 프로젝트에만 해당"),
+    (
+        "applies_to",
+        "rule, case, chore -> project. 그 프로젝트에만 해당",
+    ),
     ("proposes", "alert -> rule. 재발 방지 규칙"),
     (
         "supersedes",
@@ -112,7 +115,7 @@ pub fn allowed(rel: &str, src: (&str, &str), dst: (&str, &str)) -> Result<(), St
         "matches" => sk == "alert" && dk == "tech",
         "found_in" | "affects" => sk == "alert" && dk == "project",
         "follows" => sk == "project" && dk == "rule",
-        "applies_to" => matches!(sk, "rule" | "case") && dk == "project",
+        "applies_to" => matches!(sk, "rule" | "case" | "chore") && dk == "project",
         "proposes" => sk == "alert" && dk == "rule",
         "supersedes" => sk == dk,
         "related" => {

@@ -7,7 +7,7 @@ use axum::http::{Request, header};
 use donote_backend::backup::push;
 use donote_backend::core::app::App;
 use donote_backend::core::{db, password};
-use donote_backend::pensieve::{allowed, body, secret};
+use donote_backend::pensieve::{allowed, body, secret, store};
 use donote_backend::{bootstrap, params, server};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -61,6 +61,7 @@ fn link_rules() {
         ("affects", ("alert", "closed"), ("project", "")),
         ("follows", ("project", ""), ("rule", "must")),
         ("applies_to", ("case", "fix"), ("project", "")),
+        ("applies_to", ("chore", ""), ("project", "")),
         ("proposes", ("alert", "open"), ("rule", "default")),
         ("supersedes", ("rule", "must"), ("rule", "default")),
         ("related", ("chore", ""), ("case", "howto")),
@@ -78,6 +79,60 @@ fn link_rules() {
     for (rel, a, b) in bad {
         assert!(allowed(rel, a, b).is_err(), "{rel}");
     }
+}
+
+#[test]
+fn start_paths() {
+    assert!(store::under("~/workspace/donote", "~/workspace/donote"));
+    assert!(store::under(
+        "~/workspace/donote/backend",
+        "~/workspace/donote/"
+    ));
+    assert!(store::under(
+        "~/workspace/acme/widget",
+        "~/workspace/acme"
+    ));
+    assert!(!store::under(
+        "~/workspace/acme/widget-cad",
+        "~/workspace/acme/widget"
+    ));
+    assert!(!store::under("~/workspace/donoti", "~/workspace/donote"));
+    assert!(!store::under("~/workspace", "~/workspace/donote"));
+    assert!(!store::under("~/workspace", ""));
+}
+
+#[test]
+fn start_text_cut() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let house = vec![json!({ "id": "m_h", "title": "읽기", "text": "세션 처음에 한 번" })];
+    let mut global = vec![
+        json!({ "id": "m_must", "kind": "rule", "subtype": "must", "title": "지킬 것", "basis": "user", "status": "valid", "line": "꼭" }),
+    ];
+    for i in 0..80 {
+        global.push(json!({ "id": format!("m_d{i}"), "kind": "rule", "subtype": "default", "title": format!("기본 {i}"), "basis": "ai", "status": "valid", "line": "가".repeat(120) }));
+    }
+    let mut items = vec![
+        json!({ "id": "m_pm", "kind": "rule", "subtype": "must", "title": "프로젝트 지킬 것", "basis": "user", "status": "overdue" }),
+    ];
+    for i in 0..60 {
+        items.push(json!({ "id": format!("m_c{i}"), "kind": "case", "subtype": "fix", "title": format!("사례 {i} {}", "나".repeat(80)), "basis": "ai", "status": "valid" }));
+    }
+    let start = json!({ "global": global, "projects": [{ "id": "m_p", "title": "앱", "items": items }], "overdue": 3 });
+    let text = store::start_text(&house, &start, Some("~/workspace/app"), today);
+    assert!(
+        text.chars().count() <= store::START_MAX,
+        "{}",
+        text.chars().count()
+    );
+    assert!(text.contains("세션 처음에 한 번"));
+    assert!(text.contains("[rule must] 지킬 것 (m_must): 꼭"));
+    assert!(text.contains("[rule must, 기한 지남] 프로젝트 지킬 것 (m_pm)"));
+    assert!(!text.contains("사례 0"), "사례부터 뺀다");
+    assert!(text.contains("줄을 뺐다"));
+    assert!(text.contains("기한 지난 기억 3개"));
+    let small = json!({ "global": [], "projects": [], "overdue": 0 });
+    let text = store::start_text(&house, &small, Some("~/x"), today);
+    assert!(text.contains("맞는 프로젝트 기억이 없다") && !text.contains("뺐다"));
 }
 
 #[test]
@@ -870,6 +925,202 @@ async fn pensieve_tools() {
     assert_eq!(found["total"], 2);
     let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
     assert_eq!(guide["rules"], json!([]), "내린 규칙은 안내에서 빠진다");
+
+    // 지킬 규칙(must)은 사용자가 확인한 것만
+    let rule_of = |title: &str, sub: &str, basis: &str| json!({ "kind": "rule", "subtype": sub, "title": title, "areas": ["dev"], "sources": conv(), "basis": basis, "body": body::of_text(&format!("{title} 첫 줄\n둘째 줄")) });
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        rule_of("추론한 규칙", "must", "ai"),
+    )
+    .await);
+    assert!(e.contains("basis user"), "{e}");
+    let loose = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            rule_of("커밋은 작업 단위로 나눈다", "default", "ai"),
+        )
+        .await,
+    );
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": loose, "rev": 1, "subtype": "must" }),
+    )
+    .await);
+    assert!(e.contains("basis user"), "{e}");
+
+    // 새로 쓰면 같은 주제일 수 있는 것을 알려 주고, 알림 대상에는 넣지 않는다
+    let near = tool(
+        &app,
+        w,
+        "pensieve_write",
+        rule_of("커밋은 작업 단위로 끝난 뒤에", "default", "user"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(near["similar"][0]["id"], loose, "{near}");
+    assert_eq!(near["changed"], json!([near["id"]]));
+    assert!(near["similar_note"].is_string());
+    let alone = tool(
+        &app,
+        w,
+        "pensieve_write",
+        rule_of("답변은 한국어로", "must", "user"),
+    )
+    .await
+    .unwrap();
+    assert!(alone.get("similar").is_none(), "{alone}");
+    let korean = alone["id"].as_str().unwrap().to_string();
+
+    // 시작 묶음: 안의 규칙, 전역 규칙, 작업 폴더에 맞는 프로젝트
+    let series = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            project(
+                "do 시리즈",
+                json!({ "paths": ["~/workspace/donote", "~/workspace/dogroo"] }),
+            ),
+        )
+        .await,
+    );
+    id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            project(
+                "widget",
+                json!({ "paths": ["~/workspace/acme/widget/"] }),
+            ),
+        )
+        .await,
+    );
+    let mut house = rule_of("Pensieve 읽기는 세션 처음에", "must", "user");
+    house["tags"] = json!(["pensieve"]);
+    let house = id_of(tool(&app, w, "pensieve_write", house).await);
+    let mut scoped = rule_of("서버는 명령을 보이고 승인받는다", "must", "user");
+    scoped["links"] = json!([{ "rel": "applies_to", "to": series }]);
+    let scoped = id_of(tool(&app, w, "pensieve_write", scoped).await);
+    let chore = json!({
+        "kind": "chore", "title": "do 시리즈 커널 업데이트 뒤 재부팅", "areas": ["ops"],
+        "sources": conv(), "basis": "ai", "body": body::of_text("손으로"),
+        "links": [{ "rel": "applies_to", "to": series }]
+    });
+    let chore = id_of(tool(&app, w, "pensieve_write", chore).await);
+    let found = tool(&app, r, "pensieve_search", json!({ "project": series }))
+        .await
+        .unwrap();
+    let ids: Vec<&str> = found["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert!(
+        ids.contains(&chore.as_str()) && ids.contains(&scoped.as_str()),
+        "{found}"
+    );
+    let list = tool(&app, r, "pensieve_projects", json!({})).await.unwrap();
+    let p = list["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == series)
+        .unwrap();
+    assert_eq!(p["chores"][0]["id"], chore);
+    assert_eq!(p["rules"].as_array().unwrap().len(), 1);
+
+    let guide = tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/workspace/donote/backend" }),
+    )
+    .await
+    .unwrap();
+    assert!(guide["guide"].is_string());
+    assert_eq!(guide["rules"][0]["id"], house);
+    let global: Vec<&str> = guide["global"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert!(global.contains(&korean.as_str()) && global.contains(&loose.as_str()));
+    assert!(!global.contains(&house.as_str()) && !global.contains(&scoped.as_str()));
+    assert_eq!(guide["global"][0]["subtype"], "must", "must 가 먼저");
+    assert_eq!(
+        guide["global"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == korean)
+            .unwrap()["line"],
+        "답변은 한국어로 첫 줄"
+    );
+    assert_eq!(guide["projects"].as_array().unwrap().len(), 1);
+    assert_eq!(guide["projects"][0]["id"], series);
+    assert_eq!(guide["projects"][0]["items"][0]["id"], scoped);
+    assert_eq!(guide["projects"][0]["items"][1]["id"], chore);
+    assert!(guide["overdue"].is_u64());
+    let plain = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    assert!(plain.get("projects").is_none() && plain["global"].is_array());
+    let other = tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/workspace/acme/widget-cad" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(other["projects"], json!([]));
+    let brief = tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/workspace/dogroo", "brief": true }),
+    )
+    .await
+    .unwrap();
+    assert!(brief.get("guide").is_none());
+    let text = brief["text"].as_str().unwrap();
+    assert!(
+        text.contains("## 안의 규칙") && text.contains("Pensieve 읽기는 세션 처음에 첫 줄"),
+        "{text}"
+    );
+    assert!(text.contains("[rule must] 답변은 한국어로"), "{text}");
+    assert!(
+        text.contains("[rule default, ai 추론] 커밋은 작업 단위로 나눈다"),
+        "{text}"
+    );
+    assert!(
+        text.contains("## 프로젝트: do 시리즈") && text.contains("[chore, ai 추론] do 시리즈 커널"),
+        "{text}"
+    );
+    for id in [
+        &house,
+        &scoped,
+        &chore,
+        &loose,
+        &korean,
+        &near["id"].as_str().unwrap().to_string(),
+    ] {
+        tool(
+            &app,
+            w,
+            "pensieve_retire",
+            json!({ "id": id, "reason": "시험 끝" }),
+        )
+        .await
+        .unwrap();
+    }
 
     // 읽은 지점
     let set = tool(
