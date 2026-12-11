@@ -1744,6 +1744,16 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             lines.push((0, format!("  {}", l.trim())));
         }
     }
+    // 묶음만 읽은 AI 가 전체 안내 없이 처음 쓰기에서 형식으로 거절되지 않게 한다
+    lines.push((0, String::new()));
+    lines.push((0, "## 쓰기 형식".into()));
+    lines.push((
+        0,
+        r#"- 본문 블럭은 {"t":"text","c":["..."]} 꼴(t 는 text, heading, bullet, number, check, toggle, code, pageref).
+- 대체는 새로 쓴 뒤 pensieve_retire 의 superseded_by. 같은 종류끼리 잇기는 pensieve_link 의 related.
+- 형식이 더 필요하면 pensieve_guide 를 brief 없이 부른다."#
+            .into(),
+    ));
     let global = start["global"].as_array().cloned().unwrap_or_default();
     lines.push((0, String::new()));
     lines.push((0, format!("## 전역 규칙 {}개", global.len())));

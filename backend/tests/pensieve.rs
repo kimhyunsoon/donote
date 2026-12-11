@@ -1097,6 +1097,10 @@ async fn pensieve_tools() {
     );
     assert!(text.contains("[rule must] 답변은 한국어로"), "{text}");
     assert!(
+        text.contains("## 쓰기 형식") && text.contains("superseded_by"),
+        "{text}"
+    );
+    assert!(
         text.contains("[rule default, ai 추론] 커밋은 작업 단위로 나눈다"),
         "{text}"
     );
