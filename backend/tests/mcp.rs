@@ -692,7 +692,37 @@ async fn page_tools(
         json!({ "page": page, "ops": [{ "op": "table_create", "cols": cols, "rows": [] }, { "op": "row_insert", "table": table, "row": { "c_what": ["자"] } }] }),
     )
     .await;
+    // 같은 묶음에서 만든 열의 칸도 종류를 채운다. 아래 페이지를 블럭으로 만든다
+    let done = ok(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [
+            { "op": "col_insert", "table": table, "col": { "id": "c_done", "t": "check", "name": "상태" }, "after": "c_cost" },
+            { "op": "cell", "table": table, "row": glue, "col": "c_done", "value": true, "was": null },
+            { "op": "insert", "block": { "t": "page" }, "page": { "title": "블럭으로 만든 페이지" } }
+        ] }),
+    )
+    .await;
+    let sub = done["added"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|i| i.starts_with("p_"))
+        .unwrap()
+        .to_string();
+    let read = ok(app, auth, "pages_read", json!({ "page": sub })).await;
+    assert_eq!(
+        (read["title"].clone(), read["parent"].clone()),
+        (json!("블럭으로 만든 페이지"), json!(page))
+    );
     let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    assert_eq!(
+        read["blocks"].as_array().unwrap().last().unwrap()["page"],
+        sub
+    );
+    assert_eq!(read["tables"][&table]["rows"][1]["c_done"], true);
     let rows = &read["tables"][&table]["rows"];
     assert_eq!(rows[1]["c_cost"], 500);
     assert_eq!(rows[2]["c_what"], json!(["자"]));

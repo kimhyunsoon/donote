@@ -306,7 +306,13 @@ async fn call(key: &Key, params: &Value) -> Result<Option<Value>, AppError> {
                 "isError": true
             })
         }
-        Err(Fail::Internal(e)) => return Err(AppError::internal(e.to_string())),
+        Err(Fail::Internal(e)) => {
+            tracing::error!("mcp {}: {e}", tool.name);
+            json!({
+                "content": [{ "type": "text", "text": "서버 오류로 하지 못했어요. 잠시 뒤 다시 해 주세요" }],
+                "isError": true
+            })
+        }
     }))
 }
 

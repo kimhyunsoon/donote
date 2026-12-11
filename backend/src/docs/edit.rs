@@ -69,7 +69,7 @@ impl<'a> Draft<'a> {
         slot.as_mut().ok_or(Refused::Missing)
     }
 
-    fn table(&self, id: &str) -> Option<&Table> {
+    pub fn table(&self, id: &str) -> Option<&Table> {
         if self.tables_gone.contains(id) {
             return None;
         }
@@ -144,7 +144,7 @@ impl<'a> Draft<'a> {
         let rev = || text("rev").ok_or_else(|| bad("rev"));
         let after = || m.get("after").ok_or_else(|| bad("after"));
         match text("op") {
-            Some("insert") => self.insert(page, m.get("after"), m),
+            Some("insert") => self.insert(page, after()?, m),
             Some("set") => {
                 let block =
                     page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
@@ -212,7 +212,7 @@ impl<'a> Draft<'a> {
     }
 
     /// 같은 연산이 다시 와도 한 번만 넣는다
-    fn insert(&mut self, page: &str, after: Option<&Value>, m: &Object) -> Result<()> {
+    fn insert(&mut self, page: &str, after: &Value, m: &Object) -> Result<()> {
         let block = page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
         let id = id_of(&block).unwrap_or("").to_string();
         if let Some(home) = self.home(&id) {
@@ -222,7 +222,7 @@ impl<'a> Draft<'a> {
                 Err(self.changed(page, &[&id]))
             };
         }
-        let at = self.place_or_end(page, after)?;
+        let at = self.place(page, after)?;
         match owned(&block) {
             Some(("table", _)) => return Err(bad("표는 table_create 연산으로 만들어요")),
             Some((_, child)) => {

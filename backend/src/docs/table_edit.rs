@@ -198,12 +198,7 @@ fn insert_row(o: &Op, t: &mut Table) -> Result<()> {
             Err(o.changed(json!(t.rows[i])))
         };
     }
-    // 자리를 적지 않으면 끝이다
-    let at = if o.m.contains_key("after") {
-        o.place(&t.rows)?
-    } else {
-        t.rows.len()
-    };
+    let at = o.place(&t.rows)?;
     t.rows.insert(at, row);
     reorder(t);
     Ok(())

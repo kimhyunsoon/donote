@@ -5,7 +5,7 @@ use crate::core::db::{self, DbError};
 use crate::docs::check::{MAX_DELETIONS, random_id};
 use crate::docs::edit::{self, Draft, Refused};
 use crate::docs::id_of;
-use crate::docs::library::{Snapshot, head_rev};
+use crate::docs::library::head_rev;
 use crate::docs::notice::Notice;
 use crate::docs::page::owned;
 use crate::docs::table::type_of;
@@ -253,8 +253,8 @@ fn front(b: Map<String, Value>) -> Map<String, Value> {
     out
 }
 
-/// AI 가 적지 않아도 되는 값을 채운다. 다시 시도해도 같은 id 를 쓰도록 연산 밖에서 한 번만 한다
-fn prepare(now: &Snapshot, ops: Vec<Value>, added: &mut Vec<String>) -> Result<Vec<Value>, Fail> {
+/// AI 가 적지 않아도 되는 id 를 채운다. 다시 시도해도 같은 id 를 쓰도록 연산 밖에서 한 번만 한다
+fn prepare(ops: Vec<Value>, added: &mut Vec<String>) -> Result<Vec<Value>, Fail> {
     let mut out = vec![];
     for (i, op) in ops.into_iter().enumerate() {
         let Value::Object(mut m) = op else {
@@ -265,17 +265,6 @@ fn prepare(now: &Snapshot, ops: Vec<Value>, added: &mut Vec<String>) -> Result<V
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
-        let table = m.get("table").and_then(Value::as_str).map(String::from);
-        let cols = table
-            .as_deref()
-            .and_then(|t| now.table(t))
-            .map(|t| t.cols.clone());
-        let col_type = |c: &str| {
-            cols.as_ref()?
-                .iter()
-                .find(|x| id_of(x) == Some(c))
-                .map(|x| type_of(x).to_string())
-        };
         match kind.as_str() {
             "insert" | "set" => {
                 if let Some(Value::Object(mut b)) = m.remove("block") {
@@ -317,21 +306,6 @@ fn prepare(now: &Snapshot, ops: Vec<Value>, added: &mut Vec<String>) -> Result<V
             "row_insert" => {
                 if let Some(Value::Object(r)) = m.get_mut("row") {
                     new_block(r, 'r', added);
-                    if !m.contains_key("types") {
-                        let types: Map<String, Value> = m["row"]
-                            .as_object()
-                            .into_iter()
-                            .flat_map(|r| r.keys())
-                            .filter(|k| *k != "id")
-                            .filter_map(|k| Some((k.clone(), json!(col_type(k)?))))
-                            .collect();
-                        m.insert("types".into(), Value::Object(types));
-                    }
-                }
-            }
-            "cell" if !m.contains_key("t") => {
-                if let Some(t) = m.get("col").and_then(Value::as_str).and_then(col_type) {
-                    m.insert("t".into(), json!(t));
                 }
             }
             "col_insert" => {
@@ -342,6 +316,64 @@ fn prepare(now: &Snapshot, ops: Vec<Value>, added: &mut Vec<String>) -> Result<V
         out.push(Value::Object(m));
     }
     Ok(out)
+}
+
+/// 지금 문서에서 정해지는 값을 채운다. 앞 연산이 만든 열과 행도 보도록 적용하기 바로 전에 한다.
+/// 자리를 적지 않은 블럭과 행은 끝에 놓는다
+fn complete(d: &Draft, page: &str, op: &Value) -> Value {
+    let mut op = op.clone();
+    let Some(m) = op.as_object_mut() else {
+        return op;
+    };
+    let kind = m
+        .get("op")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let table = m
+        .get("table")
+        .and_then(Value::as_str)
+        .and_then(|t| d.table(t));
+    let col_type = |c: &str| table?.col(c).map(|x| json!(type_of(x)));
+    match kind.as_str() {
+        "insert" if !m.contains_key("after") => {
+            let last = d.page(page).and_then(|p| p.blocks.last()).and_then(id_of);
+            m.insert("after".into(), json!(last));
+        }
+        "row_insert" => {
+            if !m.contains_key("after") {
+                let last = table.and_then(|t| t.rows.last()).and_then(id_of);
+                m.insert("after".into(), json!(last));
+            }
+            if !m.contains_key("types") {
+                let types: Map<String, Value> = m
+                    .get("row")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flat_map(|r| r.keys())
+                    .filter(|k| *k != "id")
+                    .filter_map(|k| Some((k.clone(), col_type(k)?)))
+                    .collect();
+                m.insert("types".into(), Value::Object(types));
+            }
+        }
+        "cell" if !m.contains_key("t") => {
+            if let Some(t) = m.get("col").and_then(Value::as_str).and_then(col_type) {
+                m.insert("t".into(), t);
+            }
+        }
+        _ => {}
+    }
+    op
+}
+
+/// 묶음의 연산을 차례로 적용한다
+fn apply_all(d: &mut Draft, page: &str, ops: &[Value]) -> Result<(), Refused> {
+    for op in ops {
+        let op = complete(d, page, op);
+        d.apply(page, &op)?;
+    }
+    Ok(())
 }
 
 /// 블럭과 표의 연산 묶음. 모두 되거나 모두 안 된다
@@ -356,10 +388,8 @@ pub fn edit(key: &Key, args: &Value) -> Out {
         return Err(missing(&page));
     }
     let mut added = vec![];
-    let ops = prepare(&now, ops, &mut added)?;
-    let s = write(key, "pages_edit", |d| {
-        ops.iter().try_for_each(|op| d.apply(&page, op))
-    })?;
+    let ops = prepare(ops, &mut added)?;
+    let s = write(key, "pages_edit", |d| apply_all(d, &page, &ops))?;
     Ok(result(&page, &s, added))
 }
 
@@ -399,7 +429,7 @@ pub fn create(key: &Key, args: &Value) -> Out {
         .map(|b| json!({ "op": "insert", "block": b }))
         .collect();
     let mut added = vec![];
-    let ops = prepare(&now, ops, &mut added)?;
+    let ops = prepare(ops, &mut added)?;
     let s = write(key, "pages_create", |d| {
         match &parent {
             Some(up) => {
@@ -410,7 +440,7 @@ pub fn create(key: &Key, args: &Value) -> Out {
             }
             None => d.create(&id, &head)?,
         }
-        ops.iter().try_for_each(|op| d.apply(&id, op))
+        apply_all(d, &id, &ops)
     })?;
     match (&parent, &after) {
         (None, Some(after)) => order::put(&s.after, &id, Some(after.as_deref()))?,
