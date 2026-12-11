@@ -1108,6 +1108,11 @@ async fn pensieve_tools() {
     });
     idea["tags"] = json!(["pensieve-개선"]);
     id_of(tool(&app, w, "pensieve_write", idea).await);
+    for _ in 0..3 {
+        let mut odd = rule_of("출처 종류가 틀린 규칙", "default", "ai");
+        odd["sources"] = json!([{ "kind": "session", "at": "2026-12-01" }]);
+        assert!(tool(&app, w, "pensieve_write", odd).await.is_err());
+    }
     let again = tool(
         &app,
         r,
@@ -1126,8 +1131,14 @@ async fn pensieve_tools() {
     let again = again["text"].as_str().unwrap();
     assert!(!again.contains("정리'를 한 번 제안"), "{again}");
     assert!(
-        again.contains("Pensieve 쓰기 거절") && again.contains("basis user"),
-        "거절된 쓰기는 사유와 함께 센다: {again}"
+        again.contains("Pensieve 쓰기 거절")
+            && again.contains("가장 잦은 사유(3번): sources 1번째 kind")
+            && !again.contains("검사를 통과하지 못해"),
+        "거절된 쓰기는 앞 문장 없이 사유와 함께 센다: {again}"
+    );
+    assert!(
+        again.contains("heading 은 level(1~3)") && again.contains("sources 의 kind 는"),
+        "쓰기 형식에 heading level 과 출처 종류: {again}"
     );
     assert!(
         !again.contains("커밋은 작업 단위로 나눈다 첫 줄"),

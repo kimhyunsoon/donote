@@ -36,6 +36,8 @@ pub const IMPROVE_DAYS: usize = 3;
 const REJECT_DAYS: i64 = 30;
 /// 시작 묶음에 싣는 본문 첫 줄의 글자 수
 const FIRST_LINE: usize = 120;
+/// 형식 검사에 걸린 쓰기 오류의 앞 문장. 묶음의 거절 줄에서는 떼고 사유만 보인다
+const CHECK_FAIL: &str = "검사를 통과하지 못해 저장하지 않았어요. ";
 
 pub enum Error {
     /// AI 가 고쳐서 다시 할 수 있는 것
@@ -347,12 +349,7 @@ fn check_kind(kind: &str, sub: Option<&str>, body_empty: bool) -> Result<()> {
 }
 
 fn patch_of(args: &Value, today: NaiveDate) -> Result<Patch> {
-    fields::patch(args, today).map_err(|e| {
-        bad(format!(
-            "검사를 통과하지 못해 저장하지 않았어요. {}",
-            e.join(" / ")
-        ))
-    })
+    fields::patch(args, today).map_err(|e| bad(format!("{CHECK_FAIL}{}", e.join(" / "))))
 }
 
 fn fresh_id(c: &Connection) -> Result<String> {
@@ -1848,7 +1845,8 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     lines.push((
         0,
         r#"- 본문 블럭은 {"t":"text","c":["..."]} 꼴(t 는 text, heading, bullet, number, check, toggle, code, pageref).
-- case 는 subtype(fix, howto, decision) 필수. 표는 code 블럭(lang markdown) 안의 마크다운 표로.
+- case 는 subtype(fix, howto, decision) 필수, heading 은 level(1~3) 필수. 표는 code 블럭(lang markdown) 안의 마크다운 표로.
+- sources 의 kind 는 conversation, slack, page, web, repo, user 중 하나.
 - 대체는 새로 쓴 뒤 pensieve_retire 의 superseded_by. 같은 종류끼리 잇기는 pensieve_link 의 related.
 - 형식이 더 필요하면 pensieve_guide 를 brief 없이 부른다."#
             .into(),
@@ -1954,7 +1952,13 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             format!(
                 "최근 {REJECT_DAYS}일 Pensieve 쓰기 거절 {rejected}번. 가장 잦은 사유({}번): {}",
                 top["n"].as_u64().unwrap_or(0),
-                cut(top["why"].as_str().unwrap_or(""), FIRST_LINE)
+                cut(
+                    {
+                        let why = top["why"].as_str().unwrap_or("");
+                        why.strip_prefix(CHECK_FAIL).unwrap_or(why)
+                    },
+                    FIRST_LINE
+                )
             ),
         ));
     }
