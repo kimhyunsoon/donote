@@ -5,7 +5,10 @@
   import { confirm } from '../stores/confirm.svelte';
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
+  import Modal from '../ui/Modal.svelte';
   import Segmented from '../ui/Segmented.svelte';
+  import CopyField from './CopyField.svelte';
+  import McpGuide from './McpGuide.svelte';
 
   // 외부 AI 가 붙는 키. 키 글은 만든 직후 한 번만 보인다
   interface Key {
@@ -18,16 +21,18 @@
   }
 
   type Level = 'none' | 'read' | 'write';
+  type Area = 'pages' | 'pensieve';
+  type Levels = Record<Area, Level>;
 
   const LEVELS: { value: Level; label: string }[] = [
     { value: 'none', label: '안 씀' },
     { value: 'read', label: '읽기' },
     { value: 'write', label: '읽고 쓰기' },
   ];
-  const AREAS = [
+  const AREAS: { id: Area; label: string }[] = [
     { id: 'pages', label: '페이지' },
     { id: 'pensieve', label: 'Pensieve' },
-  ] as const;
+  ];
 
   const NAME_MAX = 40;
   const address = `${location.origin}/api/mcp`;
@@ -38,25 +43,32 @@
   let making = $state(false);
   let busy = $state(false);
   let name = $state('');
-  let levels = $state<Record<(typeof AREAS)[number]['id'], Level>>({ pages: 'read', pensieve: 'none' });
+  let levels = $state<Levels>({ pages: 'read', pensieve: 'none' });
   let nameField: HTMLInputElement | undefined = $state();
 
   /** 방금 만든 키. 닫으면 다시 볼 수 없다 */
   let made = $state<{ name: string; secret: string } | null>(null);
 
-  const ready = $derived(name.trim() !== '' && AREAS.some((a) => levels[a.id] !== 'none'));
+  /** 권한을 고치는 키와 고르는 중인 값 */
+  let editing = $state<number | null>(null);
+  let draft = $state<Levels>({ pages: 'none', pensieve: 'none' });
 
-  function levelOf(k: Key, area: string): Level {
-    if (k.scopes.includes(`${area}:write`)) return 'write';
-    return k.scopes.includes(`${area}:read`) ? 'read' : 'none';
+  let guide = $state(false);
+
+  const any = (l: Levels): boolean => AREAS.some((a) => l[a.id] !== 'none');
+  const ready = $derived(name.trim() !== '' && any(levels));
+
+  function levelsOf(k: Key): Levels {
+    const one = (area: Area): Level => (k.scopes.includes(`${area}:write`) ? 'write' : k.scopes.includes(`${area}:read`) ? 'read' : 'none');
+    return { pages: one('pages'), pensieve: one('pensieve') };
   }
 
-  function scopeText(k: Key): string {
-    return AREAS.flatMap((a) => {
-      const l = levelOf(k, a.id);
-      return l === 'none' ? [] : [`${a.label} ${l === 'write' ? '읽고 쓰기' : '읽기'}`];
-    }).join(', ');
+  function chips(k: Key): string[] {
+    const l = levelsOf(k);
+    return AREAS.flatMap((a) => (l[a.id] === 'none' ? [] : [`${a.label} ${l[a.id] === 'write' ? '읽고 쓰기' : '읽기'}`]));
   }
+
+  const scopesOf = (l: Levels): string[] => AREAS.flatMap((a) => (l[a.id] === 'none' ? [] : [`${a.id}:${l[a.id]}`]));
 
   async function load(): Promise<void> {
     error = '';
@@ -69,6 +81,7 @@
 
   async function start(): Promise<void> {
     made = null;
+    editing = null;
     name = '';
     levels = { pages: 'read', pensieve: 'none' };
     making = true;
@@ -79,14 +92,36 @@
   async function create(): Promise<void> {
     if (!ready || busy) return;
     busy = true;
-    const scopes = AREAS.flatMap((a) => (levels[a.id] === 'none' ? [] : [`${a.id}:${levels[a.id]}`]));
     try {
-      const got = await api<{ key: Key; secret: string }>('/api/mcp/keys', { method: 'POST', body: JSON.stringify({ name, scopes }) });
+      const got = await api<{ key: Key; secret: string }>('/api/mcp/keys', { method: 'POST', body: JSON.stringify({ name, scopes: scopesOf(levels) }) });
       made = { name: got.key.name, secret: got.secret };
       making = false;
       list = [got.key, ...(list ?? [])];
     } catch (e) {
       toast.show(e instanceof ApiError && e.code === 'invalid_name' ? `이름은 ${NAME_MAX}자까지 한 줄로 적어 주세요.` : e instanceof ApiError ? e.message : '키를 만들지 못했어요.');
+    } finally {
+      busy = false;
+    }
+  }
+
+  function edit(k: Key): void {
+    making = false;
+    draft = levelsOf(k);
+    editing = k.id;
+  }
+
+  async function save(k: Key): Promise<void> {
+    if (!any(draft) || busy) return;
+    busy = true;
+    try {
+      const got = await api<{ key: Key }>(`/api/mcp/keys/${k.id}/scopes`, { method: 'POST', body: JSON.stringify({ scopes: scopesOf(draft) }) });
+      list = list?.map((x) => (x.id === k.id ? got.key : x)) ?? null;
+      editing = null;
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 404) {
+        editing = null;
+        await load();
+      } else toast.show(e instanceof ApiError ? e.message : '권한을 바꾸지 못했어요.');
     } finally {
       busy = false;
     }
@@ -103,17 +138,8 @@
         return;
       }
     }
+    if (editing === k.id) editing = null;
     list = list?.filter((x) => x.id !== k.id) ?? null;
-  }
-
-  async function copy(text: string, what: string, field: HTMLInputElement | undefined): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.show(`${what}를 복사했어요.`);
-    } catch {
-      field?.select();
-      toast.show(`복사하지 못했어요. ${what}를 골라 복사해 주세요.`);
-    }
   }
 
   function onkeydown(e: KeyboardEvent): void {
@@ -129,11 +155,17 @@
     }
   }
 
-  let secretField: HTMLInputElement | undefined = $state();
-  let addressField: HTMLInputElement | undefined = $state();
-
   onMount(() => void load());
 </script>
+
+{#snippet pick(value: Levels)}
+  {#each AREAS as a (a.id)}
+    <div class="field">
+      <span>{a.label}</span>
+      <Segmented label={a.label} options={LEVELS} value={value[a.id]} onchange={(v) => (value[a.id] = v)} />
+    </div>
+  {/each}
+{/snippet}
 
 <section>
   <div class="top">
@@ -141,7 +173,10 @@
       <h3>MCP 연결</h3>
       <p class="sub small">외부 AI 가 키로 donote 에 붙어요. 키마다 할 수 있는 일을 골라요.</p>
     </div>
-    {#if !making}<Button small icon="plus" onclick={() => void start()}>키 만들기</Button>{/if}
+    <div class="acts">
+      <Button small onclick={() => (guide = true)}>연결 방법</Button>
+      {#if !making}<Button small icon="plus" onclick={() => void start()}>키 만들기</Button>{/if}
+    </div>
   </div>
 
   {#if making}
@@ -150,13 +185,8 @@
         <span>이름</span>
         <input bind:this={nameField} bind:value={name} maxlength={NAME_MAX} placeholder="예: 노트북 Claude" {onkeydown} />
       </label>
-      {#each AREAS as a (a.id)}
-        <div class="field">
-          <span>{a.label}</span>
-          <Segmented label={a.label} options={LEVELS} value={levels[a.id]} onchange={(v) => (levels[a.id] = v)} />
-        </div>
-      {/each}
-      <div class="acts">
+      {@render pick(levels)}
+      <div class="acts end">
         <Button small onclick={() => (making = false)}>취소</Button>
         <Button small variant="primary" disabled={!ready || busy} onclick={() => void create()}>만들기</Button>
       </div>
@@ -165,22 +195,10 @@
 
   {#if made}
     <div class="box">
-      <p class="small"><b>{made.name}</b> 키를 만들었어요. 키는 지금 한 번만 보여요. 복사해 AI 의 연결 설정에 넣어 주세요.</p>
-      <div class="field">
-        <span>키</span>
-        <div class="addr">
-          <input bind:this={secretField} readonly value={made.secret} aria-label="키" onfocus={(e) => e.currentTarget.select()} />
-          <Button small onclick={() => void copy(made?.secret ?? '', '키', secretField)}>복사</Button>
-        </div>
-      </div>
-      <div class="field">
-        <span>서버 주소</span>
-        <div class="addr">
-          <input bind:this={addressField} readonly value={address} aria-label="서버 주소" onfocus={(e) => e.currentTarget.select()} />
-          <Button small onclick={() => void copy(address, '주소', addressField)}>복사</Button>
-        </div>
-      </div>
-      <div class="acts"><Button small onclick={() => (made = null)}>닫기</Button></div>
+      <p class="small"><b>{made.name}</b> 키를 만들었어요. 키는 지금 한 번만 보여요.</p>
+      <div class="field"><span>키</span><div class="wide"><CopyField label="키" value={made.secret} mono /></div></div>
+      <McpGuide secret={made.secret} />
+      <div class="acts end"><Button small onclick={() => (made = null)}>닫기</Button></div>
     </div>
   {/if}
 
@@ -193,35 +211,63 @@
     <ul>
       {#each list as k (k.id)}
         <li>
-          <div class="grow">
-            <div class="name">{k.name}</div>
-            <div class="sub small">{scopeText(k)}</div>
-            <div class="sub small meta"><span class="num">{k.prefix}…</span><span>{k.last_used_at ? `마지막 사용 ${dateLabel(k.last_used_at)}` : '아직 쓰지 않았어요'}</span></div>
+          <div class="row">
+            <div class="grow">
+              <div class="name">{k.name}</div>
+              <div class="chips">
+                {#each chips(k) as c (c)}<span class="chip">{c}</span>{/each}
+              </div>
+              <div class="sub small meta"><span class="num">{k.prefix}…</span><span>{k.last_used_at ? `마지막 사용 ${dateLabel(k.last_used_at)}` : '아직 쓰지 않았어요'}</span></div>
+            </div>
+            <div class="acts">
+              <Button small aria-label="{k.name} 키 권한 바꾸기" aria-expanded={editing === k.id} onclick={() => (editing === k.id ? (editing = null) : edit(k))}>권한</Button>
+              <Button small aria-label="{k.name} 키 폐기" onclick={() => void revoke(k)}>폐기</Button>
+            </div>
           </div>
-          <Button small aria-label="{k.name} 키 폐기" onclick={() => void revoke(k)}>폐기</Button>
+          {#if editing === k.id}
+            <div class="box edit">
+              {@render pick(draft)}
+              <div class="acts end">
+                <Button small onclick={() => (editing = null)}>취소</Button>
+                <Button small variant="primary" disabled={!any(draft) || busy} onclick={() => void save(k)}>저장</Button>
+              </div>
+            </div>
+          {/if}
         </li>
       {/each}
     </ul>
   {/if}
 </section>
 
+{#if guide}
+  <Modal label="연결 방법" onclosed={() => (guide = false)}>
+    <h2 class="title">연결 방법</h2>
+    <McpGuide />
+  </Modal>
+{/if}
+
 <style>
   section { padding-bottom: 4px; }
-  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-top: 20px; border-top: 1px solid var(--line); }
-  .grow { flex: 1; min-width: 0; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; padding-top: 20px; border-top: 1px solid var(--line); }
+  .grow { flex: 1 1 0; min-width: 0; }
+  .top > .grow { flex-basis: 260px; }
   h3 { font-weight: 500; }
   .small { font-size: var(--fs-small); }
   .empty { padding: 4px 0 8px; }
   .box { display: flex; flex-direction: column; gap: 12px; margin-bottom: 12px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--r); }
+  .box.edit { margin: 0 0 10px; }
   .field { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; }
   .field > span { flex-shrink: 0; }
-  .field > input, .addr { flex: 1; min-width: 200px; max-width: 420px; }
-  .addr { display: flex; gap: 8px; }
+  .field > input, .wide { flex: 1; min-width: 200px; max-width: 420px; }
   input { min-width: 0; min-height: var(--tap); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: var(--fs-small); }
-  .addr input { flex: 1; }
   input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
-  .acts { display: flex; justify-content: flex-end; gap: 8px; }
-  li { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 8px 0; border-top: 1px solid var(--line); }
-  .meta { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .acts { display: flex; gap: 8px; }
+  .end { justify-content: flex-end; }
+  li { border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 10px 0; }
   .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+  .chip { padding: 1px 8px; border-radius: 999px; background: var(--sel); color: var(--ink); font-size: var(--fs-small); }
+  .meta { display: flex; flex-wrap: wrap; gap: 0 10px; }
+  .title { margin-bottom: 14px; font-size: var(--fs-h2); }
 </style>
