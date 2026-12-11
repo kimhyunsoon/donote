@@ -606,7 +606,7 @@ async fn pensieve_tools() {
     assert!(e.contains("Pensieve 에만"), "{e}");
 
     let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
-    assert!(guide["guide"].as_str().unwrap().contains("## 관계"));
+    assert!(guide["guide"].as_str().unwrap().contains("topic"));
     assert_eq!(guide["rules"], json!([]));
     assert_eq!(
         guide["setup"],
@@ -1468,9 +1468,89 @@ async fn pensieve_tools() {
     );
     assert!(text.contains("[rule must] 답변은 한국어로"), "{text}");
     assert!(
-        text.contains("## 쓰기 형식") && text.contains("superseded_by"),
+        text.contains("## 쓰기") && text.contains("topic write"),
         "{text}"
     );
+
+    // 쓰기 쪽 안의 규칙은 시작 때 제목만, topic write 로 전문을 받는다
+    let mut later = rule_of("Pensieve 쓰기 전에 같은 주제를 찾기", "must", "user");
+    later["keys"] = json!(["pensieve", "펜시브", "쓰기", "write"]);
+    later["props"] = json!({ "phase": "write" });
+    later["body"] = body::of_text("쓰기 쪽 전문 문장");
+    let later = id_of(tool(&app, w, "pensieve_write", later).await);
+    let brief = tool(&app, r, "pensieve_guide", json!({ "brief": true }))
+        .await
+        .unwrap();
+    let bt = brief["text"].as_str().unwrap();
+    assert!(
+        bt.contains("Pensieve 쓰기 전에 같은 주제를 찾기") && !bt.contains("쓰기 쪽 전문 문장"),
+        "{bt}"
+    );
+    let full = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    let seen = full["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == later)
+        .unwrap();
+    assert!(
+        seen.get("text").is_none() && seen["phase"] == "write",
+        "{seen}"
+    );
+    assert!(!full["guide"].as_str().unwrap().contains("## 관계"));
+    let wg = tool(&app, r, "pensieve_guide", json!({ "topic": "write" }))
+        .await
+        .unwrap();
+    assert!(wg["guide"].as_str().unwrap().contains("## 관계"));
+    let rules = wg["rules"].as_array().unwrap();
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["text"], "쓰기 쪽 전문 문장");
+    assert!(wg.get("global").is_none());
+    let bad = err(tool(&app, r, "pensieve_guide", json!({ "topic": "read" })).await);
+    assert!(bad.contains("topic"), "{bad}");
+
+    // add_keys, add_sources 는 읽지 않고 지금 목록 뒤에 붙인다
+    let got = tool(&app, r, "pensieve_get", json!({ "id": later }))
+        .await
+        .unwrap();
+    let rev = got["rev"].as_i64().unwrap();
+    tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({
+            "id": later, "rev": rev, "reason": "덧붙이기",
+            "add_keys": ["중복", "write"],
+            "add_sources": [{ "kind": "user", "at": "2026-12-12", "note": "더함" }]
+        }),
+    )
+    .await
+    .unwrap();
+    let got = tool(&app, r, "pensieve_get", json!({ "id": later }))
+        .await
+        .unwrap();
+    assert_eq!(
+        got["keys"],
+        json!(["pensieve", "펜시브", "쓰기", "write", "중복"])
+    );
+    let n = got["sources"].as_array().unwrap().len();
+    assert_eq!(got["sources"][n - 1]["note"], "더함");
+    assert!(n >= 2);
+    let rev = got["rev"].as_i64().unwrap();
+    let both = err(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({ "id": later, "rev": rev, "reason": "둘 다", "keys": ["가", "a", "나"], "add_keys": ["다"] }),
+        )
+        .await,
+    );
+    assert!(both.contains("함께"), "{both}");
+    let mut fresh = rule_of("덧붙이기만으로 새로 쓰기", "default", "ai");
+    fresh["add_keys"] = json!(["x"]);
+    let fresh = err(tool(&app, w, "pensieve_write", fresh).await);
+    assert!(fresh.contains("고칠 때"), "{fresh}");
     assert!(!text.contains("개선 후보"), "{text}");
     let mut idea = json!({
         "kind": "case", "subtype": "decision", "title": "시작 묶음에 쓰기 형식이 없어 거절됨",
@@ -1508,14 +1588,13 @@ async fn pensieve_tools() {
         "거절된 쓰기는 앞 문장 없이 사유와 함께 센다: {again}"
     );
     assert!(
-        again.contains("heading 은 level(1~3)") && again.contains("sources 의 kind 는"),
-        "쓰기 형식에 heading level 과 출처 종류: {again}"
+        again.contains("pensieve_guide 를 topic write 로"),
+        "쓰기 형식은 쓰기 안내로 넘긴다: {again}"
     );
     assert!(
         !again.contains("커밋은 작업 단위로 나눈다 첫 줄"),
         "default 규칙은 제목만: {again}"
     );
-    assert!(again.contains("subtype(fix, howto, decision) 필수"));
     let why = db::all(
         &db::conn(),
         "SELECT why FROM mcp_log WHERE ok = 0 AND tool = 'pensieve_write'",

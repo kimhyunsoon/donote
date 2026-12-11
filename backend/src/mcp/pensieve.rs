@@ -10,6 +10,7 @@ use crate::pensieve::store::{self, Error, Who};
 use crate::pensieve::{AREAS, KINDS, today};
 
 const GUIDE: &str = include_str!("pensieve_guide.md");
+const WRITE_GUIDE: &str = include_str!("pensieve_write.md");
 
 fn fail(e: Error) -> Fail {
     match e {
@@ -29,8 +30,19 @@ fn with(key: &Key, f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<
     f(&c, who, today()).map_err(fail)
 }
 
-/// 안내 글, Pensieve 안의 규칙, 전역 규칙, 작업 폴더의 프로젝트. `brief` 면 시작 훅이 그대로 낼 글 하나
+/// 안내 글, Pensieve 안의 규칙, 전역 규칙, 작업 폴더의 프로젝트. `brief` 면 시작 훅이 그대로 낼 글 하나,
+/// `topic` 이 `write` 면 쓰기 안내와 쓰기 쪽 안의 규칙 전문. 쓰기 쪽 전문은 쓸 때만 읽게 해 시작을 줄인다
 pub fn guide(key: &Key, args: &Value) -> Out {
+    match args.get("topic") {
+        None | Some(Value::Null) => {}
+        Some(t) if t == store::PHASE_WRITE => return write_guide(key),
+        Some(_) => {
+            return Err(Fail::Tool(
+                "topic 은 write 만 있어요. 전체 안내는 topic 없이 불러 주세요".into(),
+                None,
+            ));
+        }
+    }
     let cwd = args
         .get("cwd")
         .and_then(Value::as_str)
@@ -50,6 +62,17 @@ pub fn guide(key: &Key, args: &Value) -> Out {
                 "text": store::start_text(&rules, &start, cwd, today),
             }));
         }
+        let rules: Vec<Value> = rules
+            .into_iter()
+            .map(|mut r| {
+                if r["phase"] == store::PHASE_WRITE
+                    && let Some(m) = r.as_object_mut()
+                {
+                    m.remove("text");
+                }
+                r
+            })
+            .collect();
         let mut v = json!({
             "guide": GUIDE,
             "today": day,
@@ -69,6 +92,22 @@ pub fn guide(key: &Key, args: &Value) -> Out {
             v["setup"] = json!(text);
         }
         Ok(v)
+    })
+}
+
+fn write_guide(key: &Key) -> Out {
+    with(key, |c, who, today| {
+        let rules: Vec<Value> = store::house_rules(c, who, today)?
+            .into_iter()
+            .filter(|r| r["phase"] == store::PHASE_WRITE)
+            .collect();
+        Ok(json!({
+            "guide": WRITE_GUIDE,
+            "today": today.format("%Y-%m-%d").to_string(),
+            "kinds": KINDS,
+            "areas": AREAS,
+            "rules": rules,
+        }))
     })
 }
 

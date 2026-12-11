@@ -32,6 +32,7 @@ pub const START_MAX: usize = 9000;
 pub const IMPROVE_KEY: &str = "pensieve-개선";
 /// 시작 묶음에 제목까지 싣는 개선 후보의 겪은 날 수
 pub const IMPROVE_DAYS: usize = 3;
+pub const PHASE_WRITE: &str = "write";
 /// 시작 묶음에 거절된 쓰기를 세어 보이는 기간(일)
 const REJECT_DAYS: i64 = 30;
 /// 시작 묶음에 싣는 본문 첫 줄의 글자 수
@@ -394,6 +395,8 @@ fn json_text<T: serde::Serialize>(v: &T) -> String {
 
 /// 새로 쓰기(`id` 없음) 또는 고치기(`id` 와 `rev`). 받은 칸만 바뀐다
 pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    let merged = appended(c, who.user, args)?;
+    let args = merged.as_ref().unwrap_or(args);
     let p = patch_of(args, today)?;
     let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
     let link_items = link_list(args.get("links"), "links")?;
@@ -506,6 +509,47 @@ fn title_words(title: &str) -> Vec<String> {
 /// 한쪽이 다른 쪽으로 시작하면 같은 낱말로 본다(조사가 붙은 한국어 낱말)
 fn same_word(a: &str, b: &str) -> bool {
     a.starts_with(b) || b.starts_with(a)
+}
+
+/// `add_sources`, `add_keys` 를 지금 목록 뒤에 붙여 `sources`, `keys` 로 바꾼 인자. 먼저 읽지 않고
+/// 출처나 찾기 낱말을 더할 수 있게 한다. 붙일 것이 없으면 None
+fn appended(c: &Connection, user: i64, args: &Value) -> Result<Option<Value>> {
+    let pairs = [("add_sources", "sources"), ("add_keys", "keys")];
+    if !pairs.iter().any(|(add, _)| args.get(*add).is_some()) {
+        return Ok(None);
+    }
+    if matches!(args.get("id"), None | Some(Value::Null)) {
+        return Err(bad(
+            "add_sources, add_keys 는 고칠 때(id 와 rev)만 써요. 새로 쓸 때는 sources, keys 를 적어 주세요",
+        ));
+    }
+    let row = need(c, user, id_arg(args, "id")?)?;
+    let mut out = args.clone();
+    for (add, full) in pairs {
+        let Some(more) = args.get(add) else {
+            continue;
+        };
+        if args.get(full).is_some() {
+            return Err(bad(format!("{full} 와 {add} 는 함께 쓰지 않아요")));
+        }
+        let Value::Array(more) = more else {
+            return Err(bad(format!("{add} 는 목록이어야 해요")));
+        };
+        let mut list = match parsed(&row, full) {
+            Value::Array(a) => a,
+            _ => vec![],
+        };
+        for x in more {
+            if !list.contains(x) {
+                list.push(x.clone());
+            }
+        }
+        out[full] = Value::Array(list);
+        if let Some(m) = out.as_object_mut() {
+            m.remove(add);
+        }
+    }
+    Ok(Some(out))
 }
 
 /// 새로 쓴 기억과 같은 주제일 수 있는 유효한 같은 종류의 기억. 제목 낱말이 둘 이상 겹치거나,
@@ -1681,9 +1725,19 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
         .map(|r| {
             let mut v = brief(r, today);
             v["text"] = json!(body::plain(&body::load(db::text(r, "body"))));
+            v["phase"] = json!(phase(r));
             v
         })
         .collect())
+}
+
+/// 안의 규칙이 쓰일 때. `write` 면 쓸 때만 필요해 시작 때는 제목만 싣는다
+fn phase(row: &Row) -> &'static str {
+    if parsed(row, "props")["phase"] == "write" {
+        PHASE_WRITE
+    } else {
+        "read"
+    }
 }
 
 fn is_house(row: &Row) -> bool {
@@ -1903,6 +1957,9 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                 r["id"].as_str().unwrap_or("")
             ),
         ));
+        if r["phase"] == PHASE_WRITE {
+            continue;
+        }
         for l in r["text"]
             .as_str()
             .unwrap_or("")
@@ -1914,15 +1971,10 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     }
     // 묶음만 읽은 AI 가 전체 안내 없이 처음 쓰기에서 형식으로 거절되지 않게 한다
     lines.push((0, String::new()));
-    lines.push((0, "## 쓰기 형식".into()));
+    lines.push((0, "## 쓰기".into()));
     lines.push((
         0,
-        r#"- 본문 블럭은 {"t":"text","c":["..."]} 꼴(t 는 text, heading, bullet, number, check, toggle, code, pageref).
-- case 는 subtype(fix, howto, decision) 필수, heading 은 level(1~3) 필수. 표는 code 블럭(lang markdown) 안의 마크다운 표로.
-- sources 의 kind 는 conversation, slack, page, web, repo, user 중 하나.
-- 대체는 새로 쓴 뒤 pensieve_retire 의 superseded_by. 같은 종류끼리 잇기는 pensieve_link 의 related.
-- 형식이 더 필요하면 pensieve_guide 를 brief 없이 부른다."#
-            .into(),
+        "- 쓰기 전에 pensieve_guide 를 topic write 로 한 번 부른다. 칸, 본문 형식, 관계와 위에서 제목만 보인 쓰기 쪽 안의 규칙 전문이 있다.".into(),
     ));
     let global = start["global"].as_array().cloned().unwrap_or_default();
     lines.push((0, String::new()));
@@ -2227,7 +2279,10 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                         "note": "처음 설정에서 사용자가 문구를 보고 고름"
                     }],
                     "basis": "user",
-                    "props": { "setup": key },
+                    "props": match r.get("phase") {
+                        Some(ph) => json!({ "setup": key, "phase": ph }),
+                        None => json!({ "setup": key }),
+                    },
                     "review_due": after_days(today, SETUP_DUE_DAYS),
                 });
                 let id = create(&tx, who, patch_of(&entry, today)?, Some(&reason), today)?;

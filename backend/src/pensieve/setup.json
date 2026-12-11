@@ -29,7 +29,8 @@
         "쓰기",
         "write",
         "사례"
-      ]
+      ],
+      "phase": "write"
     },
     {
       "key": "d3",
@@ -44,7 +45,8 @@
         "남기지않기",
         "exclude",
         "비밀값"
-      ]
+      ],
+      "phase": "write"
     },
     {
       "key": "d4",
@@ -59,7 +61,8 @@
         "자동메모리",
         "memory",
         "나누기"
-      ]
+      ],
+      "phase": "write"
     },
     {
       "key": "d5",
@@ -74,7 +77,8 @@
         "중복",
         "duplicate",
         "대체"
-      ]
+      ],
+      "phase": "write"
     },
     {
       "key": "d6",
@@ -134,7 +138,8 @@
         "기한",
         "review",
         "형식"
-      ]
+      ],
+      "phase": "write"
     },
     {
       "key": "d10",
@@ -165,7 +170,8 @@
         "개선",
         "improve",
         "피드백"
-      ]
+      ],
+      "phase": "write"
     }
   ],
   "claude_code": {
