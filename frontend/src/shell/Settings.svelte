@@ -13,6 +13,7 @@
   import { users } from '../stores/users.svelte';
   import Icon from '../ui/Icon.svelte';
   import SettingsView, { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
+  import McpKeys from './McpKeys.svelte';
   import UnusedFiles from './UnusedFiles.svelte';
 
   /** 이 쪽만 보인다. 없으면 모두. grouped 면 쪽마다 제목을 단다 */
@@ -139,6 +140,9 @@
     onlogout={() => void leave()}
     onrename={rename}
   />
+{/if}
+{#if only === undefined || only === 'link'}
+  <McpKeys />
 {/if}
 {#if only === undefined || only === 'files'}
   {#if grouped && only === undefined}
