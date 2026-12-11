@@ -5,7 +5,7 @@ const UI_ICONS = [
   'sort-ascending', 'sort-descending', 'download-simple', 'eye', 'columns-plus-right', 'sign-out', 'plugs', 'rows', 'swatches',
   'x', 'plus', 'caret-left', 'caret-right', 'caret-down', 'check', 'dots-three',
   'sidebar-simple', 'note-pencil', 'arrows-out-line-horizontal', 'arrows-in-line-horizontal', 'arrow-bend-up-right', 'pencil-simple', 'smiley', 'user-circle',
-  'palette', 'keyboard', 'code', 'copy',
+  'palette', 'keyboard', 'code', 'copy', 'brain', 'lock-simple', 'clock-counter-clockwise',
 ] as const;
 
 // 화면의 아이콘. 페이지와 글 속 아이콘은 이모지다(./emoji.ts)

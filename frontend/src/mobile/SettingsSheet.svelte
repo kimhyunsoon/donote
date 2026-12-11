@@ -4,11 +4,14 @@
   import { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import Sheet from './Sheet.svelte';
 
-  let { onclosing, onclosed }: { onclosing?: () => void; onclosed: () => void } = $props();
+  /** 처음 보일 쪽 */
+  let { onclosing, onclosed, start = 'general' }: { onclosing?: () => void; onclosed: () => void; start?: SettingsPart } = $props();
 
   type Part = SettingsPart | 'files';
 
-  let part = $state<Part>('general');
+  // 연 뒤에 바뀌는 쪽은 이 창의 것이다
+  // svelte-ignore state_referenced_locally
+  let part = $state<Part>(start);
   let pane: HTMLElement | undefined = $state();
 
   function pick(next: Part): void {

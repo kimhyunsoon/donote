@@ -2,6 +2,7 @@ import { ApiError, api } from '../lib/api';
 import { TAB } from '../lib/tab';
 import { network } from './network.svelte';
 import { notices } from './notices.svelte';
+import { pensieve } from './pensieve.svelte';
 import { session, type Me } from './session.svelte';
 import { sync, type Notice } from './sync.svelte';
 
@@ -94,8 +95,9 @@ class Socket {
       // 끊긴 동안 놓친 것
       sync.all();
     }
-    const got = JSON.parse(text) as Partial<Notice> & { notice?: number; users?: true };
-    if (got.page !== undefined) sync.notice(got as Notice);
+    const got = JSON.parse(text) as Partial<Notice> & { notice?: number; users?: true; pensieve?: string[] };
+    if (got.pensieve !== undefined) pensieve.changed(got.pensieve);
+    else if (got.page !== undefined) sync.notice(got as Notice);
     else if (got.notice !== undefined) void notices.load(true);
     else if (got.users) {
       // 이름은 문서 밖에 있어 바뀌어도 페이지의 rev 가 같다

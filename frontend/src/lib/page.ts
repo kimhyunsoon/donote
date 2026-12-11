@@ -15,7 +15,7 @@ export type Owner = { by?: number };
 export function ownedBy(user: number): Owner {
   return user > 0 ? { by: user } : {};
 }
-export type Piece = string | Styled | { user: number } | { page: string } | { file: string } | Remind | { icon: string } | { up: string };
+export type Piece = string | Styled | { user: number } | { page: string } | { file: string } | Remind | { icon: string } | { up: string } | { memory: string };
 
 interface Base {
   id: string;

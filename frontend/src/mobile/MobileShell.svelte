@@ -21,6 +21,8 @@
   import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
+  import MemoryView from '../shell/pensieve/MemoryView.svelte';
+  import PensieveList from '../shell/pensieve/PensieveList.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
@@ -65,6 +67,8 @@
 
   let tree = $state(false);
   let settings = $state(false);
+  /** 설정을 연결 쪽부터 연다 */
+  let linkFirst = $state(false);
   let panel = $state<Panel | null>(null);
 
   let sheet: Sheet | undefined = $state();
@@ -139,6 +143,10 @@
     <div class="col" class:wide>
       {#if view.name === 'page'}
         <PageView />
+      {:else if view.name === 'pensieve'}
+        <PensieveList onsettings={() => ((linkFirst = true), pick('settings'))} />
+      {:else if view.name === 'memory'}
+        {#key view.id}<MemoryView id={view.id} />{/key}
       {:else}
         <Home />
       {/if}
@@ -161,7 +169,7 @@
   <TreeSheet onclosing={() => (leaving = true)} onclosed={() => (tree = false)} />
 {/if}
 {#if settings}
-  <SettingsSheet onclosing={() => (leaving = true)} onclosed={() => (settings = false)} />
+  <SettingsSheet start={linkFirst ? 'link' : 'general'} onclosing={() => (leaving = true)} onclosed={() => ((settings = false), (linkFirst = false))} />
 {/if}
 {#if panel}
   {#key panel}

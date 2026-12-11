@@ -19,11 +19,15 @@
   import Breadcrumb from '../ui/Breadcrumb.svelte';
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
+  import MemoryView from '../shell/pensieve/MemoryView.svelte';
+  import PensieveList from '../shell/pensieve/PensieveList.svelte';
   import SidePanel from './SidePanel.svelte';
 
   let panel = $state<'search' | 'notices' | null>(null);
 
   let settings = $state(false);
+  /** 설정을 연결 쪽부터 연다 */
+  let linkFirst = $state(false);
   const LABELS = { search: '찾기', notices: '알림' };
 
   let panelEl: HTMLElement | undefined = $state();
@@ -98,13 +102,17 @@
       {#if shown}<PageMenu id={view.id} float />{/if}
     {:else}
       <span class="grow"></span>
-      <HomeViewPick />
+      {#if view.name !== 'pensieve' && view.name !== 'memory'}<HomeViewPick />{/if}
     {/if}
   </header>
 
   <main class="col {view.name}" class:wide>
     {#if view.name === 'page'}
       <PageView />
+    {:else if view.name === 'pensieve'}
+      <PensieveList onsettings={() => ((linkFirst = true), (settings = true))} />
+    {:else if view.name === 'memory'}
+      {#key view.id}<MemoryView id={view.id} />{/key}
     {:else}
       <Home />
     {/if}
@@ -129,7 +137,7 @@
   <Dock items={['new', 'search', 'notices', 'settings']} active={settings ? 'settings' : panel} unread={notices.unread} muted={push.muted} onpick={pick} />
 </div>
 
-{#if settings}<SettingsModal onclosed={() => (settings = false)} />{/if}
+{#if settings}<SettingsModal start={linkFirst ? 'link' : 'general'} onclosed={() => ((settings = false), (linkFirst = false))} />{/if}
 
 <style>
   /* 쓰는 자리가 아래 막대에 가리지 않게 한다 */

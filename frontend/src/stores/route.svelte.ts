@@ -1,7 +1,7 @@
 import { closeAll } from '../lib/modal';
 
 // 주소(해시)는 두 틀이 함께 쓴다. 모든 주소는 두 틀에서 모두 그려진다
-export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number };
+export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number } | { name: 'pensieve' } | { name: 'memory'; id: string };
 
 export function parse(hash: string): Route {
   const body = hash.replace(/^#/, '');
@@ -9,12 +9,17 @@ export function parse(hash: string): Route {
   if (page?.[1]) return { name: 'page', id: page[1] };
   const notice = /^\/notice\/(\d+)$/.exec(body);
   if (notice?.[1]) return { name: 'notice', id: Number(notice[1]) };
+  if (body === '/pensieve') return { name: 'pensieve' };
+  const memory = /^\/pensieve\/(m_[a-z0-9]+)$/.exec(body);
+  if (memory?.[1]) return { name: 'memory', id: memory[1] };
   return { name: 'home' };
 }
 
 export function href(r: Route): string {
   if (r.name === 'home') return '#/';
   if (r.name === 'notice') return `#/notice/${r.id}`;
+  if (r.name === 'pensieve') return '#/pensieve';
+  if (r.name === 'memory') return `#/pensieve/${r.id}`;
   return `#/page/${r.id}`;
 }
 

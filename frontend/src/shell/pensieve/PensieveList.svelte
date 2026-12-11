@@ -1,0 +1,125 @@
+<script lang="ts">
+  import { onMount } from 'svelte';
+  import { dateLabel } from '../../lib/dates';
+  import { fade } from '../../lib/motion';
+  import { KINDS, KIND_COLOR, KIND_LABEL, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind } from '../../lib/pensieve';
+  import { pensieve } from '../../stores/pensieve.svelte';
+  import { href } from '../../stores/route.svelte';
+  import Button from '../../ui/Button.svelte';
+  import Icon from '../../ui/Icon.svelte';
+  import Toggle from '../../ui/Toggle.svelte';
+
+  let { onsettings }: { onsettings: () => void } = $props();
+
+  const TABS: { value: MemoryKind | null; label: string }[] = [{ value: null, label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))];
+
+  onMount(() => void pensieve.load());
+
+  /** 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
+  const empty = $derived(pensieve.known && pensieve.total === 0 && !pensieve.all && !pensieve.due && pensieve.list.length === 0 && !pensieve.query.trim());
+
+  function oninput(e: Event & { currentTarget: HTMLInputElement }): void {
+    if (e instanceof InputEvent && e.isComposing) return;
+    pensieve.filter({ query: e.currentTarget.value });
+  }
+</script>
+
+<section class="pensieve">
+  <h1 class="disp"><Icon name="brain" size={28} />Pensieve</h1>
+  <p class="sub lead"><Icon name="lock-simple" size={16} />AI 가 쓰고 고치는 기억이에요. 여기서는 읽기만 해요.</p>
+
+  {#if empty}
+    <div class="note" in:fade>
+      <p>AI 를 연결하면 여기에 기억이 쌓여요.</p>
+      <Button onclick={onsettings}>설정 열기</Button>
+    </div>
+  {:else}
+    <label class="pill">
+      <Icon name="magnifying-glass" size={16} />
+      <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
+    </label>
+
+    <div class="tabs" role="tablist" aria-label="종류">
+      {#each TABS as t (t.value)}
+        {@const n = t.value ? pensieve.counts[t.value] : pensieve.total}
+        <button type="button" role="tab" aria-selected={pensieve.kind === t.value} class:on={pensieve.kind === t.value} onclick={() => pensieve.filter({ kind: t.value })}>{t.label}<span class="num count">{n}</span></button>
+      {/each}
+    </div>
+
+    <div class="row">
+      {#if pensieve.due}
+        <button type="button" class="chip" onclick={() => pensieve.filter({ due: false })}>기한 지난 것만<Icon name="x" size={14} /></button>
+      {:else}
+        <span class="sub">{#if pensieve.overdue > 0}<button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button>{/if}</span>
+      {/if}
+      <span class="grow"></span>
+      {#if !pensieve.due}
+        <span class="sub small">모두 보기</span>
+        <Toggle checked={pensieve.all} label="내린 것과 대체된 것도 보기" onchange={(on) => pensieve.filter({ all: on })} />
+      {/if}
+    </div>
+
+    {#if pensieve.listState === 'error'}
+      <div class="note" in:fade>
+        <p>기억을 불러오지 못했어요.</p>
+        <Button onclick={() => void pensieve.load()}>다시 시도</Button>
+      </div>
+    {:else if pensieve.listState === 'ready' && pensieve.list.length === 0}
+      <p class="note" in:fade>맞는 기억이 없어요.</p>
+    {:else}
+      <ul class="list">
+        {#each pensieve.list as m (m.id)}
+          <li>
+            <a href={href({ name: 'memory', id: m.id })} class:gone={m.status === 'retired' || m.status === 'superseded'}>
+              <span class="title">{m.title}</span>
+              <span class="meta">
+                <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
+                {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
+                {#if m.basis === 'ai'}<span class="st ai" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
+                {#if m.security}<span class="st sec">보안</span>{/if}
+                <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
+                <span class="sub num when">{dateLabel(m.updated_at)}</span>
+              </span>
+              {#if m.snippet}<span class="sub snippet">{m.snippet}</span>{/if}
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  {/if}
+</section>
+
+<style>
+  .pensieve { padding-top: 12px; }
+  h1 { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
+  .lead { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--fs-small); }
+  .pill { display: flex; align-items: center; gap: 6px; height: 40px; margin-top: 20px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
+  .pill:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
+  .pill input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--ink); font-size: 16px; }
+  .tabs { display: flex; gap: 6px; margin: 14px calc(-1 * var(--gutter)) 0; padding: 2px var(--gutter); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: var(--fs-small); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+  .tabs button.on { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+  .count { opacity: 0.7; }
+  .row { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; }
+  .small { font-size: var(--fs-small); }
+  .link-like { min-height: 32px; color: var(--danger); font-size: var(--fs-small); font-weight: 500; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; background: var(--sel); font-size: var(--fs-small); }
+  .list { margin: 4px 0 0; padding: 0; list-style: none; }
+  .list a { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; margin: 0 -10px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
+  .list li + li a { border-top: 1px solid var(--line); border-radius: 0; }
+  .title { font-weight: 500; overflow-wrap: anywhere; }
+  .gone .title { color: var(--sub); text-decoration: line-through; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-small); }
+  .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
+  .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
+  .st.overdue { border-color: currentColor; color: var(--danger); }
+  .st.ai { border-style: dashed; }
+  .when { margin-left: auto; }
+  .snippet { font-size: var(--fs-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
+  @media (hover: hover) {
+    .list a:hover { background: var(--sel); }
+    .tabs button:not(.on):hover { background: var(--sel); color: var(--ink); }
+  }
+</style>

@@ -5,13 +5,16 @@
   import { SETTINGS_PARTS, type SettingsPart } from '../ui/SettingsView.svelte';
   import Settings from './Settings.svelte';
 
-  let { onclosed }: { onclosed: () => void } = $props();
+  /** 처음 보일 쪽 */
+  let { onclosed, start = 'general' }: { onclosed: () => void; start?: SettingsPart } = $props();
 
   type Part = SettingsPart | 'files';
 
   const PARTS = SETTINGS_PARTS;
 
-  let part = $state<Part>('general');
+  // 연 뒤에 바뀌는 쪽은 이 창의 것이다
+  // svelte-ignore state_referenced_locally
+  let part = $state<Part>(start);
   let modal: Modal | undefined = $state();
 
   const label = $derived(PARTS.find((p) => p.id === part)?.label ?? '');

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PensieveGroup from '../shell/pensieve/PensieveGroup.svelte';
   import PageTree from '../shell/tree/PageTree.svelte';
   import { treeFilter } from '../stores/tree-filter.svelte';
   import { href } from '../stores/route.svelte';
@@ -33,6 +34,7 @@
     </label>
   </div>
   <nav class="pages" aria-label="페이지 트리"><PageTree drag filtered /></nav>
+  <PensieveGroup />
 </aside>
 
 <style>

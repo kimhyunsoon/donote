@@ -162,6 +162,7 @@
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
         if ('user' in p) return users.name(page.users, p.user) ?? '';
         if ('icon' in p) return p.icon;
+        if ('memory' in p) return p.memory;
         return 'up' in p ? p.up : p.remind;
       })
       .join('\n') + (code ? `\n${lang ?? ''} ${highlight.has(lang)}` : ''),

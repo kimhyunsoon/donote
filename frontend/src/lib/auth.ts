@@ -2,6 +2,7 @@ import { home } from '../stores/home.svelte';
 import { library } from '../stores/library.svelte';
 import { notices } from '../stores/notices.svelte';
 import { pages } from '../stores/pages.svelte';
+import { pensieve } from '../stores/pensieve.svelte';
 import { places } from '../stores/place.svelte';
 import { push } from '../stores/push.svelte';
 import { router } from '../stores/route.svelte';
@@ -38,6 +39,7 @@ export async function logout(): Promise<boolean> {
   home.clear();
   library.clear();
   notices.clear();
+  pensieve.clear();
   users.clear();
   pages.clear();
   search.clear();

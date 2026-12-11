@@ -1,0 +1,147 @@
+import { ApiError, api } from '../lib/api';
+import { KINDS, type HistoryLine, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary } from '../lib/pensieve';
+
+type State = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
+
+/** 낱말을 치는 동안 기다리는 사이(ms) */
+const TYPING = 250;
+
+const zero = (): Record<MemoryKind, number> => Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<MemoryKind, number>;
+
+class Pensieve {
+  /** 유효한 것과 기한 지난 것의 종류별 개수 */
+  counts = $state.raw<Record<MemoryKind, number>>(zero());
+  overdue = $state(0);
+  /** 개수를 한 번이라도 읽었는지 */
+  known = $state(false);
+
+  query = $state('');
+  kind = $state<MemoryKind | null>(null);
+  /** 내린 것과 대체된 것도 */
+  all = $state(false);
+  /** 기한 지난 것만 */
+  due = $state(false);
+  list = $state.raw<MemorySummary[]>([]);
+  listState = $state<State>('idle');
+
+  entry = $state.raw<Memory | null>(null);
+  entryState = $state<State>('idle');
+  history = $state.raw<HistoryLine[]>([]);
+  /** 이력에서 연 그때의 내용. 키는 rev */
+  snapshots = $state.raw<Record<number, Memory | 'error'>>({});
+
+  #listSeq = 0;
+  #entrySeq = 0;
+  /** 마지막으로 연 기억 */
+  #opened: string | null = null;
+  #typing: ReturnType<typeof setTimeout> | undefined;
+
+  /** 본문의 기억 참조가 가리키는 기억 */
+  nameOf(id: string): MemoryName | undefined {
+    const found = this.entry?.memories[id];
+    if (found) return found;
+    for (const s of Object.values(this.snapshots)) if (s !== 'error' && s.memories[id]) return s.memories[id];
+    return undefined;
+  }
+
+  get total(): number {
+    return KINDS.reduce((n, k) => n + this.counts[k], 0);
+  }
+
+  async load(): Promise<void> {
+    clearTimeout(this.#typing);
+    const seq = ++this.#listSeq;
+    if (this.listState !== 'ready') this.listState = 'loading';
+    const q = new URLSearchParams();
+    if (this.query.trim()) q.set('q', this.query.trim());
+    if (this.kind) q.set('kind', this.kind);
+    if (this.due) q.set('due', '1');
+    else if (this.all) q.set('all', '1');
+    try {
+      const got = await api<MemoryList>(`/api/pensieve?${q}`);
+      // 먼저 떠난 요청이 늦게 오면 버린다
+      if (seq !== this.#listSeq) return;
+      this.list = got.results;
+      this.counts = got.counts;
+      this.overdue = got.overdue;
+      this.known = true;
+      this.listState = 'ready';
+    } catch {
+      if (seq !== this.#listSeq) return;
+      this.listState = 'error';
+    }
+  }
+
+  /** 거르기를 바꾸고 다시 읽는다. 낱말은 다 칠 때까지 기다린다 */
+  filter(next: { query?: string; kind?: MemoryKind | null; all?: boolean; due?: boolean }): void {
+    if (next.query !== undefined) this.query = next.query;
+    if (next.kind !== undefined) this.kind = next.kind;
+    if (next.all !== undefined) this.all = next.all;
+    if (next.due !== undefined) this.due = next.due;
+    clearTimeout(this.#typing);
+    if (next.query !== undefined && Object.keys(next).length === 1) this.#typing = setTimeout(() => void this.load(), TYPING);
+    else void this.load();
+  }
+
+  async open(id: string): Promise<void> {
+    this.#opened = id;
+    const seq = ++this.#entrySeq;
+    if (this.entry?.id !== id) {
+      this.entry = null;
+      this.history = [];
+      this.snapshots = {};
+      this.entryState = 'loading';
+    }
+    try {
+      const [entry, h] = await Promise.all([api<Memory>(`/api/pensieve/${id}`), api<{ history: HistoryLine[] }>(`/api/pensieve/${id}/history`)]);
+      if (seq !== this.#entrySeq) return;
+      if (this.entry?.rev !== entry.rev) this.snapshots = {};
+      this.entry = entry;
+      this.history = h.history;
+      this.entryState = 'ready';
+    } catch (e) {
+      if (seq !== this.#entrySeq) return;
+      this.entryState = e instanceof ApiError && e.status === 404 ? 'missing' : 'error';
+    }
+  }
+
+  /** 그 기억의 화면을 떠났다. 그사이 다른 기억을 열었으면 그대로 둔다 */
+  leave(id?: string): void {
+    if (id !== undefined && this.#opened !== id) return;
+    this.#opened = null;
+    this.#entrySeq += 1;
+    this.entry = null;
+    this.history = [];
+    this.snapshots = {};
+    this.entryState = 'idle';
+  }
+
+  async snapshot(id: string, rev: number): Promise<void> {
+    if (this.snapshots[rev] && this.snapshots[rev] !== 'error') return;
+    try {
+      const got = await api<Memory>(`/api/pensieve/${id}/history/${rev}`);
+      if (this.entry?.id === id) this.snapshots = { ...this.snapshots, [rev]: got };
+    } catch {
+      if (this.entry?.id === id) this.snapshots = { ...this.snapshots, [rev]: 'error' };
+    }
+  }
+
+  /** 외부 AI 가 기억을 바꿨다. 보고 있는 것만 다시 읽는다 */
+  changed(ids: readonly string[]): void {
+    if (this.known || this.listState !== 'idle') void this.load();
+    const open = this.entry?.id;
+    if (open && (ids.length === 0 || ids.includes(open))) void this.open(open);
+  }
+
+  clear(): void {
+    this.#listSeq += 1;
+    this.leave();
+    this.counts = zero();
+    this.overdue = 0;
+    this.known = false;
+    this.list = [];
+    this.listState = 'idle';
+  }
+}
+
+export const pensieve = new Pensieve();
