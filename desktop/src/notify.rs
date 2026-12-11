@@ -98,8 +98,8 @@ pub fn badge(app: &AppHandle, count: u32) {
     overlay(app, count);
     if let Some(tray) = app.tray_by_id("main") {
         let tip = match count {
-            0 => "두노트".to_string(),
-            n => format!("두노트, 안 읽은 알림 {n}개"),
+            0 => crate::APP_NAME.to_string(),
+            n => format!("{}, 안 읽은 알림 {n}개", crate::APP_NAME),
         };
         let _ = tray.set_tooltip(Some(tip));
     }

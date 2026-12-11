@@ -44,7 +44,7 @@ fi
 
 cargo tauri icon icons/source.svg -o icons >/dev/null
 
-# 리눅스는 새 버전을 받지 않는다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
+# 리눅스는 앱 이름을 donote 로 하고 새 버전을 받지 않는다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
 # 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
 url=""
 if [ -n "${DONOTE_URL:-}" ]; then
@@ -57,7 +57,7 @@ fi
 mkdir -p gen
 python3 - "$url" > gen/linux.json <<'PY'
 import json, sys
-conf = {"bundle": {"createUpdaterArtifacts": False}, "plugins": {"updater": {"endpoints": []}}}
+conf = {"productName": "donote", "bundle": {"createUpdaterArtifacts": False}, "plugins": {"updater": {"endpoints": []}}}
 if sys.argv[1]:
     window = json.load(open("tauri.conf.json"))["app"]["windows"][0]
     window["url"] = sys.argv[1]
@@ -83,7 +83,7 @@ if [ "${DONOTE_TEST:-}" = 1 ]; then
 fi
 
 if pgrep -x donote >/dev/null; then
-  echo "두노트가 켜져 있어요. 트레이에서 종료한 뒤 다시 켜야 새 앱이 돌아요."
+  echo "donote 가 켜져 있어요. 트레이에서 종료한 뒤 다시 켜야 새 앱이 돌아요."
 fi
 mkdir -p "$(dirname "$BIN")" "$APPS"
 install -m 755 "$built" "$BIN.new"

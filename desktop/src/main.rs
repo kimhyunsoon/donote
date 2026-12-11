@@ -45,9 +45,20 @@ const AUTOTEST_SAVE_ARG: &str = "--autotest-save=";
 #[cfg(feature = "autotest")]
 const AUTOTEST_SCRIPT_ARG: &str = "--autotest-script=";
 
+/// 창과 트레이, 알림에 보이는 앱 이름.
+#[cfg(windows)]
+pub const APP_NAME: &str = "두노트";
+#[cfg(not(windows))]
+pub const APP_NAME: &str = "donote";
+
 /// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
+/// 리눅스는 창 관리자(Hyprland 의 타일)가 크기와 자리를 정하고, 타일 창을 최대화로 남겨 다시 켤 때 화면을 다 덮으므로 남기지 않는다.
 pub fn window_state_flags() -> StateFlags {
-    StateFlags::all() - StateFlags::VISIBLE
+    if cfg!(windows) {
+        StateFlags::all() - StateFlags::VISIBLE
+    } else {
+        StateFlags::empty()
+    }
 }
 
 fn main() {
@@ -138,14 +149,18 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
     let Some(config) = app.config().app.windows.first().cloned() else {
         return Ok(());
     };
-    let builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
+    let builder = WebviewWindowBuilder::from_config(app, &config)?
+        .visible(false)
+        .title(APP_NAME);
     #[cfg(not(windows))]
-    let builder = builder.initialization_script(files::SCRIPT);
+    let builder = builder
+        .initialization_script(files::SCRIPT)
+        .initialization_script(platform::PAGE_SCRIPT);
     #[cfg(feature = "autotest")]
     let builder = builder.initialization_script(autotest::CAPTURE);
     let window = links::guard(app, builder).build()?;
     #[cfg(not(windows))]
-    platform::watch_paste_keys(&window);
+    platform::watch_keys(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
         #[cfg(not(windows))]
@@ -244,7 +259,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(windows)]
     let (toggle, refresh) = (autostart.clone(), autostart);
     let mut builder = TrayIconBuilder::with_id("main")
-        .tooltip("두노트")
+        .tooltip(APP_NAME)
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {

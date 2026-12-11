@@ -105,7 +105,7 @@ fn child(app: &AppHandle, features: NewWindowFeatures) -> Result<tauri::WebviewW
     };
     let blank = "about:blank".parse().map_err(|e| format!("{e}"))?;
     let builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(blank))
-        .title("두노트")
+        .title(crate::APP_NAME)
         .inner_size(1000.0, 750.0)
         .min_inner_size(360.0, 500.0)
         .window_features(features)

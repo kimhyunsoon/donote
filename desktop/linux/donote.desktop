@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=두노트
-Comment=두노트
+Name=donote
+Comment=donote
 Exec=@BIN@
 Icon=@ID@
 Terminal=false
