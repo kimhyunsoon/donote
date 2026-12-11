@@ -33,6 +33,9 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "users")?.iter().any(|n| n == "emoji") {
         db::exec(&c, "ALTER TABLE users ADD COLUMN emoji TEXT")?;
     }
+    if !db::columns(&c, "mcp_log")?.iter().any(|n| n == "why") {
+        db::exec(&c, "ALTER TABLE mcp_log ADD COLUMN why TEXT")?;
+    }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
     // 쓰지 않는 표. 가리키는 쪽부터 지운다
     db::exec(

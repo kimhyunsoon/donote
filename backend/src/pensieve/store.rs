@@ -30,6 +30,10 @@ const SIMILAR_MAX: usize = 5;
 pub const START_MAX: usize = 9000;
 /// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 태그
 pub const IMPROVE_TAG: &str = "pensieve-개선";
+/// 시작 묶음에 제목까지 싣는 개선 후보의 겪은 날 수
+pub const IMPROVE_DAYS: usize = 3;
+/// 시작 묶음에 거절된 쓰기를 세어 보이는 기간(일)
+const REJECT_DAYS: i64 = 30;
 /// 시작 묶음에 싣는 본문 첫 줄의 글자 수
 const FIRST_LINE: usize = 120;
 
@@ -426,9 +430,47 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             out["similar_note"] = json!(
                 "같은 주제일 수 있는 기억이에요. 같은 뜻이면 하나로 합치고(고치거나 superseded_by 로 대체), 다르면 그대로 두세요"
             );
+            if scope_differs(c, who.user, &row, &scope, &near)? {
+                out["scope_note"] = json!(format!(
+                    "적용 범위(applies_to)가 다른 사용자 규칙(basis user)이 있어요. 어느 쪽을 따를지 판단이 애매했으면 tag {IMPROVE_TAG} 후보를 찾아 출처를 더하거나 새로 남기세요"
+                ));
+            }
         }
     }
     Ok(out)
+}
+
+/// 새 규칙과 비슷한 것 가운데 적용 프로젝트가 다른 basis user 규칙이 있는지
+fn scope_differs(
+    c: &Connection,
+    user: i64,
+    row: &Row,
+    scope: &[&str],
+    near: &[Value],
+) -> Result<bool> {
+    if s(row, "kind") != "rule" {
+        return Ok(false);
+    }
+    let links = links_of_user(c, user)?;
+    let mine: HashSet<&str> = scope.iter().copied().collect();
+    for n in near {
+        let Some(id) = n["id"].as_str() else { continue };
+        let Some(r) = entry_row(c, user, id)? else {
+            continue;
+        };
+        if s(&r, "basis") != "user" {
+            continue;
+        }
+        let theirs: HashSet<&str> = links
+            .iter()
+            .filter(|l| l.rel == "applies_to" && l.src == id)
+            .map(|l| l.dst.as_str())
+            .collect();
+        if theirs != mine {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// 제목 낱말. 두 글자 이상만 본다
@@ -1660,10 +1702,22 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         .iter()
         .filter(|r| current(r) && status(r, today) == super::OVERDUE)
         .count();
-    let improve = rows
+    let candidates: Vec<&Row> = rows
         .iter()
         .filter(|r| current(r) && strings(r, "tags").iter().any(|t| t == IMPROVE_TAG))
-        .count();
+        .collect();
+    let improve = candidates.len();
+    let mut ripe: Vec<Value> = candidates
+        .iter()
+        .map(|r| {
+            let mut v = brief(r, today);
+            v["days"] = json!(seen_days(r));
+            v
+        })
+        .filter(|v| v["days"].as_u64().unwrap_or(0) >= IMPROVE_DAYS as u64)
+        .collect();
+    ripe.sort_by_key(|v| std::cmp::Reverse(v["days"].as_u64().unwrap_or(0)));
+    let rejected = rejected(c, who.user)?;
     let mut projects = vec![];
     if let Some(cwd) = cwd {
         let mut list: Vec<&Row> = rows
@@ -1701,7 +1755,45 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
             projects.push(json!({ "id": id, "title": s(p, "title"), "items": items }));
         }
     }
-    Ok(json!({ "global": global, "projects": projects, "overdue": overdue, "improve": improve }))
+    Ok(json!({
+        "global": global,
+        "projects": projects,
+        "overdue": overdue,
+        "improve": improve,
+        "improve_ripe": ripe,
+        "rejected": rejected,
+    }))
+}
+
+/// 개선 후보를 겪은 날 수. 출처의 날짜가 서로 다른 것만 센다(한 날에 몰린 요청은 한 번)
+fn seen_days(row: &Row) -> usize {
+    let mut days: HashSet<String> = parsed(row, "sources")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["at"].as_str())
+        .map(|d| d.chars().take(10).collect())
+        .collect();
+    if days.is_empty() {
+        days.insert(s(row, "created_at").chars().take(10).collect());
+    }
+    days.len()
+}
+
+/// 최근 거절된 Pensieve 쓰기 호출 수와 가장 잦은 사유
+fn rejected(c: &Connection, user: i64) -> Result<Value> {
+    let rows = db::all(
+        c,
+        "SELECT why, COUNT(*) AS n FROM mcp_log \
+         WHERE user_id = ? AND ok = 0 AND tool LIKE 'pensieve%' AND why IS NOT NULL \
+         AND at >= datetime('now', ?) GROUP BY why ORDER BY n DESC, why",
+        params![user, format!("-{REJECT_DAYS} days")],
+    )?;
+    let total: i64 = rows.iter().filter_map(|r| db::int(r, "n")).sum();
+    let top = rows.first().map(
+        |r| json!({ "why": db::text(r, "why").unwrap_or(""), "n": db::int(r, "n").unwrap_or(0) }),
+    );
+    Ok(json!({ "total": total, "top": top }))
 }
 
 /// 기억 한 줄 앞의 표시
@@ -1756,6 +1848,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     lines.push((
         0,
         r#"- 본문 블럭은 {"t":"text","c":["..."]} 꼴(t 는 text, heading, bullet, number, check, toggle, code, pageref).
+- case 는 subtype(fix, howto, decision) 필수. 표는 code 블럭(lang markdown) 안의 마크다운 표로.
 - 대체는 새로 쓴 뒤 pensieve_retire 의 superseded_by. 같은 종류끼리 잇기는 pensieve_link 의 related.
 - 형식이 더 필요하면 pensieve_guide 를 brief 없이 부른다."#
             .into(),
@@ -1763,18 +1856,19 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     let global = start["global"].as_array().cloned().unwrap_or_default();
     lines.push((0, String::new()));
     lines.push((0, format!("## 전역 규칙 {}개", global.len())));
+    // must 는 첫 줄까지, default 는 제목만 싣는다(본문은 pensieve_get)
     for g in &global {
-        let level = u8::from(g["subtype"] != "must");
-        lines.push((
-            level,
-            format!(
-                "- {} {} ({}): {}",
-                mark(g),
-                g["title"].as_str().unwrap_or(""),
-                g["id"].as_str().unwrap_or(""),
-                g["line"].as_str().unwrap_or("")
-            ),
-        ));
+        let must = g["subtype"] == "must";
+        let mut line = format!(
+            "- {} {} ({})",
+            mark(g),
+            g["title"].as_str().unwrap_or(""),
+            g["id"].as_str().unwrap_or("")
+        );
+        if must {
+            line.push_str(&format!(": {}", g["line"].as_str().unwrap_or("")));
+        }
+        lines.push((u8::from(!must), line));
     }
     let projects = start["projects"].as_array().cloned().unwrap_or_default();
     if cwd.is_some() && projects.is_empty() {
@@ -1820,11 +1914,48 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         ));
     }
     let improve = start["improve"].as_u64().unwrap_or(0);
+    let ripe = start["improve_ripe"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     if improve > 0 {
+        lines.push((0, String::new()));
+        if ripe.is_empty() {
+            lines.push((
+                0,
+                format!("Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 정리는 사용자가 하자고 할 때 한다."),
+            ));
+        } else {
+            lines.push((
+                0,
+                format!(
+                    "Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 겪은 날이 {IMPROVE_DAYS}일 이상인 후보가 있어, 이번 일을 마친 답 끝에 'Pensieve 정리'를 한 번 제안한다."
+                ),
+            ));
+            for r in &ripe {
+                lines.push((
+                    0,
+                    format!(
+                        "- {} ({}): {}일",
+                        r["title"].as_str().unwrap_or(""),
+                        r["id"].as_str().unwrap_or(""),
+                        r["days"].as_u64().unwrap_or(0)
+                    ),
+                ));
+            }
+        }
+    }
+    let rejected = start["rejected"]["total"].as_u64().unwrap_or(0);
+    if rejected > 0 {
+        let top = &start["rejected"]["top"];
         lines.push((0, String::new()));
         lines.push((
             0,
-            format!("Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 정리는 사용자가 하자고 할 때 한다."),
+            format!(
+                "최근 {REJECT_DAYS}일 Pensieve 쓰기 거절 {rejected}번. 가장 잦은 사유({}번): {}",
+                top["n"].as_u64().unwrap_or(0),
+                cut(top["why"].as_str().unwrap_or(""), FIRST_LINE)
+            ),
         ));
     }
     let size = |ls: &[(u8, String)]| ls.iter().map(|l| l.1.chars().count() + 1).sum::<usize>();

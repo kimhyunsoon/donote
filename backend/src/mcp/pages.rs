@@ -22,6 +22,8 @@ const READ_LIMIT: u64 = 100;
 const READ_MAX: u64 = 500;
 /// 쓰기 기록을 두는 날수
 const LOG_DAYS: i64 = 90;
+/// 거절 사유로 남기는 글자 수
+const WHY_MAX: usize = 200;
 
 const GUIDE: &str = include_str!("pages_guide.md");
 
@@ -509,26 +511,36 @@ pub fn delete(key: &Key, args: &Value) -> Out {
 
 /// 쓰기 호출을 남긴다. 화면에는 보이지 않는다. Pensieve 쓰기는 `pages` 에 기억 id 가 들어간다
 pub fn log(key: &Key, tool: &str, args: &Value, out: &Out) {
-    let (pages, commit, ok) = match out {
+    let (pages, commit, ok, why) = match out {
         Ok(v) => (
             v["changed"].clone(),
             v["commit"].as_str().map(String::from),
             true,
+            None,
         ),
-        Err(_) => {
+        Err(e) => {
             let page = args
                 .get("page")
                 .or_else(|| args.get("parent"))
                 .or_else(|| args.get("id"))
                 .and_then(Value::as_str);
-            (json!(page.into_iter().collect::<Vec<_>>()), None, false)
+            let why = match e {
+                Fail::Tool(why, _) => why.chars().take(WHY_MAX).collect(),
+                Fail::Internal(_) => "내부 오류".to_string(),
+            };
+            (
+                json!(page.into_iter().collect::<Vec<_>>()),
+                None,
+                false,
+                Some(why),
+            )
         }
     };
     let c = db::conn();
     let saved = db::run(
         &c,
-        "INSERT INTO mcp_log (key_id, user_id, tool, pages, commit_id, ok) VALUES (?, ?, ?, ?, ?, ?)",
-        params![key.id, key.user_id, tool, pages.to_string(), commit, i64::from(ok)],
+        "INSERT INTO mcp_log (key_id, user_id, tool, pages, commit_id, ok, why) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        params![key.id, key.user_id, tool, pages.to_string(), commit, i64::from(ok), why],
     )
     .and_then(|_| {
         db::run(

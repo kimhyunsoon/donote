@@ -1123,6 +1123,66 @@ async fn pensieve_tools() {
             .contains("Pensieve 개선 후보 1개"),
         "{again}"
     );
+    let again = again["text"].as_str().unwrap();
+    assert!(!again.contains("정리'를 한 번 제안"), "{again}");
+    assert!(
+        again.contains("Pensieve 쓰기 거절") && again.contains("basis user"),
+        "거절된 쓰기는 사유와 함께 센다: {again}"
+    );
+    assert!(
+        !again.contains("커밋은 작업 단위로 나눈다 첫 줄"),
+        "default 규칙은 제목만: {again}"
+    );
+    assert!(again.contains("subtype(fix, howto, decision) 필수"));
+    let why = db::all(
+        &db::conn(),
+        "SELECT why FROM mcp_log WHERE ok = 0 AND tool = 'pensieve_write'",
+        params![],
+    )
+    .unwrap();
+    assert!(
+        why.iter()
+            .all(|l| l["why"].as_str().is_some_and(|w| !w.is_empty()))
+    );
+    // 겪은 날이 사흘 이상인 후보만 제목까지 싣는다. 한 날에 몰린 출처는 하루로 센다
+    let day = |at: &str| json!({ "kind": "conversation", "at": at, "note": "겪음" });
+    let mut ripe = json!({
+        "kind": "case", "subtype": "decision", "title": "표 블럭이 없어 코드 블럭으로 우회",
+        "areas": ["tools"], "basis": "ai", "tags": ["pensieve-개선"],
+        "sources": [day("2026-12-01"), day("2026-12-01"), day("2026-12-05"), day("2026-12-09")],
+        "body": body::of_text("겪은 일")
+    });
+    let ripe_id = id_of(tool(&app, w, "pensieve_write", ripe.clone()).await);
+    ripe["title"] = json!("한 날에 몰린 후보");
+    ripe["sources"] = json!([day("2026-12-01"), day("2026-12-01"), day("2026-12-01")]);
+    id_of(tool(&app, w, "pensieve_write", ripe).await);
+    let third = tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/workspace/dogroo", "brief": true }),
+    )
+    .await
+    .unwrap();
+    let third = third["text"].as_str().unwrap();
+    assert!(third.contains("정리'를 한 번 제안"), "{third}");
+    assert!(third.contains(&format!("({ripe_id}): 3일")), "{third}");
+    assert!(!third.contains("한 날에 몰린 후보"), "{third}");
+    // 범위가 다른 사용자 규칙과 비슷하면 알린다
+    let wide = tool(
+        &app,
+        w,
+        "pensieve_write",
+        rule_of(
+            "서버는 명령을 보이고 승인받는다, 모든 저장소",
+            "default",
+            "user",
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(wide["scope_note"].is_string(), "{wide}");
+    assert!(near.get("scope_note").is_none(), "{near}");
     assert!(
         text.contains("[rule default, ai 추론] 커밋은 작업 단위로 나눈다"),
         "{text}"

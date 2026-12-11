@@ -55,6 +55,8 @@ pub fn guide(key: &Key, args: &Value) -> Out {
             "global": start["global"],
             "overdue": start["overdue"],
             "improve": start["improve"],
+            "improve_ripe": start["improve_ripe"],
+            "rejected": start["rejected"],
         });
         if cwd.is_some() {
             v["projects"] = start["projects"].clone();

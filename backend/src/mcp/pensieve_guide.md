@@ -49,13 +49,13 @@
 관계 하나는 `{"rel", "from", "to", "props"}` 다. `pensieve_write` 에서는 from 이나 to 를 비우면 지금 쓰는 기억이다(예: 경보를 쓰며 `{"rel":"matches","to":"m_tech"}`).
 
 ## 도구
-- `pensieve_guide` 는 이 안내와 함께 안의 규칙(`rules`), 전역 규칙(`global`, applies_to 없는 규칙의 제목과 첫 줄), 기한 지난 개수(`overdue`)를 준다. `cwd` 를 적으면 그 폴더에 맞는 프로젝트(`projects`, props.paths 로 고름)의 규칙, 열린 경보, 사례, 할 일도 준다.
+- `pensieve_guide` 는 이 안내와 함께 안의 규칙(`rules`), 전역 규칙(`global`, applies_to 없는 규칙의 제목과 첫 줄), 기한 지난 개수(`overdue`), 개선 후보 개수(`improve`)와 겪은 날이 사흘 이상인 후보(`improve_ripe`), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(`rejected`)를 준다. `cwd` 를 적으면 그 폴더에 맞는 프로젝트(`projects`, props.paths 로 고름)의 규칙, 열린 경보, 사례, 할 일도 준다.
 - 작업을 시작하면 `pensieve_search` 로 그 프로젝트와 주제를 찾는다. 의미 검색이 아니라 낱말 부분 일치라서, 비슷한 말(한글과 영문, 줄임말)을 바꿔 여러 번 찾는다. 낱말 없이 kind, area, tag, project 로 거르기만 해도 된다. chore 는 kind 를 chore 로 적거나 project 로 거를 때만 나온다.
 - `pensieve_get` 은 하나 전체와 관계(양쪽), 최근 이력 5개를 준다. 고칠 때는 여기서 읽은 `rev` 를 쓴다.
 - `pensieve_projects` 는 프로젝트마다 기술, 따르는 규칙, 열린 경보.
 - `pensieve_impact` 는 경보(또는 기술)가 닿는 프로젝트. rank 1 같은 패턴 확인, 2 같은 기술 사용. found_in 과 affects(fixed) 도 함께 보인다.
 - `pensieve_due` 는 기한 지난 것(within_days 로 곧 닿는 것까지).
-- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, tags, sources)과 body 는 적으면 통째로 바뀐다. 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다.
+- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, tags, sources)과 body 는 적으면 통째로 바뀐다. 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다. `scope_note` 가 오면 적용 범위가 다른 사용자 규칙이 있다는 뜻이다.
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
 - `pensieve_extend` 는 사용자가 아직 맞다고 했을 때 기한을 늘린다.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.

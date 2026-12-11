@@ -137,6 +137,7 @@ CREATE TABLE IF NOT EXISTS mcp_log (
   pages      TEXT NOT NULL,             -- JSON [바뀐 페이지와 표 id]
   commit_id  TEXT,                      -- 만든 커밋. 실패했거나 바뀐 것이 없으면 NULL
   ok         INTEGER NOT NULL,
+  why        TEXT,                      -- 거절된 호출의 오류 문구(200자까지). 인자는 남기지 않는다
   at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS mcp_log_at ON mcp_log (at);
