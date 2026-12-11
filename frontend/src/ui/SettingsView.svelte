@@ -36,7 +36,7 @@
     autostart?: boolean;
     /** 받을 수 있는 데스크톱 앱의 버전. 없으면 받기를 보이지 않는다 */
     installer?: string;
-    /** 데스크톱 앱 안에서 지금 앱의 버전. 없으면 업데이트 확인을 보이지 않는다 */
+    /** 데스크톱 앱 안에서 지금 앱의 버전. 없으면 줄을 보이지 않는다 */
     appVersion?: string;
     theme: Theme;
     name: string;
@@ -53,6 +53,7 @@
     onpush: (on: boolean) => void;
     onautostart?: (on: boolean) => void;
     oninstall?: () => void;
+    /** 없으면 업데이트 확인을 보이지 않는다 */
     onupdate?: () => void;
     ontheme: (theme: Theme) => void;
     onlogout: () => void;
@@ -100,7 +101,7 @@
       <SettingRow label="로그인 시 실행"><Toggle label="로그인 시 실행" checked={autostart} onchange={(on) => onautostart?.(on)} /></SettingRow>
     {/if}
     {#if appVersion !== undefined}
-      <SettingRow label="데스크톱 앱"><span class="num">{appVersion}</span><Button small onclick={onupdate}>업데이트 확인</Button></SettingRow>
+      <SettingRow label="데스크톱 앱"><span class="num">{appVersion}</span>{#if onupdate}<Button small onclick={onupdate}>업데이트 확인</Button>{/if}</SettingRow>
     {:else if installer !== undefined}
       <SettingRow label="데스크톱 앱"><span class="num">{installer}</span><Button small icon="download-simple" onclick={oninstall}>다운로드</Button></SettingRow>
     {/if}

@@ -3,7 +3,7 @@
   import { ApiError, api } from '../lib/api';
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
-  import { desktop, desktopMain, downloadInstaller, installerVersion } from '../lib/desktop';
+  import { desktop, desktopMain, desktopUpdates, downloadInstaller, installerVersion } from '../lib/desktop';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { claude } from '../stores/claude.svelte';
   import { confirm } from '../stores/confirm.svelte';
@@ -125,7 +125,7 @@
     {installer}
     oninstall={downloadInstaller}
     {appVersion}
-    onupdate={() => void desktop.checkUpdate()}
+    onupdate={desktopUpdates() ? () => void desktop.checkUpdate() : undefined}
     {theme}
     name={session.name}
     emoji={session.emoji}
