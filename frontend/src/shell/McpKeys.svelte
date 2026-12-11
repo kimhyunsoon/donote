@@ -206,8 +206,8 @@
 </section>
 
 <style>
-  section { padding: 20px 0 4px; border-top: 1px solid var(--line); }
-  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+  section { padding-bottom: 4px; }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; padding-top: 20px; border-top: 1px solid var(--line); }
   .grow { flex: 1; min-width: 0; }
   h3 { font-weight: 500; }
   .small { font-size: var(--fs-small); }
