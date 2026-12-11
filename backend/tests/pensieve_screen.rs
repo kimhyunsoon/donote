@@ -116,6 +116,10 @@ fn conv() -> Value {
     json!([{ "kind": "conversation" }])
 }
 
+fn ks() -> Value {
+    json!(["시험", "test", "기억"])
+}
+
 // DB 연결이 프로세스에 하나라 이 파일의 시험은 함수 하나로 이어서 본다
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pensieve_screen() {
@@ -139,10 +143,10 @@ async fn pensieve_screen() {
     let (w, tw) = (make_key(&app, &mine).await, make_key(&app, &theirs).await);
 
     // 내 기억: 규칙 하나를 두 번 고치고 프로젝트에 잇고, 사례는 내린다
-    let rule = tool(&app, &w, "pensieve_write", json!({ "kind": "rule", "subtype": "must", "title": "처음 제목", "areas": ["dev"], "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["처음 본문"] }] })).await;
+    let rule = tool(&app, &w, "pensieve_write", json!({ "kind": "rule", "subtype": "must", "title": "처음 제목", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["처음 본문"] }] })).await;
     let rule_id = rule["id"].as_str().unwrap().to_string();
     tool(&app, &w, "pensieve_write", json!({ "id": rule_id, "rev": 1, "title": "고친 제목", "body": [{ "t": "toggle", "c": ["접힘"] }, { "t": "text", "c": ["새 본문"] }], "reason": "다듬음" })).await;
-    let project = tool(&app, &w, "pensieve_write", json!({ "kind": "project", "title": "donote", "areas": ["dev"], "sources": conv(), "basis": "user" })).await;
+    let project = tool(&app, &w, "pensieve_write", json!({ "kind": "project", "title": "donote", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user" })).await;
     let project_id = project["id"].as_str().unwrap().to_string();
     tool(
         &app,
@@ -151,7 +155,7 @@ async fn pensieve_screen() {
         json!({ "add": [{ "from": rule_id, "to": project_id, "rel": "applies_to" }] }),
     )
     .await;
-    let case = tool(&app, &w, "pensieve_write", json!({ "kind": "case", "subtype": "fix", "title": "내린 사례", "areas": ["ops"], "sources": conv(), "basis": "ai", "body": [{ "t": "text", "c": ["참조 ", { "memory": rule_id }] }] })).await;
+    let case = tool(&app, &w, "pensieve_write", json!({ "kind": "case", "subtype": "fix", "title": "내린 사례", "areas": ["ops"], "keys": ks(), "sources": conv(), "basis": "ai", "body": [{ "t": "text", "c": ["참조 ", { "memory": rule_id }] }] })).await;
     let case_id = case["id"].as_str().unwrap().to_string();
     tool(
         &app,
@@ -160,11 +164,11 @@ async fn pensieve_screen() {
         json!({ "id": case_id, "reason": "더 맞지 않음" }),
     )
     .await;
-    let chore = tool(&app, &w, "pensieve_write", json!({ "kind": "chore", "title": "손으로 하는 보고", "areas": ["work"], "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["매달"] }] })).await;
+    let chore = tool(&app, &w, "pensieve_write", json!({ "kind": "chore", "title": "손으로 하는 보고", "areas": ["work"], "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["매달"] }] })).await;
     let chore_id = chore["id"].as_str().unwrap().to_string();
 
     // 남의 기억
-    let other = tool(&app, &tw, "pensieve_write", json!({ "kind": "rule", "subtype": "must", "title": "남의 규칙", "areas": ["dev"], "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["남"] }] })).await;
+    let other = tool(&app, &tw, "pensieve_write", json!({ "kind": "rule", "subtype": "must", "title": "남의 규칙", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": ["남"] }] })).await;
     let other_id = other["id"].as_str().unwrap().to_string();
 
     // 로그인 없이는 못 본다

@@ -21,15 +21,15 @@ use crate::params;
 
 /// 한 번에 더하거나 닫는 관계
 pub const MAX_LINKS: usize = 50;
-const SEARCH_LIMIT: u64 = 20;
+const SEARCH_LIMIT: u64 = 10;
 const SEARCH_MAX: u64 = 100;
 const HISTORY_SHOWN: i64 = 5;
 const CURSOR_LEN: usize = 300;
 const SIMILAR_MAX: usize = 5;
 /// 시작 묶음 글의 글자 상한. Claude Code 시작 훅 출력 상한(10,000자) 안쪽
 pub const START_MAX: usize = 9000;
-/// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 태그
-pub const IMPROVE_TAG: &str = "pensieve-개선";
+/// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 key
+pub const IMPROVE_KEY: &str = "pensieve-개선";
 /// 시작 묶음에 제목까지 싣는 개선 후보의 겪은 날 수
 pub const IMPROVE_DAYS: usize = 3;
 /// 시작 묶음에 거절된 쓰기를 세어 보이는 기간(일)
@@ -147,7 +147,7 @@ fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
 /// 줄 그대로. 이력의 `before` 와 백업에 쓴다
 fn raw(row: &Row) -> Value {
     let mut m = row.clone();
-    for k in ["areas", "tags", "sources", "props", "body"] {
+    for k in ["areas", "keys", "sources", "props", "body"] {
         m.insert(k.into(), parsed(row, k));
     }
     m.insert(
@@ -166,9 +166,10 @@ pub fn summary(row: &Row, today: NaiveDate) -> Value {
         "status": status(row, today),
         "review_due": s(row, "review_due"),
         "areas": parsed(row, "areas"),
-        "tags": parsed(row, "tags"),
+        "keys": parsed(row, "keys"),
         "basis": s(row, "basis"),
         "updated_at": s(row, "updated_at"),
+        "rev": rev_of(row),
     });
     if !subtype(row).is_empty() {
         v["subtype"] = json!(subtype(row));
@@ -449,7 +450,7 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             );
             if scope_differs(c, who.user, &row, &scope, &near)? {
                 out["scope_note"] = json!(format!(
-                    "적용 범위(applies_to)가 다른 사용자 규칙(basis user)이 있어요. 어느 쪽을 따를지 판단이 애매했으면 tag {IMPROVE_TAG} 후보를 찾아 출처를 더하거나 새로 남기세요"
+                    "적용 범위(applies_to)가 다른 사용자 규칙(basis user)이 있어요. 어느 쪽을 따를지 판단이 애매했으면 key {IMPROVE_KEY} 후보를 찾아 출처를 더하거나 새로 남기세요"
                 ));
             }
         }
@@ -508,7 +509,8 @@ fn same_word(a: &str, b: &str) -> bool {
 }
 
 /// 새로 쓴 기억과 같은 주제일 수 있는 유효한 같은 종류의 기억. 제목 낱말이 둘 이상 겹치거나,
-/// 같은 프로젝트에 이어져 있고 하나 이상 겹치는 것
+/// 같은 프로젝트에 이어져 있고 하나 이상 겹치거나, keys 가 셋 이상 겹치는 것(안의 규칙처럼
+/// 공통 낱말 둘을 함께 쓰는 묶음이 있어 셋부터 본다)
 fn similar(
     c: &Connection,
     user: i64,
@@ -519,6 +521,7 @@ fn similar(
     let id = s(row, "id");
     let kind = s(row, "kind");
     let mine = title_words(s(row, "title"));
+    let my_keys = strings(row, "keys");
     let links = links_of_user(c, user)?;
     let near: HashSet<&str> = links
         .iter()
@@ -537,7 +540,11 @@ fn similar(
             .filter(|a| theirs.iter().any(|b| same_word(a, b)))
             .count();
         let together = near.contains(rid);
-        if common >= 2 || (together && common >= 1) {
+        let shared = strings(&r, "keys")
+            .iter()
+            .filter(|k| my_keys.contains(k))
+            .count();
+        if common >= 2 || (together && common >= 1) || shared >= 3 {
             hits.push((common, together, brief(&r, today)));
         }
     }
@@ -568,6 +575,9 @@ fn create(
     if p.basis.is_none() {
         lack.push("basis");
     }
+    if p.keys.is_none() {
+        lack.push("keys");
+    }
     if !lack.is_empty() {
         return Err(bad(format!(
             "새 기억에는 {} 가 필요해요. 고치려면 id 와 rev 를 함께 적어 주세요",
@@ -586,7 +596,7 @@ fn create(
     let at = now();
     db::run(
         c,
-        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, tags, sources, basis, security, props, review_due, status, rev, created_at, updated_at) \
+        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at) \
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?)",
         params![
             &id,
@@ -596,7 +606,7 @@ fn create(
             p.title.unwrap_or_default(),
             json_text(&blocks),
             json_text(&p.areas.unwrap_or_default()),
-            json_text(&p.tags.unwrap_or_default()),
+            json_text(&p.keys.unwrap_or_default()),
             json_text(&p.sources.unwrap_or_default()),
             p.basis.unwrap_or_default(),
             i64::from(p.security.unwrap_or(false)),
@@ -662,7 +672,7 @@ fn update(
         None => s(&row, "body").to_string(),
     };
     let next_areas = text("areas", p.areas.as_ref().map(json_text));
-    let next_tags = text("tags", p.tags.as_ref().map(json_text));
+    let next_keys = text("keys", p.keys.as_ref().map(json_text));
     let next_sources = text("sources", p.sources.as_ref().map(json_text));
     let next_basis = text("basis", p.basis);
     check_must(sub.as_deref(), &next_basis)?;
@@ -674,7 +684,7 @@ fn update(
     let same = next_title == s(&row, "title")
         && body_same(&next_body, s(&row, "body"))
         && next_areas == s(&row, "areas")
-        && next_tags == s(&row, "tags")
+        && next_keys == s(&row, "keys")
         && next_sources == s(&row, "sources")
         && next_basis == s(&row, "basis")
         && next_security == db::int(&row, "security").unwrap_or(0)
@@ -687,14 +697,14 @@ fn update(
     let rev = rev_of(&row) + 1;
     db::run(
         c,
-        "UPDATE pv_entries SET subtype = ?, title = ?, body = ?, areas = ?, tags = ?, sources = ?, basis = ?, security = ?, props = ?, review_due = ?, rev = ?, updated_at = ? \
+        "UPDATE pv_entries SET subtype = ?, title = ?, body = ?, areas = ?, keys = ?, sources = ?, basis = ?, security = ?, props = ?, review_due = ?, rev = ?, updated_at = ? \
          WHERE id = ? AND user_id = ?",
         params![
             sub,
             next_title,
             next_body,
             next_areas,
-            next_tags,
+            next_keys,
             next_sources,
             next_basis,
             next_security,
@@ -1065,30 +1075,53 @@ pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     Ok(json!({ "id": id, "forgotten": true, "changed": [id] }))
 }
 
+/// 본문 찾기 대상: 본문, 출처의 메모, props 의 값. 출처 주소와 props 의 키 이름은 소음이라 뺀다
 fn search_text(row: &Row) -> (Vec<char>, String) {
     let blocks = body::load(db::text(row, "body"));
     let mut text = body::plain(&blocks);
-    for t in strings(row, "tags") {
-        text.push('\n');
-        text.push_str(&t);
-    }
     if let Value::Array(list) = parsed(row, "sources") {
         for src in list {
-            for k in ["ref", "note"] {
-                if let Some(x) = src.get(k).and_then(Value::as_str) {
-                    text.push('\n');
-                    text.push_str(x);
-                }
+            if let Some(x) = src.get("note").and_then(Value::as_str) {
+                text.push('\n');
+                text.push_str(x);
             }
         }
     }
-    if let Value::Object(p) = parsed(row, "props")
-        && !p.is_empty()
-    {
-        text.push('\n');
-        text.push_str(&Value::Object(p).to_string());
-    }
+    prop_values(&parsed(row, "props"), &mut text);
     (fold(&text), text)
+}
+
+fn prop_values(v: &Value, out: &mut String) {
+    match v {
+        Value::String(x) => {
+            out.push('\n');
+            out.push_str(x);
+        }
+        Value::Array(a) => a.iter().for_each(|x| prop_values(x, out)),
+        Value::Object(m) => m.values().for_each(|x| prop_values(x, out)),
+        _ => {}
+    }
+}
+
+fn squash(s: &str) -> Vec<char> {
+    fold(s).into_iter().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// 낱말 하나의 점수. keys 와 제목은 띄어쓰기를 무시하고 본문은 그대로 본다
+fn word_score(w: &[char], keys: &[Vec<char>], title: &[char], body: &[char]) -> u32 {
+    let mut n = 0;
+    if keys.iter().any(|k| k == w) {
+        n += 4;
+    } else if keys.iter().any(|k| find(k, w).is_some()) {
+        n += 3;
+    }
+    if find(title, w).is_some() {
+        n += 3;
+    }
+    if find(body, w).is_some() {
+        n += 1;
+    }
+    n
 }
 
 fn opt_str<'a>(args: &'a Value, key: &str, list: &[&str]) -> Result<Option<&'a str>> {
@@ -1109,7 +1142,7 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         query: opt_str(args, "query", &[])?.unwrap_or(""),
         kind: opt_str(args, "kind", &super::KINDS)?,
         area: opt_str(args, "area", &super::AREAS)?,
-        tag: opt_str(args, "tag", &[])?,
+        key: opt_str(args, "key", &[])?,
         project: opt_str(args, "project", &[])?,
         which: opt_str(args, "status", &["current", "overdue", "retired", "all"])?
             .unwrap_or("current"),
@@ -1122,15 +1155,16 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         .clamp(1, SEARCH_MAX) as usize;
     let hits = found(c, who.user, &f, today)?;
     let total = hits.len();
+    let full = hits.iter().filter(|h| h.get("matched").is_none()).count();
     let results: Vec<Value> = hits.into_iter().take(limit).collect();
-    Ok(json!({ "results": results, "total": total }))
+    Ok(json!({ "results": results, "total": total, "all_words": full }))
 }
 
 struct Filter<'a> {
     query: &'a str,
     kind: Option<&'a str>,
     area: Option<&'a str>,
-    tag: Option<&'a str>,
+    key: Option<&'a str>,
     project: Option<&'a str>,
     /// current, overdue, retired, all
     which: &'a str,
@@ -1138,7 +1172,8 @@ struct Filter<'a> {
     chores: bool,
 }
 
-/// 거른 기억의 목록 모양. 제목에서 찾은 것과 유효한 것이 먼저다
+/// 거른 기억의 목록 모양. 낱말 하나라도 맞으면 넣고, 맞은 낱말이 많은 것, 점수(keys, 제목, 본문 순)가
+/// 높은 것, 유효한 것이 먼저다. 일부만 맞은 것에는 `matched` 가 붙는다
 fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<Value>> {
     let near: Option<HashSet<String>> = match f.project {
         None => None,
@@ -1183,36 +1218,41 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
             || (f.kind.is_none() && !f.chores && k == "chore")
             || f.area
                 .is_some_and(|a| !strings(&row, "areas").iter().any(|x| x == a))
-            || f.tag.is_some_and(|t| {
-                !strings(&row, "tags")
-                    .iter()
-                    .any(|x| x.eq_ignore_ascii_case(t))
+            || f.key.is_some_and(|t| {
+                let t = squash(t);
+                !strings(&row, "keys").iter().any(|x| squash(x) == t)
             })
             || near.as_ref().is_some_and(|n| !n.contains(s(&row, "id")))
         {
             continue;
         }
-        let title = fold(s(&row, "title"));
+        let title = squash(s(&row, "title"));
+        let keys: Vec<Vec<char>> = strings(&row, "keys").iter().map(|k| squash(k)).collect();
         let (folded, text) = search_text(&row);
-        let hit = words
+        let scores: Vec<u32> = words
             .iter()
-            .all(|w| find(&title, w).is_some() || find(&folded, w).is_some());
-        if !hit {
+            .map(|w| word_score(w, &keys, &title, &folded))
+            .collect();
+        let matched = scores.iter().filter(|n| **n > 0).count();
+        if !words.is_empty() && matched == 0 {
             continue;
         }
-        let in_title = !words.is_empty() && words.iter().all(|w| find(&title, w).is_some());
+        let score: u32 = scores.iter().sum();
         let at = words.iter().find_map(|w| find(&folded, w));
         let mut v = summary(&row, today);
         if let Some(at) = at {
             let chars: Vec<char> = text.chars().collect();
             v["snippet"] = json!(snippet(&chars, at));
         }
+        if matched < words.len() {
+            v["matched"] = json!(format!("{matched}/{}", words.len()));
+        }
         let rank = match st {
             VALID => 0,
             super::OVERDUE => 1,
             _ => 2,
         };
-        hits.push((!in_title, rank, v));
+        hits.push((std::cmp::Reverse((matched, score)), rank, v));
     }
     // 같은 순위 안에서는 최근에 고친 것이 먼저다(목록이 이미 그 순서다)
     hits.sort_by_key(|h| (h.0, h.1));
@@ -1473,7 +1513,7 @@ pub fn screen_list(
         query,
         kind,
         area: None,
-        tag: None,
+        key: None,
         project: None,
         which,
         chores: true,
@@ -1580,7 +1620,11 @@ fn unraw(v: Value) -> Option<Row> {
     let Value::Object(mut m) = v else {
         return None;
     };
-    for k in ["areas", "tags", "sources", "props", "body"] {
+    // 칸 이름이 keys 가 되기 전의 이력
+    if let Some(t) = m.remove("tags") {
+        m.entry("keys").or_insert(t);
+    }
+    for k in ["areas", "keys", "sources", "props", "body"] {
         if let Some(x) = m.get(k) {
             let t = x.to_string();
             m.insert(k.into(), json!(t));
@@ -1624,7 +1668,7 @@ pub fn screen_at(
     Ok(Some(v))
 }
 
-/// Pensieve 안의 규칙: 태그 pensieve 가 붙은 유효한 rule
+/// Pensieve 안의 규칙: key pensieve 가 붙은 유효한 rule
 pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Value>> {
     let rows = db::all(
         c,
@@ -1633,7 +1677,7 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
     )?;
     Ok(rows
         .iter()
-        .filter(|r| strings(r, "tags").iter().any(|t| t == "pensieve"))
+        .filter(|r| strings(r, "keys").iter().any(|t| t == "pensieve"))
         .map(|r| {
             let mut v = brief(r, today);
             v["text"] = json!(body::plain(&body::load(db::text(r, "body"))));
@@ -1643,7 +1687,7 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
 }
 
 fn is_house(row: &Row) -> bool {
-    s(row, "kind") == "rule" && strings(row, "tags").iter().any(|t| t == "pensieve")
+    s(row, "kind") == "rule" && strings(row, "keys").iter().any(|t| t == "pensieve")
 }
 
 /// 작업 폴더가 그 경로이거나 그 아래인지. 경로 마디 단위로 본다
@@ -1721,7 +1765,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         .count();
     let candidates: Vec<&Row> = rows
         .iter()
-        .filter(|r| current(r) && strings(r, "tags").iter().any(|t| t == IMPROVE_TAG))
+        .filter(|r| current(r) && strings(r, "keys").iter().any(|t| t == IMPROVE_KEY))
         .collect();
     let improve = candidates.len();
     let mut ripe: Vec<Value> = candidates
@@ -1950,13 +1994,13 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         if ripe.is_empty() {
             lines.push((
                 0,
-                format!("Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 정리는 사용자가 하자고 할 때 한다."),
+                format!("Pensieve 개선 후보 {improve}개(key {IMPROVE_KEY}). 정리는 사용자가 하자고 할 때 한다."),
             ));
         } else {
             lines.push((
                 0,
                 format!(
-                    "Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 겪은 날이 {IMPROVE_DAYS}일 이상인 후보가 있어, 이번 일을 마친 답 끝에 'Pensieve 정리'를 한 번 제안한다."
+                    "Pensieve 개선 후보 {improve}개(key {IMPROVE_KEY}). 겪은 날이 {IMPROVE_DAYS}일 이상인 후보가 있어, 이번 일을 마친 답 끝에 'Pensieve 정리'를 한 번 제안한다."
                 ),
             ));
             for r in &ripe {
@@ -2104,7 +2148,7 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             Ok(json!({
                 "state": state,
                 "rules": shown,
-                "rules_note": "모두 kind rule, subtype must, tags [pensieve], basis user, 기한 365일로 들어간다. 사용자에게 문구를 그대로 보이고 고른 key 만 apply 의 pick 에 적는다. exists 인 것은 이미 있다. hand_made 가 0 보다 크면 apply 는 거절된다",
+                "rules_note": "모두 kind rule, subtype must, keys [pensieve, 펜시브, 주제 낱말], basis user, 기한 365일로 들어간다. 사용자에게 문구를 그대로 보이고 고른 key 만 apply 의 pick 에 적는다. exists 인 것은 이미 있다. hand_made 가 0 보다 크면 apply 는 거절된다",
                 "claude_code": tpl["claude_code"],
                 "claude_ai": tpl["claude_ai"],
                 "claude_ai_note": tpl["claude_ai_note"],
@@ -2176,7 +2220,7 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                     "title": r["title"],
                     "body": body,
                     "areas": ["tools"],
-                    "tags": ["pensieve"],
+                    "keys": r["keys"],
                     "sources": [{
                         "kind": "user",
                         "at": today.format("%Y-%m-%d").to_string(),

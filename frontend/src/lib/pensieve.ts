@@ -97,7 +97,7 @@ export interface MemoryName {
 export interface MemorySummary extends MemoryName {
   review_due: string;
   areas: string[];
-  tags: string[];
+  keys: string[];
   basis: 'user' | 'ai';
   updated_at: string;
   security?: boolean;

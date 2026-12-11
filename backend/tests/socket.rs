@@ -289,7 +289,7 @@ async fn pensieve(a: &Device, b: &Device) {
         "method": "tools/call",
         "params": {
             "name": "pensieve_write",
-            "arguments": { "kind": "case", "subtype": "fix", "title": "소켓", "areas": ["dev"], "sources": [{ "kind": "conversation" }], "basis": "user", "body": [{ "t": "text", "c": ["글"] }] },
+            "arguments": { "kind": "case", "subtype": "fix", "title": "소켓", "areas": ["dev"], "keys": ["소켓", "socket", "시험"], "sources": [{ "kind": "conversation" }], "basis": "user", "body": [{ "t": "text", "c": ["글"] }] },
             "_meta": {
                 "io.modelcontextprotocol/protocolVersion": "2026-07-28",
                 "io.modelcontextprotocol/clientCapabilities": {}

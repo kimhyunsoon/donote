@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS pv_entries (
   title       TEXT NOT NULL,
   body        TEXT NOT NULL DEFAULT '[]', -- JSON [페이지 블럭]
   areas       TEXT NOT NULL,              -- JSON [dev, ops, tools, work, life]
-  tags        TEXT NOT NULL DEFAULT '[]',
+  keys        TEXT NOT NULL DEFAULT '[]', -- JSON [찾기 열쇠말]. 띄어쓰기 없음
   sources     TEXT NOT NULL,              -- JSON [{kind, ref, at, note}]
   basis       TEXT NOT NULL,              -- user, ai
   security    INTEGER NOT NULL DEFAULT 0,

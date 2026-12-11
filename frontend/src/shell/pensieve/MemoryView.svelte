@@ -74,7 +74,7 @@
       <dl class="facts">
         <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
-        {#if m.tags.length > 0}<dt>태그</dt><dd class="tags">{#each m.tags as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}
+        {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}
         <dt>상태</dt><dd class:warn={m.status === 'overdue'}>{STATUS_LABEL[m.status]}</dd>
         <dt>검토 기한</dt><dd class="num">{dateLabel(m.review_due)}</dd>
         <dt>근거</dt><dd>{m.basis === 'ai' ? 'AI 추론(사용자가 확인하지 않음)' : '사용자가 말하거나 확인함'}</dd>

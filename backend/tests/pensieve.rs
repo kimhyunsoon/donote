@@ -288,6 +288,10 @@ fn conv() -> Value {
     json!([{ "kind": "conversation" }])
 }
 
+fn ks() -> Value {
+    json!(["시험", "test", "기억"])
+}
+
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -431,7 +435,7 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     assert_eq!(got["kind"], "rule");
     assert_eq!(got["subtype"], "must");
     assert_eq!(got["basis"], "user");
-    assert_eq!(got["tags"], json!(["pensieve"]));
+    assert_eq!(got["keys"][0], "pensieve");
     assert_eq!(got["props"]["setup"], "d1");
     assert_eq!(got["sources"][0]["kind"], "user");
     let due = pensieve::after_days(pensieve::today(), 365);
@@ -619,7 +623,7 @@ async fn pensieve_tools() {
             &app,
             w,
             "pensieve_write",
-            json!({ "kind": "rule", "title": "x", "areas": ["dev"], "sources": conv(), "basis": "user", "body": body::of_text("x") }),
+            json!({ "kind": "rule", "title": "x", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user", "body": body::of_text("x") }),
         )
         .await,
     );
@@ -629,7 +633,7 @@ async fn pensieve_tools() {
             &app,
             w,
             "pensieve_write",
-            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["개발"], "sources": conv(), "basis": "user" }),
+            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["개발"], "keys": ks(), "sources": conv(), "basis": "user" }),
         )
         .await,
     );
@@ -639,7 +643,7 @@ async fn pensieve_tools() {
             &app,
             w,
             "pensieve_write",
-            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["dev"], "sources": conv(), "basis": "user" }),
+            json!({ "kind": "case", "subtype": "fix", "title": "x", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user" }),
         )
         .await,
     );
@@ -655,7 +659,7 @@ async fn pensieve_tools() {
     );
     assert!(e.contains("sources 1번째(slack)"), "{e}");
 
-    let project = |title: &str, props: Value| json!({ "kind": "project", "title": title, "areas": ["dev", "ops"], "sources": conv(), "basis": "user", "props": props });
+    let project = |title: &str, props: Value| json!({ "kind": "project", "title": title, "areas": ["dev", "ops"], "keys": ks(), "sources": conv(), "basis": "user", "props": props });
     let donote = tool(
         &app,
         w,
@@ -671,7 +675,7 @@ async fn pensieve_tools() {
     let id_of = |v: Result<Value, Value>| v.unwrap()["id"].as_str().unwrap().to_string();
     let dogroo = id_of(tool(&app, w, "pensieve_write", project("dogroo", json!({}))).await);
     let docook = id_of(tool(&app, w, "pensieve_write", project("docook", json!({}))).await);
-    let tech = |title: &str, sub: &str| json!({ "kind": "tech", "subtype": sub, "title": title, "areas": ["dev"], "sources": conv(), "basis": "ai" });
+    let tech = |title: &str, sub: &str| json!({ "kind": "tech", "subtype": sub, "title": title, "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "ai" });
     let axum = id_of(tool(&app, w, "pensieve_write", tech("Rust axum 0.8", "stack")).await);
     let pattern = id_of(
         tool(
@@ -736,7 +740,7 @@ async fn pensieve_tools() {
     // 본문: 다른 기억과 페이지를 가리키고, 알림이 나가는 조각은 받지 않는다
     let rule = json!({
         "kind": "rule", "subtype": "must", "title": "커밋 메시지 접두어",
-        "areas": ["dev"], "tags": ["git", "pensieve"],
+        "areas": ["dev"], "keys": ["git", "커밋", "pensieve"],
         "sources": [{ "kind": "repo", "ref": "donote@e7126613bc0d2e9a6f1a7c4b5d8e9f0a1b2c3d4e", "note": "someone@example.org 가 정함" }],
         "basis": "user",
         "body": [
@@ -766,7 +770,7 @@ async fn pensieve_tools() {
             "body",
             json!([{ "t": "code", "c": ["DB_PASSWORD=hunter22abc"] }]),
         ),
-        ("tags", json!(["AKIAABCDEFGHIJKLMNOP"])),
+        ("keys", json!(["AKIAABCDEFGHIJKLMNOP", "비밀", "key"])),
         (
             "sources",
             json!([{ "kind": "conversation", "note": "sk-proj-abcdefghijklmnopqrstuv" }]),
@@ -836,7 +840,7 @@ async fn pensieve_tools() {
         .await
         .unwrap();
     assert_eq!(got["rev"], 2);
-    assert_eq!(got["tags"], json!(["git", "pensieve"]));
+    assert_eq!(got["keys"], json!(["git", "커밋", "pensieve"]));
     assert_eq!(got["sources"][0]["at"].as_str().unwrap().len(), 10);
     assert!(got["body"][0].get("id").is_none());
     assert_eq!(got["body"][0]["c"][1], json!({ "memory": donote }));
@@ -870,7 +874,7 @@ async fn pensieve_tools() {
     // 경보와 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
     let alert = json!({
         "kind": "alert", "subtype": "open", "title": "미들웨어 예외 뒤 처리기 확인 빠짐",
-        "areas": ["dev", "ops"], "sources": conv(), "basis": "user", "security": true,
+        "areas": ["dev", "ops"], "keys": ks(), "sources": conv(), "basis": "user", "security": true,
         "body": body::of_text("donote 에서 찾음"),
         "links": [
             { "rel": "matches", "to": pattern },
@@ -973,12 +977,12 @@ async fn pensieve_tools() {
     // 찾기: 제목이 먼저, 할 일 후보는 따로, 거르기
     let chore = json!({
         "kind": "chore", "title": "매달 커밋 보고를 손으로 만든다", "areas": ["work"],
-        "sources": conv(), "basis": "ai", "body": body::of_text("자동화 후보")
+        "keys": ks(), "sources": conv(), "basis": "ai", "body": body::of_text("자동화 후보")
     });
     let chore = id_of(tool(&app, w, "pensieve_write", chore).await);
     let case = json!({
         "kind": "case", "subtype": "howto", "title": "헤드리스 크롬 시험",
-        "areas": ["tools"], "sources": conv(), "basis": "user",
+        "areas": ["tools"], "keys": ks(), "sources": conv(), "basis": "user",
         "body": body::of_text("vite 개발 서버에서 새로 고침하면 빈 화면이라 빌드본으로 커밋 전에 본다"),
         "links": [{ "rel": "applies_to", "to": donote }]
     });
@@ -1030,10 +1034,152 @@ async fn pensieve_tools() {
     .await
     .unwrap();
     assert_eq!(found["results"][0]["id"], donote, "props 에서도 찾는다");
-    let found = tool(&app, r, "pensieve_search", json!({ "tag": "GIT" }))
+    let found = tool(&app, r, "pensieve_search", json!({ "key": "GIT" }))
         .await
         .unwrap();
     assert_eq!(found["results"][0]["id"], rule);
+
+    // keys: 띄어쓰기를 빼고 소문자로, 한글과 영어가 함께 있어야 한다
+    let roll = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({
+                "kind": "case", "subtype": "howto", "title": "Cloud Build 배포: 롤백은 revert 커밋",
+                "areas": ["ops"], "keys": ["배포", "Deploy", "롤백", "rollback", "운영 서버"],
+                "sources": conv(), "basis": "ai", "body": body::of_text("예전 빌드를 다시 돌리면 건너뛴다")
+            }),
+        )
+        .await,
+    );
+    let got = tool(&app, r, "pensieve_get", json!({ "id": roll }))
+        .await
+        .unwrap();
+    assert_eq!(
+        got["keys"],
+        json!(["배포", "deploy", "롤백", "rollback", "운영서버"])
+    );
+    let noise = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            json!({
+                "kind": "project", "title": "소음 앱", "areas": ["dev"], "keys": ks(),
+                "sources": [{ "kind": "repo", "ref": "~/.claude/projects/x/memory/a.md", "note": "옮김" }],
+                "basis": "user", "props": { "deploy": "집 서버" }
+            }),
+        )
+        .await,
+    );
+    let ids = |v: &Value| -> Vec<String> {
+        v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for q in ["rollback", "운영서버", "운영 서버", "DEPLOY"] {
+        let found = tool(&app, r, "pensieve_search", json!({ "query": q }))
+            .await
+            .unwrap();
+        assert_eq!(found["results"][0]["id"], roll, "{q}: {found}");
+        assert!(found["results"][0]["rev"].is_number());
+    }
+    let found = tool(&app, r, "pensieve_search", json!({ "query": "deploy" }))
+        .await
+        .unwrap();
+    assert!(
+        !ids(&found).contains(&noise),
+        "props 의 키 이름은 찾지 않는다: {found}"
+    );
+    let found = tool(&app, r, "pensieve_search", json!({ "query": "집 서버" }))
+        .await
+        .unwrap();
+    assert!(
+        ids(&found).contains(&noise),
+        "props 의 값은 찾는다: {found}"
+    );
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "claude/projects" }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        !ids(&found).contains(&noise),
+        "출처 주소는 찾지 않는다: {found}"
+    );
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "rollback 없는낱말" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["results"][0]["id"], roll);
+    assert_eq!(found["results"][0]["matched"], "1/2");
+    assert_eq!(found["all_words"], 0);
+    let found = tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "롤백 revert" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found["results"][0]["id"], roll);
+    assert!(found["results"][0].get("matched").is_none(), "{found}");
+    let case_of = |title: &str, keys: Value| json!({ "kind": "case", "subtype": "fix", "title": title, "areas": ["ops"], "keys": keys, "sources": conv(), "basis": "ai", "body": body::of_text("x") });
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        case_of("한글만", json!(["배포", "롤백", "운영"])),
+    )
+    .await);
+    assert!(e.contains("한글 낱말과 영어 낱말"), "{e}");
+    let e = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        case_of("둘만", json!(["배포", "deploy"])),
+    )
+    .await);
+    assert!(e.contains("3~10"), "{e}");
+    let e = err(tool(&app, w, "pensieve_write", case_of(&"가".repeat(81), ks())).await);
+    assert!(e.contains("80자"), "{e}");
+    let twin = tool(
+        &app,
+        w,
+        "pensieve_write",
+        case_of(
+            "빌드 되돌리기",
+            json!(["배포", "deploy", "rollback", "빌드"]),
+        ),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        twin["similar"][0]["id"], roll,
+        "keys 가 셋 겹치면 같은 주제일 수 있다: {twin}"
+    );
+    let gone = vec![noise, roll, twin["id"].as_str().unwrap().to_string()];
+    for id in gone {
+        tool(
+            &app,
+            w,
+            "pensieve_retire",
+            json!({ "id": id, "reason": "시험" }),
+        )
+        .await
+        .unwrap();
+    }
 
     // 기한이 지나면 overdue 로 보이고, 늘리면 다시 valid
     db::run(
@@ -1097,7 +1243,7 @@ async fn pensieve_tools() {
     assert!(e.contains("같은 종류끼리"), "{e}");
     let newer = json!({
         "kind": "rule", "subtype": "must", "title": "커밋 메시지는 한 줄",
-        "areas": ["dev"], "sources": conv(), "basis": "user", "body": body::of_text("접두어 fix, feat, misc")
+        "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user", "body": body::of_text("접두어 fix, feat, misc")
     });
     let newer = id_of(tool(&app, w, "pensieve_write", newer).await);
     let e = err(tool(
@@ -1152,7 +1298,7 @@ async fn pensieve_tools() {
     assert_eq!(guide["rules"], json!([]), "내린 규칙은 안내에서 빠진다");
 
     // 지킬 규칙(must)은 사용자가 확인한 것만
-    let rule_of = |title: &str, sub: &str, basis: &str| json!({ "kind": "rule", "subtype": sub, "title": title, "areas": ["dev"], "sources": conv(), "basis": basis, "body": body::of_text(&format!("{title} 첫 줄\n둘째 줄")) });
+    let rule_of = |title: &str, sub: &str, basis: &str| json!({ "kind": "rule", "subtype": sub, "title": title, "areas": ["dev"], "keys": ["규칙", "rule", title], "sources": conv(), "basis": basis, "body": body::of_text(&format!("{title} 첫 줄\n둘째 줄")) });
     let e = err(tool(
         &app,
         w,
@@ -1228,14 +1374,14 @@ async fn pensieve_tools() {
         .await,
     );
     let mut house = rule_of("Pensieve 읽기는 세션 처음에", "must", "user");
-    house["tags"] = json!(["pensieve"]);
+    house["keys"] = json!(["pensieve", "펜시브", "읽기"]);
     let house = id_of(tool(&app, w, "pensieve_write", house).await);
     let mut scoped = rule_of("서버는 명령을 보이고 승인받는다", "must", "user");
     scoped["links"] = json!([{ "rel": "applies_to", "to": series }]);
     let scoped = id_of(tool(&app, w, "pensieve_write", scoped).await);
     let chore = json!({
         "kind": "chore", "title": "do 시리즈 커널 업데이트 뒤 재부팅", "areas": ["ops"],
-        "sources": conv(), "basis": "ai", "body": body::of_text("손으로"),
+        "keys": ks(), "sources": conv(), "basis": "ai", "body": body::of_text("손으로"),
         "links": [{ "rel": "applies_to", "to": series }]
     });
     let chore = id_of(tool(&app, w, "pensieve_write", chore).await);
@@ -1328,10 +1474,10 @@ async fn pensieve_tools() {
     assert!(!text.contains("개선 후보"), "{text}");
     let mut idea = json!({
         "kind": "case", "subtype": "decision", "title": "시작 묶음에 쓰기 형식이 없어 거절됨",
-        "areas": ["tools"], "sources": conv(), "basis": "ai",
+        "areas": ["tools"], "keys": ks(), "sources": conv(), "basis": "ai",
         "body": body::of_text("본문 블럭 꼴을 몰라 두 번 거절")
     });
-    idea["tags"] = json!(["pensieve-개선"]);
+    idea["keys"] = json!(["pensieve-개선", "개선", "improve"]);
     id_of(tool(&app, w, "pensieve_write", idea).await);
     for _ in 0..3 {
         let mut odd = rule_of("출처 종류가 틀린 규칙", "default", "ai");
@@ -1384,7 +1530,7 @@ async fn pensieve_tools() {
     let day = |at: &str| json!({ "kind": "conversation", "at": at, "note": "겪음" });
     let mut ripe = json!({
         "kind": "case", "subtype": "decision", "title": "표 블럭이 없어 코드 블럭으로 우회",
-        "areas": ["tools"], "basis": "ai", "tags": ["pensieve-개선"],
+        "areas": ["tools"], "basis": "ai", "keys": ["pensieve-개선", "개선", "improve"],
         "sources": [day("2026-12-01"), day("2026-12-01"), day("2026-12-05"), day("2026-12-09")],
         "body": body::of_text("겪은 일")
     });
@@ -1515,7 +1661,7 @@ async fn pensieve_tools() {
         id_of(tool(&app, tw, "pensieve_write", project("남의 것", json!({}))).await);
     let their_alert = json!({
         "kind": "alert", "subtype": "open", "title": "남의 경보", "areas": ["dev"],
-        "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": [{ "memory": donote }] }]
+        "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": [{ "memory": donote }] }]
     });
     let e = err(tool(&app, tw, "pensieve_write", their_alert.clone()).await);
     assert!(

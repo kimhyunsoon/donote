@@ -4,12 +4,15 @@ use serde_json::{Map, Value, json};
 
 use super::body::{self, Body};
 use super::{AREAS, BASES, KINDS, MAX_DUE_DAYS, SOURCES, day, secret};
-use crate::docs::page::{self, MAX_TITLE};
+use crate::docs::page;
 use crate::docs::paths::Kind;
 use crate::docs::values::{is_date, is_web_url, line};
 
-const MAX_TAGS: usize = 20;
-const TAG_LEN: usize = 40;
+pub const MIN_KEYS: usize = 3;
+const MAX_KEYS: usize = 10;
+const KEY_LEN: usize = 30;
+/// 시작 묶음과 찾기 결과에 그대로 실리므로 짧게 둔다
+const TITLE_LEN: usize = 80;
 const MAX_SOURCES: usize = 20;
 const NOTE_LEN: usize = 200;
 const REASON_LEN: usize = 1000;
@@ -23,7 +26,7 @@ pub struct Patch {
     pub title: Option<String>,
     pub body: Option<Body>,
     pub areas: Option<Vec<String>>,
-    pub tags: Option<Vec<String>>,
+    pub keys: Option<Vec<String>>,
     pub sources: Option<Vec<Value>>,
     pub basis: Option<String>,
     pub security: Option<bool>,
@@ -61,6 +64,42 @@ fn words(v: &Value, key: &str, errors: &mut Vec<String>) -> Option<Vec<String>> 
         }
     }
     Some(out)
+}
+
+fn hangul(c: char) -> bool {
+    matches!(c, '\u{AC00}'..='\u{D7A3}' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}')
+}
+
+/// 찾기 열쇠말. 띄어쓰기를 빼고 영문은 소문자로 맞춘다. 한글 낱말과 영어 낱말이 하나씩은 있어야
+/// 어느 말로 찾아도 걸린다
+fn keys(list: Vec<String>) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = vec![];
+    for k in list {
+        let k: String = k
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase();
+        if k.chars().count() > KEY_LEN || k.chars().any(char::is_control) {
+            return Err(format!("keys 의 낱말은 하나에 {KEY_LEN}자까지예요"));
+        }
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    if out.len() < MIN_KEYS || out.len() > MAX_KEYS {
+        return Err(format!(
+            "keys 는 찾을 때 쓸 낱말 {MIN_KEYS}~{MAX_KEYS}개예요. 예: [\"배포\", \"deploy\", \"롤백\", \"rollback\"]"
+        ));
+    }
+    let has_ko = out.iter().any(|k| k.chars().any(hangul));
+    let has_en = out
+        .iter()
+        .any(|k| k.chars().any(|c| c.is_ascii_alphabetic()) && !k.chars().any(hangul));
+    if !has_ko || !has_en {
+        return Err("keys 에는 한글 낱말과 영어 낱말이 하나씩은 있어야 해요. 예: [\"배포\", \"deploy\", \"롤백\"]".into());
+    }
+    Ok(out)
 }
 
 /// 검토 기한. 오늘부터 정해진 날수 안이다
@@ -172,10 +211,10 @@ pub fn patch(args: &Value, today: NaiveDate) -> Result<Patch, Vec<String>> {
         Some(_) => errors.push("subtype 은 글자나 null 이어야 해요".into()),
     }
     if let Some(v) = get("title") {
-        match page::title(Some(v)).filter(|s| !s.is_empty()) {
+        match page::title(Some(v)).filter(|s| !s.is_empty() && s.chars().count() <= TITLE_LEN) {
             Some(t) => p.title = Some(t),
             None => errors.push(format!(
-                "title 은 {MAX_TITLE}자까지의 빈 것이 아닌 한 줄이에요"
+                "title 은 {TITLE_LEN}자까지의 빈 것이 아닌 한 줄이에요. 핵심만 '대상: 내용' 꼴로 줄여 주세요"
             )),
         }
     }
@@ -204,18 +243,12 @@ pub fn patch(args: &Value, today: NaiveDate) -> Result<Patch, Vec<String>> {
             None => p.areas = Some(list),
         }
     }
-    if let Some(v) = get("tags")
-        && let Some(list) = words(v, "tags", &mut errors)
+    if let Some(v) = get("keys")
+        && let Some(list) = words(v, "keys", &mut errors)
     {
-        let bad = list
-            .iter()
-            .any(|t| t.chars().count() > TAG_LEN || t.chars().any(char::is_control));
-        if bad || list.len() > MAX_TAGS {
-            errors.push(format!(
-                "tags 는 {MAX_TAGS}개까지, 하나에 {TAG_LEN}자까지의 한 줄이에요"
-            ));
-        } else {
-            p.tags = Some(list);
+        match keys(list) {
+            Ok(list) => p.keys = Some(list),
+            Err(e) => errors.push(e),
         }
     }
     if let Some(v) = get("sources") {
@@ -260,7 +293,7 @@ pub fn patch(args: &Value, today: NaiveDate) -> Result<Patch, Vec<String>> {
             Err(e) => errors.push(e),
         }
     }
-    for k in ["title", "body", "tags", "sources", "props"] {
+    for k in ["title", "body", "keys", "sources", "props"] {
         if let Some(what) = get(k).and_then(secret::scan) {
             errors.push(secret::refusal(k, what));
         }
