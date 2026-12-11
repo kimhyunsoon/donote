@@ -19,7 +19,7 @@
 
 <Sheet title="설정" fill {onclosing} {onclosed}>
   {#snippet head()}
-    <Segmented round label="설정" options={SETTINGS_PARTS.map((p) => ({ value: p.id, label: p.label }))} value={part} onchange={pick} />
+    <Segmented round label="설정" options={SETTINGS_PARTS.map((p) => ({ value: p.id, label: p.label, icon: p.icon }))} value={part} onchange={pick} />
   {/snippet}
   <div class="pane" bind:this={pane}>
     {#key part}<Settings only={part} grouped />{/key}

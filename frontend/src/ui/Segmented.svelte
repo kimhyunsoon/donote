@@ -1,7 +1,10 @@
 <script lang="ts" generics="T extends string">
+  import type { IconName } from '../icons';
+  import Icon from './Icon.svelte';
+
   interface Props {
     label: string;
-    options: readonly { value: T; label: string; disabled?: boolean }[];
+    options: readonly { value: T; label: string; icon?: IconName; disabled?: boolean }[];
     value: T;
     onchange: (value: T) => void;
     /** 양 끝이 완전히 둥글다 */
@@ -32,14 +35,14 @@
       class:on={o.value === value}
       tabindex={o.value === value ? 0 : -1}
       disabled={o.disabled}
-      onclick={() => onchange(o.value)}>{o.label}</button
+      onclick={() => onchange(o.value)}>{#if o.icon}<Icon name={o.icon} size={16} />{/if}{o.label}</button
     >
   {/each}
 </div>
 
 <style>
   .seg { display: inline-flex; gap: 2px; border: 1px solid var(--line); border-radius: var(--r); padding: 3px; flex-shrink: 0; }
-  button { padding: 0 14px; border-radius: calc(var(--r) - 2px); min-height: max(32px, calc(var(--tap) - 8px)); color: var(--sub); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border-radius: calc(var(--r) - 2px); min-height: max(32px, calc(var(--tap) - 8px)); color: var(--sub); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .round { border-radius: 999px; padding: 4px; }
   .round button { border-radius: 999px; }
   .on { background: var(--sel); color: var(--ink); font-weight: 600; }
