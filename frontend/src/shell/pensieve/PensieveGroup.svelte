@@ -37,7 +37,6 @@
   <button type="button" class="head" aria-expanded={open} onclick={fold}>
     <Icon name="brain" size={18} />
     <span class="name">Pensieve</span>
-    <span class="lock" title="AI 가 쓰고 사람은 읽기만 해요"><Icon name="lock-simple" size={14} /></span>
     <span class="grow"></span>
     <span class="caret" class:open><Icon name="caret-right" size={14} /></span>
   </button>
@@ -55,10 +54,9 @@
 </div>
 
 <style>
-  /* 페이지가 아니라는 것이 보이게 트리와 다른 옅은 바탕을 둔다 */
-  .group { margin: 0 8px 10px; padding: 4px; border-radius: var(--r); background: color-mix(in srgb, var(--g10) 28%, var(--panel)); }
+  /* 페이지가 아니라는 것이 보이게 바탕을 트리보다 조금 짙게(다크는 밝게) 둔다 */
+  .group { margin: 0 8px 10px; padding: 4px; border-radius: var(--r); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
   .head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 8px; border-radius: calc(var(--r) - 2px); color: var(--ink); font-size: var(--fs-small); font-weight: 600; text-align: left; }
-  .lock { display: inline-flex; color: var(--sub); }
   .caret { display: inline-flex; color: var(--sub); transition: transform var(--t-fast) var(--ease); }
   .caret.open { transform: rotate(90deg); }
   ul { margin: 2px 0 2px; padding: 0; list-style: none; }

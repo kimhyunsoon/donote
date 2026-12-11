@@ -66,9 +66,9 @@
       {#if m.status === 'superseded' && m.superseded_by}
         <p class="banner">새 기억으로 대체됐어요. <a class="pageref" href={href({ name: 'memory', id: m.superseded_by })}>새 기억 보기</a></p>
       {:else if m.status === 'retired'}
-        <p class="banner">내린 기억이에요. 근거로 쓰지 않아요.</p>
+        <p class="banner">보관된 기억이에요. 근거로 쓰지 않아요.</p>
       {:else if m.status === 'overdue'}
-        <p class="banner warn">검토 기한이 지났어요. AI 가 근거로 쓰기 전에 아직 맞는지 물어요.</p>
+        <p class="banner warn">검토 기한이 지났어요. AI 가 근거로 쓰기 전에 아직 맞는지 사용자에게 물어요.</p>
       {/if}
 
       <dl class="facts">
@@ -78,8 +78,8 @@
         <dt>상태</dt><dd class:warn={m.status === 'overdue'}>{STATUS_LABEL[m.status]}</dd>
         <dt>검토 기한</dt><dd class="num">{dateLabel(m.review_due)}</dd>
         <dt>근거</dt><dd>{m.basis === 'ai' ? 'AI 추론(사용자가 확인하지 않음)' : '사용자가 말하거나 확인함'}</dd>
-        {#if m.security}<dt>보안</dt><dd>보안 관련</dd>{/if}
-        <dt>고친 때</dt><dd class="num">{dateLabel(m.updated_at)}<span class="sub"> (판 {m.rev})</span></dd>
+        {#if m.security}<dt>보안</dt><dd>해당</dd>{/if}
+        <dt>수정 일시</dt><dd class="num">{dateLabel(m.updated_at)}<span class="sub"> (버전 {m.rev})</span></dd>
       </dl>
 
       {#if m.body.length > 0}
@@ -118,7 +118,7 @@
               <li>
                 <a class="pageref" class:gone={l.status === 'retired' || l.status === 'superseded'} href={href({ name: 'memory', id: l.id })}>{l.title}</a>
                 <span class="sub small">{kindLabel(l.kind, l.subtype)}</span>
-                {#if l.rel === 'affects' && l.props && 'fixed' in l.props}<span class="st">{l.props.fixed === true ? '고침' : '아직 안 고침'}</span>{/if}
+                {#if l.rel === 'affects' && l.props && 'fixed' in l.props}<span class="st">{l.props.fixed === true ? '해결됨' : '미해결'}</span>{/if}
               </li>
             {/each}
           </ul>
@@ -135,7 +135,7 @@
               <span class="what">
                 <strong>{actionLabel(h.action)}</strong>
                 {#if h.link}<span>{relLabel(h.link.rel, 'out')}: {h.link.title ?? '없는 기억'}</span>{/if}
-                {#if open}<span class="sub small">판 {h.rev}</span><span class="caret" class:down={shown === h.rev}><Icon name="caret-right" size={14} /></span>{/if}
+                {#if open}<span class="sub small">버전 {h.rev}</span><span class="caret" class:down={shown === h.rev}><Icon name="caret-right" size={14} /></span>{/if}
               </span>
               <span class="sub small">{dateLabel(h.at)}{#if h.key}, {h.key}{/if}</span>
               {#if h.reason}<span class="reason">{h.reason}</span>{/if}
@@ -143,7 +143,7 @@
             {#if open && shown === h.rev}
               <div class="snap" in:fade>
                 {#if snap === 'error'}
-                  <p class="sub">그때의 내용을 불러오지 못했어요.</p>
+                  <p class="sub">이 버전의 내용을 불러오지 못했어요.</p>
                 {:else if snap}
                   <p class="snap-title">{snap.title}</p>
                   {#if snap.body.length > 0}<MemoryBody blocks={snap.body} />{:else}<p class="sub">본문 없음</p>{/if}
@@ -157,7 +157,7 @@
       </ol>
     </article>
   {:else if pensieve.entryState === 'missing'}
-    <p class="note" in:fade>없는 기억이에요. 지워졌거나 주소가 맞지 않아요.</p>
+    <p class="note" in:fade>기억을 찾을 수 없어요. 삭제됐거나 주소가 맞지 않아요.</p>
   {:else if pensieve.entryState === 'error'}
     <div class="note" in:fade>
       <p>기억을 불러오지 못했어요.</p>

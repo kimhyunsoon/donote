@@ -20,7 +20,7 @@ export const KIND_COLOR: Record<MemoryKind, number> = { rule: 4, case: 6, alert:
 const SUBTYPE_LABEL: Record<string, string> = {
   must: '반드시',
   default: '기본',
-  fix: '고침',
+  fix: '문제 해결',
   howto: '방법',
   decision: '결정',
   open: '열림',
@@ -36,19 +36,19 @@ const AREA_LABEL: Record<string, string> = { dev: '개발', ops: '운영', tools
 
 export type MemoryStatus = 'valid' | 'overdue' | 'retired' | 'superseded';
 
-export const STATUS_LABEL: Record<MemoryStatus, string> = { valid: '유효', overdue: '기한 지남', retired: '내림', superseded: '대체됨' };
+export const STATUS_LABEL: Record<MemoryStatus, string> = { valid: '유효', overdue: '기한 지남', retired: '보관됨', superseded: '대체됨' };
 
 const SOURCE_LABEL: Record<string, string> = { conversation: '대화', slack: '슬랙', page: '페이지', web: '웹', repo: '저장소', user: '사용자' };
 
 const ACTION_LABEL: Record<string, string> = {
-  create: '만듦',
-  update: '고침',
-  link: '관계 더함',
-  unlink: '관계 닫음',
-  retire: '내림',
-  supersede: '대체됨',
-  extend: '기한 늘림',
-  forget: '지움',
+  create: '생성',
+  update: '수정',
+  link: '관계 추가',
+  unlink: '관계 해제',
+  retire: '보관',
+  supersede: '대체',
+  extend: '기한 연장',
+  forget: '삭제',
 };
 
 /** 관계 이름. 앞은 이 기억에서 나가는 쪽, 뒤는 들어오는 쪽에서 본 이름 */
@@ -61,7 +61,7 @@ const REL_LABEL: Record<string, [string, string]> = {
   follows: ['따르는 규칙', '따르는 프로젝트'],
   applies_to: ['해당하는 프로젝트', '이 프로젝트에만 해당하는 규칙과 사례'],
   proposes: ['제안한 규칙', '이 규칙을 제안한 경보'],
-  supersedes: ['대체한 옛 기억', '대체한 새 기억'],
+  supersedes: ['대체된 이전 기억', '대체한 새 기억'],
   related: ['관련 기억', '관련 기억'],
 };
 

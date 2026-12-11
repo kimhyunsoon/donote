@@ -26,7 +26,7 @@
 
 <section class="pensieve">
   <h1 class="disp"><Icon name="brain" size={28} />Pensieve</h1>
-  <p class="sub lead"><Icon name="lock-simple" size={16} />AI 가 쓰고 고치는 기억이에요. 여기서는 읽기만 해요.</p>
+  <p class="sub lead">AI 가 쓰고 고치는 기억이에요.</p>
 
   {#if empty}
     <div class="note" in:fade>
@@ -55,7 +55,7 @@
       <span class="grow"></span>
       {#if !pensieve.due}
         <span class="sub small">모두 보기</span>
-        <Toggle checked={pensieve.all} label="내린 것과 대체된 것도 보기" onchange={(on) => pensieve.filter({ all: on })} />
+        <Toggle checked={pensieve.all} label="보관된 것과 대체된 것도 보기" onchange={(on) => pensieve.filter({ all: on })} />
       {/if}
     </div>
 
@@ -65,7 +65,7 @@
         <Button onclick={() => void pensieve.load()}>다시 시도</Button>
       </div>
     {:else if pensieve.listState === 'ready' && pensieve.list.length === 0}
-      <p class="note" in:fade>맞는 기억이 없어요.</p>
+      <p class="note" in:fade>조건에 맞는 기억이 없어요.</p>
     {:else}
       <ul class="list">
         {#each pensieve.list as m (m.id)}
@@ -75,7 +75,7 @@
               <span class="meta">
                 <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
                 {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
-                {#if m.basis === 'ai'}<span class="st ai" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
+                {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
                 {#if m.security}<span class="st sec">보안</span>{/if}
                 <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
                 <span class="sub num when">{dateLabel(m.updated_at)}</span>
@@ -92,7 +92,7 @@
 <style>
   .pensieve { padding-top: 12px; }
   h1 { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
-  .lead { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: var(--fs-small); }
+  .lead { margin-top: 6px; font-size: var(--fs-small); }
   .pill { display: flex; align-items: center; gap: 6px; height: 40px; margin-top: 20px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .pill:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
   .pill input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--ink); font-size: 16px; }
@@ -114,7 +114,6 @@
   .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
   .st.overdue { border-color: currentColor; color: var(--danger); }
-  .st.ai { border-style: dashed; }
   .when { margin-left: auto; }
   .snippet { font-size: var(--fs-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
