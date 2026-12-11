@@ -196,6 +196,7 @@ async fn pensieve_screen() {
     assert_eq!(v["counts"]["case"], 0);
     assert_eq!(v["counts"]["chore"], 1);
     assert_eq!(v["overdue"], 0);
+    assert_eq!(v["stored"], 4);
     let (_, v) = get(&app, &mine, "/api/pensieve?all=1").await;
     assert!(ids(&v).contains(&case_id.as_str()), "{v}");
     assert!(!ids(&v).contains(&other_id.as_str()), "{v}");

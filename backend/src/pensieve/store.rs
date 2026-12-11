@@ -1307,7 +1307,7 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
 }
 
-/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것).
+/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것), 내린 것까지 센 `stored`.
 /// `which` 는 current, overdue, all 이고 all 은 내린 것과 대체된 것도 넣는다
 pub fn screen_list(
     c: &Connection,
@@ -1329,7 +1329,9 @@ pub fn screen_list(
     let results = found(c, user, &f, today)?;
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
-    for row in entries_of_user(c, user)? {
+    let rows = entries_of_user(c, user)?;
+    let stored = rows.len();
+    for row in rows {
         let st = status(&row, today);
         if st != VALID && st != super::OVERDUE {
             continue;
@@ -1341,7 +1343,7 @@ pub fn screen_list(
             overdue += 1;
         }
     }
-    Ok(json!({ "results": results, "counts": counts, "overdue": overdue }))
+    Ok(json!({ "results": results, "counts": counts, "overdue": overdue, "stored": stored }))
 }
 
 /// 화면이 그리는 본문. 토글과 목록의 키로 블럭 id 를 남긴다

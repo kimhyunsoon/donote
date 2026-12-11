@@ -12,6 +12,8 @@ class Pensieve {
   /** 유효한 것과 기한 지난 것의 종류별 개수 */
   counts = $state.raw<Record<MemoryKind, number>>(zero());
   overdue = $state(0);
+  /** 내린 것까지 센 기억. 0 이면 아직 아무것도 쌓이지 않았다 */
+  stored = $state(0);
   /** 개수를 한 번이라도 읽었는지 */
   known = $state(false);
 
@@ -64,6 +66,7 @@ class Pensieve {
       this.list = got.results;
       this.counts = got.counts;
       this.overdue = got.overdue;
+      this.stored = got.stored;
       this.known = true;
       this.listState = 'ready';
     } catch {
@@ -138,6 +141,7 @@ class Pensieve {
     this.leave();
     this.counts = zero();
     this.overdue = 0;
+    this.stored = 0;
     this.known = false;
     this.list = [];
     this.listState = 'idle';

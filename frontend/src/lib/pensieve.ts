@@ -142,4 +142,6 @@ export interface MemoryList {
   results: MemorySummary[];
   counts: Record<MemoryKind, number>;
   overdue: number;
+  /** 내린 것과 대체된 것까지 센 기억 */
+  stored: number;
 }

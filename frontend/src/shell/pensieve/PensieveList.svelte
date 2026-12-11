@@ -15,8 +15,8 @@
 
   onMount(() => void pensieve.load());
 
-  /** 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
-  const empty = $derived(pensieve.known && pensieve.total === 0 && !pensieve.all && !pensieve.due && pensieve.list.length === 0 && !pensieve.query.trim());
+  /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
+  const empty = $derived(pensieve.known && pensieve.stored === 0);
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }): void {
     if (e instanceof InputEvent && e.isComposing) return;
