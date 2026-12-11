@@ -447,6 +447,17 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     assert_eq!(again["created"].as_array().unwrap().len(), 9);
     assert_eq!(again["skipped"], json!(["d1", "d7"]));
     assert_eq!(count("fresh"), 11);
+    // 같은 때 넣은 안의 규칙은 넣은 차례대로 보인다
+    let g = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
+    let titles: Vec<&str> = g["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["title"].as_str().unwrap())
+        .collect();
+    assert!(titles[0].starts_with("Pensieve 읽기"), "{titles:?}");
+    assert!(titles[1].contains("권한을 넓히면"), "{titles:?}");
+    assert!(titles[2].starts_with("Pensieve 쓰는 때"), "{titles:?}");
     let pv = tool(app, fw, "pensieve_setup", json!({ "action": "preview" }))
         .await
         .unwrap();

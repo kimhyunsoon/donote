@@ -1716,7 +1716,7 @@ pub fn screen_at(
 pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Value>> {
     let rows = db::all(
         c,
-        "SELECT * FROM pv_entries WHERE user_id = ? AND kind = 'rule' AND status = 'valid' ORDER BY created_at, id",
+        "SELECT * FROM pv_entries WHERE user_id = ? AND kind = 'rule' AND status = 'valid' ORDER BY created_at, rowid",
         params![who.user],
     )?;
     Ok(rows
