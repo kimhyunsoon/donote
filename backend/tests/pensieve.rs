@@ -30,6 +30,7 @@ fn secret_shapes() {
         "DB_PASSWORD=hunter22abc",
         "api_key: \"a8f9c0d1e2f3a4b5\"",
         "주민번호 900101-1234567",
+        "ENCRYPTION_KEY=9f86d081884c7d659a2feaa0c55ad015",
     ];
     for c in caught {
         assert!(secret::find(c).is_some(), "{c}");
@@ -503,6 +504,11 @@ async fn pensieve_tools() {
             json!([{ "kind": "conversation", "note": "sk-proj-abcdefghijklmnopqrstuv" }]),
         ),
         ("props", json!({ "db": "postgres://app:s3cretPw9@db/main" })),
+        ("props", json!({ "db_password": "hunter22abc" })),
+        (
+            "body",
+            json!([{ "t": "text", "c": ["DB_PASSWORD=", { "s": "hunter22abc", "code": true }] }]),
+        ),
     ] {
         let mut args = json!({ "id": rule, "rev": 1 });
         args[field] = value;
@@ -594,6 +600,29 @@ async fn pensieve_tools() {
         ]
     });
     let alert = id_of(tool(&app, w, "pensieve_write", alert).await);
+    let got = tool(&app, r, "pensieve_get", json!({ "id": alert }))
+        .await
+        .unwrap();
+    let affects = got["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["rel"] == "affects")
+        .unwrap();
+    assert_eq!(affects["props"], json!({ "fixed": true }));
+    let got = tool(&app, r, "pensieve_get", json!({ "id": rule }))
+        .await
+        .unwrap();
+    let props: Vec<&Value> = got["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|l| l.get("props"))
+        .collect();
+    assert!(
+        props.is_empty(),
+        "기억의 props 가 관계 props 로 보이면 안 된다: {props:?}"
+    );
     let hit = tool(&app, r, "pensieve_impact", json!({ "id": alert }))
         .await
         .unwrap();

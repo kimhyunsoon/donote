@@ -247,7 +247,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     let mut v = entry(row, today);
     let rows = db::all(
         c,
-        "SELECT l.src, l.dst, l.rel, l.props, e.* FROM pv_links l \
+        "SELECT e.*, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
          JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
          WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND e.user_id = ?2 \
          ORDER BY l.created_at",
@@ -259,7 +259,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
             let mut b = brief(r, today);
             b["rel"] = json!(s(r, "rel"));
             b["dir"] = json!(if s(r, "src") == id { "out" } else { "in" });
-            let props = serde_json::from_str::<Value>(db::text(r, "props").unwrap_or("{}"))
+            let props = serde_json::from_str::<Value>(db::text(r, "link_props").unwrap_or("{}"))
                 .unwrap_or(json!({}));
             if props.as_object().is_some_and(|m| !m.is_empty()) {
                 b["props"] = props;

@@ -5,6 +5,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
+use crate::docs::content::text_of;
+
 struct Shape {
     what: &'static str,
     re: Regex,
@@ -49,7 +51,7 @@ static URL_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
 /// 비밀스러운 이름에 값을 대입한 것
 static ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?i)[a-z0-9_.-]*(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key)[a-z0-9_.-]*["']?\s*[:=]\s*["']?([^\s"'`,;)\]}]+)"#,
+        r#"(?i)[a-z0-9_.-]*(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|auth[_-]?key|private[_-]?key|[_.-]key)[a-z0-9_.-]*["']?\s*[:=]\s*["']?([^\s"'`,;)\]}]+)"#,
     )
     .expect("assign pattern")
 });
@@ -106,12 +108,19 @@ pub fn find(s: &str) -> Option<&'static str> {
     None
 }
 
-/// 값 안의 모든 글자에서 찾는다
+/// 값 안의 모든 글자에서 찾는다. 이름과 값이 나뉜 것(객체의 칸, 글 조각)도 붙여서 본다
 pub fn scan(v: &Value) -> Option<&'static str> {
     match v {
         Value::String(s) => find(s),
-        Value::Array(a) => a.iter().find_map(scan),
-        Value::Object(m) => m.iter().find_map(|(k, v)| find(k).or_else(|| scan(v))),
+        Value::Array(a) => a.iter().find_map(scan).or_else(|| {
+            let joined: String = a.iter().filter_map(text_of).collect();
+            find(&joined)
+        }),
+        Value::Object(m) => m.iter().find_map(|(k, v)| {
+            find(k)
+                .or_else(|| scan(v))
+                .or_else(|| v.as_str().and_then(|s| find(&format!("{k}={s}"))))
+        }),
         _ => None,
     }
 }
