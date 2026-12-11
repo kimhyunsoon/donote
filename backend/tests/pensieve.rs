@@ -1100,6 +1100,29 @@ async fn pensieve_tools() {
         text.contains("## 쓰기 형식") && text.contains("superseded_by"),
         "{text}"
     );
+    assert!(!text.contains("개선 후보"), "{text}");
+    let mut idea = json!({
+        "kind": "case", "subtype": "decision", "title": "시작 묶음에 쓰기 형식이 없어 거절됨",
+        "areas": ["tools"], "sources": conv(), "basis": "ai",
+        "body": body::of_text("본문 블럭 꼴을 몰라 두 번 거절")
+    });
+    idea["tags"] = json!(["pensieve-개선"]);
+    id_of(tool(&app, w, "pensieve_write", idea).await);
+    let again = tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/workspace/dogroo", "brief": true }),
+    )
+    .await
+    .unwrap();
+    assert!(
+        again["text"]
+            .as_str()
+            .unwrap()
+            .contains("Pensieve 개선 후보 1개"),
+        "{again}"
+    );
     assert!(
         text.contains("[rule default, ai 추론] 커밋은 작업 단위로 나눈다"),
         "{text}"

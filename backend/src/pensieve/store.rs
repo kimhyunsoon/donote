@@ -28,6 +28,8 @@ const CURSOR_LEN: usize = 300;
 const SIMILAR_MAX: usize = 5;
 /// 시작 묶음 글의 글자 상한. Claude Code 시작 훅 출력 상한(10,000자) 안쪽
 pub const START_MAX: usize = 9000;
+/// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 태그
+pub const IMPROVE_TAG: &str = "pensieve-개선";
 /// 시작 묶음에 싣는 본문 첫 줄의 글자 수
 const FIRST_LINE: usize = 120;
 
@@ -1658,6 +1660,10 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         .iter()
         .filter(|r| current(r) && status(r, today) == super::OVERDUE)
         .count();
+    let improve = rows
+        .iter()
+        .filter(|r| current(r) && strings(r, "tags").iter().any(|t| t == IMPROVE_TAG))
+        .count();
     let mut projects = vec![];
     if let Some(cwd) = cwd {
         let mut list: Vec<&Row> = rows
@@ -1695,7 +1701,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
             projects.push(json!({ "id": id, "title": s(p, "title"), "items": items }));
         }
     }
-    Ok(json!({ "global": global, "projects": projects, "overdue": overdue }))
+    Ok(json!({ "global": global, "projects": projects, "overdue": overdue, "improve": improve }))
 }
 
 /// 기억 한 줄 앞의 표시
@@ -1811,6 +1817,14 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         lines.push((
             0,
             format!("기한 지난 기억 {overdue}개. 근거로 쓰기 전에 아직 맞는지 묻는다(pensieve_due). 정리는 사용자가 하자고 할 때 한다."),
+        ));
+    }
+    let improve = start["improve"].as_u64().unwrap_or(0);
+    if improve > 0 {
+        lines.push((0, String::new()));
+        lines.push((
+            0,
+            format!("Pensieve 개선 후보 {improve}개(tag {IMPROVE_TAG}). 정리는 사용자가 하자고 할 때 한다."),
         ));
     }
     let size = |ls: &[(u8, String)]| ls.iter().map(|l| l.1.chars().count() + 1).sum::<usize>();

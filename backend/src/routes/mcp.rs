@@ -284,7 +284,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_guide",
                 "Pensieve 안내",
-                "Pensieve 의 기억 모델, 본문 형식, 관계, 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 경보, 사례, 할 일(projects)도 준다.",
+                "Pensieve 의 기억 모델, 본문 형식, 관계, 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue), 개선 후보 개수(improve, tag pensieve-개선). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 경보, 사례, 할 일(projects)도 준다.",
                 json!({
                     "cwd": { "type": "string", "description": "작업 폴더. 홈은 ~ 로 적는다(예: ~/workspace/donote)" },
                     "brief": { "type": "boolean", "description": "true 면 안내 전문 대신 시작 묶음 글(text) 하나만 준다" }
