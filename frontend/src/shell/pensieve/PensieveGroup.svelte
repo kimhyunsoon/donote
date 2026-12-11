@@ -20,11 +20,11 @@
 </a>
 
 <style>
-  /* 페이지가 아니라는 것이 보이게 바탕을 트리보다 조금 짙게(다크는 밝게) 둔다 */
-  .go { display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; min-height: 40px; padding: 0 12px; border-radius: var(--r); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); color: var(--ink); font-size: var(--fs-small); font-weight: 600; transition: background-color var(--t-fast) var(--ease); }
-  .here { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
+  /* 놓인 자리의 바탕을 그대로 쓰고 테두리로 단추임을 보인다 */
+  .go { --edge: color-mix(in srgb, var(--ink) 5%, var(--panel)); display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--edge); border-radius: var(--r); background: transparent; color: var(--ink); font-size: var(--fs-small); font-weight: 600; transition: background-color var(--t-fast) var(--ease); }
+  .here { background: var(--edge); }
   @media (hover: hover) {
-    .go:hover { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
+    .go:hover { background: var(--edge); }
   }
   @media (pointer: coarse) {
     .go { min-height: 44px; }
