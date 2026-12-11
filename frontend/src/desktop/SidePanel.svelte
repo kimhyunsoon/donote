@@ -33,7 +33,6 @@
     </label>
   </div>
   <nav class="pages" aria-label="페이지 트리"><PageTree drag filtered /></nav>
-  <button type="button" class="set" onclick={onsettings}><Icon name="gear" size={20} />설정</button>
 </aside>
 
 <style>
@@ -48,10 +47,8 @@
   .pill input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--ink); font-size: var(--fs-small); }
   .pill input::placeholder { color: var(--sub); opacity: 0.8; }
   .pages { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 12px; overscroll-behavior: contain; }
-  .set { display: flex; align-items: center; gap: 10px; min-height: var(--tap); margin: 8px; padding: 0 12px; border-radius: var(--r); color: var(--sub); font-size: var(--fs-menu); transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
-  .set:active { transform: scale(var(--press)); }
   @media (hover: hover) {
-    .brand:hover, .set:hover { background: var(--sel); color: var(--ink); }
+    .brand:hover { background: var(--sel); color: var(--ink); }
     .me:hover :global(.avatar) { box-shadow: 0 0 0 2px var(--line); }
   }
 </style>
