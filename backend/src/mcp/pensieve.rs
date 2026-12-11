@@ -136,12 +136,44 @@ pub fn due(key: &Key, args: &Value) -> Out {
     with(key, |c, who, today| store::due(c, who, args, today))
 }
 
+/// 목록이나 객체 칸을 JSON 글로 감싸 보내는 클라이언트가 있어, 그 글이 같은 꼴의 JSON 이면 풀어서 받는다.
+/// 푼 값은 다른 값과 같은 검사를 탄다
+fn unquoted(args: &Value, fields: &[&str]) -> Value {
+    let mut out = args.clone();
+    for f in fields {
+        let Some(Value::String(raw)) = args.get(*f) else {
+            continue;
+        };
+        let t = raw.trim();
+        if !(t.starts_with('[') || t.starts_with('{')) {
+            continue;
+        }
+        if let Ok(v @ (Value::Array(_) | Value::Object(_))) = serde_json::from_str::<Value>(t) {
+            out[*f] = v;
+        }
+    }
+    out
+}
+
+const WRITE_LISTS: &[&str] = &[
+    "keys",
+    "areas",
+    "sources",
+    "body",
+    "links",
+    "props",
+    "add_keys",
+    "add_sources",
+];
+
 pub fn write(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::write(c, who, args, today))
+    let args = unquoted(args, WRITE_LISTS);
+    with(key, |c, who, today| store::write(c, who, &args, today))
 }
 
 pub fn link(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::link(c, who, args, today))
+    let args = unquoted(args, &["add", "close"]);
+    with(key, |c, who, today| store::link(c, who, &args, today))
 }
 
 pub fn retire(key: &Key, args: &Value) -> Out {

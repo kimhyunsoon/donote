@@ -1547,6 +1547,32 @@ async fn pensieve_tools() {
         .await,
     );
     assert!(both.contains("함께"), "{both}");
+    // 목록 칸을 JSON 글로 보내도 같은 검사로 받는다
+    let got = tool(&app, r, "pensieve_get", json!({ "id": later }))
+        .await
+        .unwrap();
+    let rev = got["rev"].as_i64().unwrap();
+    tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": later, "rev": rev, "reason": "글로 감싼 목록", "add_keys": "[\"글목록\"]" }),
+    )
+    .await
+    .unwrap();
+    let got = tool(&app, r, "pensieve_get", json!({ "id": later }))
+        .await
+        .unwrap();
+    assert!(got["keys"].as_array().unwrap().contains(&json!("글목록")));
+    let rev = got["rev"].as_i64().unwrap();
+    let still = err(tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": later, "rev": rev, "reason": "글", "keys": "배포, deploy, 롤백" }),
+    )
+    .await);
+    assert!(still.contains("글자의 목록"), "{still}");
     let mut fresh = rule_of("덧붙이기만으로 새로 쓰기", "default", "ai");
     fresh["add_keys"] = json!(["x"]);
     let fresh = err(tool(&app, w, "pensieve_write", fresh).await);
