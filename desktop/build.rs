@@ -9,6 +9,8 @@ const COMMANDS: &[&str] = &[
     "desktop_open_folder",
     "desktop_version",
     "desktop_check_update",
+    "desktop_clipboard_files",
+    "desktop_take_file",
 ];
 
 fn main() {

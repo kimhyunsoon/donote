@@ -48,12 +48,14 @@ fn open_outside(app: &AppHandle, url: &Url) {
 }
 
 /// 창에 이동 제한, 새 창 처리, 받기 처리를 붙인다. 이 창에서 연 새 창에도 똑같이 붙는다.
-/// 파일 끌어 놓기는 앱이 가로채지 않고 페이지가 받아 올린다.
+/// 윈도우에서는 파일 끌어 놓기를 앱이 가로채지 않고 페이지가 받아 올린다.
 pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
     let nav_app = app.clone();
     let new_app = app.clone();
+    // WebView2 는 놓은 파일을 페이지에 그대로 넘긴다. WebKitGTK 는 주소 글로만 넘겨 앱이 받아 파일로 다시 넘긴다(files).
+    #[cfg(windows)]
+    let builder = builder.disable_drag_drop_handler();
     builder
-        .disable_drag_drop_handler()
         .on_navigation(move |url| {
             if same_origin(&nav_app, url) || url.as_str() == "about:blank" {
                 return true;

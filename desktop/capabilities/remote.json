@@ -15,6 +15,8 @@
     "allow-desktop-open-file",
     "allow-desktop-open-folder",
     "allow-desktop-version",
-    "allow-desktop-check-update"
+    "allow-desktop-check-update",
+    "allow-desktop-clipboard-files",
+    "allow-desktop-take-file"
   ]
 }

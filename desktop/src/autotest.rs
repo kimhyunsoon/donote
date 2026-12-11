@@ -39,7 +39,7 @@ pub const CAPTURE: &str = r#"(function () {
     if (dt && dt.files) for (var j = 0; j < dt.files.length; j++) files.push(dt.files[j].name + '(' + dt.files[j].size + ')');
     var t = e.target;
     window.__donoteCapture.push(phase + ' ' + e.type + ' types=' + (dt ? JSON.stringify(Array.prototype.slice.call(dt.types || [])) : 'none') +
-      ' items=' + JSON.stringify(items) + ' files=' + JSON.stringify(files) + ' prevented=' + e.defaultPrevented +
+      ' items=' + JSON.stringify(items) + (e.type === 'paste' && dt ? ' uri-list=' + JSON.stringify(dt.getData('text/uri-list').slice(0, 80)) + ' plain=' + JSON.stringify(dt.getData('text/plain').slice(0, 80)) : '') + ' files=' + JSON.stringify(files) + ' prevented=' + e.defaultPrevented +
       ' target=' + (t && t.tagName ? t.tagName.toLowerCase() + (t.className && typeof t.className === 'string' ? '.' + t.className.split(' ')[0] : '') : String(t)));
     if (window.__donoteCapture.length > 50) window.__donoteCapture.shift();
   };
@@ -209,6 +209,21 @@ pub fn save_later(app: AppHandle, url: String) {
         let _ = main.eval(format!(
             "(function (h) {{ var a = document.createElement('a'); a.href = h; a.download = ''; document.body.appendChild(a); a.click(); a.remove(); }})({href})"
         ));
+    });
+}
+
+/// 시작 인자 `--autotest-script=<파일>` 로 그 스크립트를 주 창에서 돌리고 답을 기록에 남긴다.
+pub fn script_later(app: AppHandle, path: String) {
+    thread::spawn(move || {
+        thread::sleep(HIDDEN_START_WAIT);
+        let (Some(main), Ok(script)) = (
+            app.get_webview_window("main"),
+            std::fs::read_to_string(&path),
+        ) else {
+            note(format!("시험 스크립트를 돌리지 못함 {path}"));
+            return;
+        };
+        note(format!("시험 스크립트 {path}: {}", eval(&main, &script)));
     });
 }
 

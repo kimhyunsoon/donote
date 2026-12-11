@@ -117,3 +117,12 @@ pub fn toast(
         .show()
         .map_err(|e| e.to_string())
 }
+
+/// WebView2 는 끌어 놓거나 붙여 넣은 파일을 그대로 페이지에 넘겨 껍데기가 클립보드를 읽지 않는다.
+pub fn clipboard_uris(_app: &tauri::AppHandle) -> Result<Vec<String>, String> {
+    Err("이 OS 에서는 쓰지 않아요".into())
+}
+
+pub fn pasted_recently() -> bool {
+    false
+}

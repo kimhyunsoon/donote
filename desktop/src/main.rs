@@ -5,6 +5,7 @@ mod autotest;
 #[cfg(windows)]
 mod badge;
 mod downloads;
+mod files;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux;
@@ -23,6 +24,8 @@ use windows as platform;
 use tauri::menu::CheckMenuItem;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+#[cfg(not(windows))]
+use tauri::DragDropEvent;
 #[cfg(windows)]
 use tauri::Wry;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent};
@@ -38,6 +41,9 @@ const AUTOTEST_ARG: &str = "--autotest";
 /// 시험 빌드에서 `--autotest-save=<주소>` 로 시작하면 그 주소를 받아 본다.
 #[cfg(feature = "autotest")]
 const AUTOTEST_SAVE_ARG: &str = "--autotest-save=";
+/// 시험 빌드에서 `--autotest-script=<파일>` 로 시작하면 그 스크립트를 주 창에서 돌린다.
+#[cfg(feature = "autotest")]
+const AUTOTEST_SCRIPT_ARG: &str = "--autotest-script=";
 
 /// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
 pub fn window_state_flags() -> StateFlags {
@@ -85,6 +91,8 @@ fn main() {
             downloads::desktop_open_folder,
             update::desktop_version,
             update::desktop_check_update,
+            files::desktop_clipboard_files,
+            files::desktop_take_file,
         ])
         .setup(move |app| {
             let app = app.handle();
@@ -114,6 +122,11 @@ fn main() {
                 {
                     autotest::save_later(app.clone(), url);
                 }
+                if let Some(path) = std::env::args()
+                    .find_map(|arg| arg.strip_prefix(AUTOTEST_SCRIPT_ARG).map(str::to_string))
+                {
+                    autotest::script_later(app.clone(), path);
+                }
             }
             Ok(())
         })
@@ -126,11 +139,31 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     let builder = WebviewWindowBuilder::from_config(app, &config)?.visible(false);
+    #[cfg(not(windows))]
+    let builder = builder.initialization_script(files::SCRIPT);
     #[cfg(feature = "autotest")]
     let builder = builder.initialization_script(autotest::CAPTURE);
     let window = links::guard(app, builder).build()?;
+    #[cfg(not(windows))]
+    platform::watch_paste_keys(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
+        #[cfg(not(windows))]
+        if let WindowEvent::DragDrop(drag) = event {
+            match drag {
+                DragDropEvent::Enter { position, .. } => {
+                    files::drag_over(&handle, position.x, position.y, true)
+                }
+                DragDropEvent::Over { position } => {
+                    files::drag_over(&handle, position.x, position.y, false)
+                }
+                DragDropEvent::Drop { paths, position } => {
+                    files::drop_files(&handle, position.x, position.y, paths)
+                }
+                DragDropEvent::Leave => files::drag_leave(&handle),
+                _ => {}
+            }
+        }
         if let WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             if let Some(window) = handle.get_webview_window("main") {
