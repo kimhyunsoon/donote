@@ -5,6 +5,7 @@
   import { confirm } from '../stores/confirm.svelte';
   import { toast } from '../stores/toast.svelte';
   import Button from '../ui/Button.svelte';
+  import Icon from '../ui/Icon.svelte';
   import Modal from '../ui/Modal.svelte';
   import Segmented from '../ui/Segmented.svelte';
   import CopyField from './CopyField.svelte';
@@ -54,6 +55,7 @@
   let draft = $state<Levels>({ pages: 'none', pensieve: 'none' });
 
   let guide = $state(false);
+  let guideModal: Modal | undefined = $state();
 
   const any = (l: Levels): boolean => AREAS.some((a) => l[a.id] !== 'none');
   const ready = $derived(name.trim() !== '' && any(levels));
@@ -240,9 +242,14 @@
 </section>
 
 {#if guide}
-  <Modal label="연결 방법" onclosed={() => (guide = false)}>
-    <h2 class="title">연결 방법</h2>
-    <McpGuide />
+  <Modal bind:this={guideModal} label="연결 방법" wide onclosed={() => (guide = false)}>
+    <div class="guide">
+      <div class="head">
+        <h2 class="title">연결 방법</h2>
+        <button type="button" class="close" aria-label="닫기" onclick={() => guideModal?.close()}><Icon name="x" /></button>
+      </div>
+      <McpGuide />
+    </div>
   </Modal>
 {/if}
 
@@ -269,5 +276,11 @@
   .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
   .chip { padding: 1px 8px; border-radius: 999px; background: var(--sel); color: var(--ink); font-size: var(--fs-small); }
   .meta { display: flex; flex-wrap: wrap; gap: 0 10px; }
-  .title { margin-bottom: 14px; font-size: var(--fs-h2); }
+  .guide { height: 100%; padding: 0 28px 28px; overflow-y: auto; }
+  .guide .head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; padding: 18px 0 12px; background: var(--raise); }
+  .title { font-size: var(--fs-h2); }
+  .close { display: grid; place-items: center; width: var(--tap); height: var(--tap); border-radius: var(--r); color: var(--sub); }
+  @media (hover: hover) {
+    .close:hover { background: var(--sel); color: var(--ink); }
+  }
 </style>

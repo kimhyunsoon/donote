@@ -1,4 +1,7 @@
 <script lang="ts">
+  import keyShot from '../assets/mcp/claude-key.webp';
+  import menuShot from '../assets/mcp/claude-menu.webp';
+  import urlShot from '../assets/mcp/claude-url.webp';
   import Segmented from '../ui/Segmented.svelte';
   import CopyField from './CopyField.svelte';
 
@@ -12,6 +15,8 @@
     /** 복사 칸 */
     copy?: { label: string; value: string; mono?: boolean };
     image?: string;
+    /** 이미지가 넘지 않는 폭(px). 찍은 화면의 실제 크기 */
+    width?: number;
   }
 
   const address = `${location.origin}/api/mcp`;
@@ -22,15 +27,15 @@
   const steps = $derived.by((): Step[] => {
     if (client === 'claude') {
       return [
-        { text: 'claude.ai 에서 설정의 커넥터를 열고 사용자 정의 커넥터를 추가해요.' },
-        { text: '이름은 donote 로 적고, 주소에 서버 주소를 넣어요.', copy: { label: '서버 주소', value: address } },
-        { text: '고급 설정에서 요청 헤더를 골라 이름에 Authorization, 값에 아래 글을 넣어요.', copy: { label: '헤더 값', value: `Bearer ${key}`, mono: true } },
-        { text: '추가하면 Claude 데스크톱과 모바일 앱에도 그대로 보여요. 대화의 도구 메뉴에서 donote 를 켜고 써요.' },
+        { text: 'claude.ai 의 플러그인 화면에서 추가 > 커스텀 커넥터 추가', image: menuShot, width: 300 },
+        { text: '서버 URL 에 아래 주소를 넣고 계속', copy: { label: '서버 주소', value: address }, image: urlShot, width: 560 },
+        { text: '이름은 donote, 로그인 방식은 API 키. API 키 칸에 만든 키를 붙여 넣고 추가. 전송 방식은 Authorization: Bearer 그대로', image: keyShot, width: 560 },
+        { text: '추가한 커넥터는 Claude 데스크톱과 모바일 앱에도 그대로 보임. 키를 바꿀 때는 커넥터를 제거하고 다시 추가' },
       ];
     }
     return [
-      { text: '터미널에서 아래 줄을 한 번 실행해요.', copy: { label: '연결 명령', value: `claude mcp add --transport http donote ${address} --header "Authorization: Bearer ${key}"`, mono: true } },
-      { text: 'Claude Code 를 다시 열고 /mcp 에서 donote 가 연결됐는지 봐요.' },
+      { text: '터미널에서 아래 명령 실행', copy: { label: '연결 명령', value: `claude mcp add --transport http donote ${address} --header "Authorization: Bearer ${key}"`, mono: true } },
+      { text: 'Claude Code 를 다시 열고 /mcp 에서 donote 연결 확인' },
     ];
   });
 </script>
@@ -45,7 +50,7 @@
     value={client}
     onchange={(v) => (client = v)}
   /></div>
-  {#if !secret}<p class="sub small">&lt;키&gt; 자리에는 만들 때 복사한 키를 넣어요.</p>{/if}
+  {#if !secret && client === 'code'}<p class="sub small">&lt;키&gt; 자리에 만들 때 복사한 키</p>{/if}
   <ol>
     {#each steps as s, i (`${client}-${i}`)}
       <li>
@@ -53,7 +58,7 @@
         <div class="body">
           <p>{s.text}</p>
           {#if s.copy}<CopyField label={s.copy.label} value={s.copy.value} mono={s.copy.mono} />{/if}
-          {#if s.image}<img src={s.image} alt="" loading="lazy" />{/if}
+          {#if s.image}<img src={s.image} alt="" loading="lazy" style:max-width="{s.width ?? 560}px" />{/if}
         </div>
       </li>
     {/each}
