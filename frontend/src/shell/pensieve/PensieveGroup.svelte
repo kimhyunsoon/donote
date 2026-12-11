@@ -1,73 +1,32 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
-  import { load, save } from '../../lib/storage';
-  import { KINDS, KIND_LABEL, type MemoryKind } from '../../lib/pensieve';
-  import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
   import Icon from '../../ui/Icon.svelte';
 
   /** 트리 시트처럼 닫힌 뒤에 옮겨 가야 할 때 */
   let { away }: { away?: (run: () => void) => void } = $props();
 
-  const KEY = 'pensieve-open';
-  let open = $state(load(KEY, false));
+  const here = $derived(router.current.name === 'pensieve' || router.current.name === 'memory');
 
-  onMount(() => {
-    if (!pensieve.known) void pensieve.load();
-  });
-
-  function fold(): void {
-    open = !open;
-    save(KEY, open);
-  }
-
-  /** 그 거르기로 목록을 연다 */
-  function go(e: MouseEvent, next: { kind: MemoryKind | null; due: boolean }): void {
+  function go(e: MouseEvent): void {
+    if (!away) return;
     e.preventDefault();
-    const run = (): void => {
-      pensieve.filter({ kind: next.kind, due: next.due, all: false });
-      if (router.current.name !== 'pensieve') router.go({ name: 'pensieve' });
-    };
-    if (away) away(run);
-    else run();
+    away(() => router.go({ name: 'pensieve' }));
   }
 </script>
 
-<div class="group">
-  <button type="button" class="head" aria-expanded={open} onclick={fold}>
-    <Icon name="brain" size={18} />
-    <span class="name">Pensieve</span>
-    <span class="grow"></span>
-    <span class="caret" class:open><Icon name="caret-right" size={14} /></span>
-  </button>
-  {#if open}
-    <ul>
-      <li><a href={href({ name: 'pensieve' })} onclick={(e) => go(e, { kind: null, due: false })}><span>전체</span><span class="num n">{pensieve.total}</span></a></li>
-      {#each KINDS as k (k)}
-        <li><a href={href({ name: 'pensieve' })} onclick={(e) => go(e, { kind: k, due: false })}><span>{KIND_LABEL[k]}</span><span class="num n">{pensieve.counts[k]}</span></a></li>
-      {/each}
-      {#if pensieve.overdue > 0}
-        <li><a class="due" href={href({ name: 'pensieve' })} onclick={(e) => go(e, { kind: null, due: true })}><span>기한 지남</span><span class="num n">{pensieve.overdue}</span></a></li>
-      {/if}
-    </ul>
-  {/if}
-</div>
+<a class="go" class:here href={href({ name: 'pensieve' })} aria-current={here ? 'page' : undefined} onclick={go}>
+  <Icon name="brain" size={18} />
+  <span>Pensieve</span>
+</a>
 
 <style>
   /* 페이지가 아니라는 것이 보이게 바탕을 트리보다 조금 짙게(다크는 밝게) 둔다 */
-  .group { margin: 0 8px 10px; padding: 4px; border-radius: var(--r); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); }
-  .head { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 0 8px; border-radius: calc(var(--r) - 2px); color: var(--ink); font-size: var(--fs-small); font-weight: 600; text-align: left; }
-  .caret { display: inline-flex; color: var(--sub); transition: transform var(--t-fast) var(--ease); }
-  .caret.open { transform: rotate(90deg); }
-  ul { margin: 2px 0 2px; padding: 0; list-style: none; }
-  a { display: flex; align-items: center; justify-content: space-between; min-height: 30px; padding: 0 8px 0 34px; border-radius: calc(var(--r) - 2px); color: var(--ink); font-size: var(--fs-small); }
-  .n { color: var(--sub); }
-  .due, .due .n { color: var(--danger); }
+  .go { display: flex; align-items: center; gap: 8px; margin: 0 8px 10px; min-height: 40px; padding: 0 12px; border-radius: var(--r); background: color-mix(in srgb, var(--ink) 5%, var(--panel)); color: var(--ink); font-size: var(--fs-small); font-weight: 600; transition: background-color var(--t-fast) var(--ease); }
+  .here { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
   @media (hover: hover) {
-    .head:hover, a:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+    .go:hover { background: color-mix(in srgb, var(--ink) 10%, var(--panel)); }
   }
   @media (pointer: coarse) {
-    .head { min-height: 44px; }
-    a { min-height: 40px; }
+    .go { min-height: 44px; }
   }
 </style>
