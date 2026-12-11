@@ -7,9 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_autostart::ManagerExt as _;
 
-use crate::windows;
+use crate::platform;
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// 로그인 시 실행으로 숨은 채 시작했을 때 잰 값. 이번 실행에서만 남는다.
@@ -63,7 +62,7 @@ const PROBE: &str = r#"(function () {
 })()"#;
 
 /// 페이지에서 앱 명령을 부르고 답을 window.__donoteIpc 에 남긴다. 답은 따로 읽는다.
-/// 명령이 ipc.localhost 로 갔는지 보려고 fetch 를 세고, 세지 않았거나 실패했으면 postMessage 로 간 것이다.
+/// 명령이 ipc 주소(윈도우는 http://ipc.localhost, 리눅스는 ipc://localhost)로 갔는지 보려고 fetch 를 세고, 세지 않았거나 실패했으면 postMessage 로 간 것이다.
 const IPC_CALL: &str = r#"(function () {
   window.__donoteIpc = null;
   try {
@@ -73,7 +72,8 @@ const IPC_CALL: &str = r#"(function () {
       window.fetch = function (input) {
         var url = typeof input === 'string' ? input : (input && input.url) || '';
         var p = real.apply(this, arguments);
-        if (String(url).indexOf('ipc.localhost') !== -1) {
+        url = String(url);
+        if (url.indexOf('ipc.localhost') !== -1 || url.indexOf('ipc://localhost') === 0) {
           count.n++;
           p.catch(function (e) { count.failed = String(e); });
         }
@@ -84,7 +84,7 @@ const IPC_CALL: &str = r#"(function () {
     }
     var before = window.__donoteFetch.n;
     var path = function () {
-      return window.__donoteFetch.n > before && !window.__donoteFetch.failed ? 'ipc.localhost' : 'postMessage';
+      return window.__donoteFetch.n > before && !window.__donoteFetch.failed ? 'ipc' : 'postMessage';
     };
     window.__TAURI_INTERNALS__.invoke('desktop_front').then(
       function (v) { window.__donoteIpc = { ok: v, path: path() }; },
@@ -95,7 +95,7 @@ const IPC_CALL: &str = r#"(function () {
   return true;
 })()"#;
 const IPC_READ: &str = "window.__donoteIpc";
-/// 페이지의 CSP 가 ipc.localhost 연결을 막는지 직접 본다. 답은 window.__donoteCsp 로 따로 읽는다.
+/// 페이지의 CSP 가 ipc 주소 연결을 막는지 직접 본다. 답은 window.__donoteCsp 로 따로 읽는다.
 /// 명령을 돌리지 않는 GET 을 preflight 없이 보내므로 응답이 오기만 하면 CSP 를 지난 것이다.
 const CSP_CALL: &str = r#"(function () {
   window.__donoteCsp = null;
@@ -105,7 +105,7 @@ const CSP_CALL: &str = r#"(function () {
   };
   document.addEventListener('securitypolicyviolation', listen);
   try {
-    (window.__donoteRealFetch || window.fetch)('http://ipc.localhost/desktop_front', { mode: 'no-cors' }).then(
+    (window.__donoteRealFetch || window.fetch)(IPC_URL + 'desktop_front', { mode: 'no-cors' }).then(
       function () { window.__donoteCsp = { ok: true, seen: seen }; },
       function (e) { window.__donoteCsp = { ok: false, error: String(e), seen: seen }; });
   } catch (e) {
@@ -113,6 +113,11 @@ const CSP_CALL: &str = r#"(function () {
   }
   return true;
 })()"#;
+/// 페이지가 명령을 보내는 주소.
+#[cfg(windows)]
+const IPC_URL: &str = "http://ipc.localhost/";
+#[cfg(not(windows))]
+const IPC_URL: &str = "ipc://localhost/";
 const CSP_READ: &str = "window.__donoteCsp";
 /// 다른 사이트에서 명령이 거부되는지 볼 때 여는 주소.
 const OTHER_SITE: &str = "https://example.com/";
@@ -157,6 +162,14 @@ const PANEL: &str = r#"(function (text, final) {
   }
 })"#;
 
+/// 시작 인자로 부른 자동 시험. 페이지가 읽힐 때를 기다렸다가 돌린다.
+pub fn start_later(app: AppHandle) {
+    thread::spawn(move || {
+        thread::sleep(HIDDEN_START_WAIT);
+        start(app, false);
+    });
+}
+
 /// `lock` 이면 중간에 화면을 잠그고 풀기를 기다리는 과정까지 한다.
 pub fn start(app: AppHandle, lock: bool) {
     if RUNNING.swap(true, Ordering::SeqCst) {
@@ -191,7 +204,7 @@ fn save(app: &AppHandle, report: &str) {
 /// 트레이 '알림 시험'. 앞에 있는지와 상관없이 띄우고, 누르면 첫 화면으로 간다.
 pub fn toast(app: &AppHandle) {
     let handle = app.clone();
-    let _ = windows::toast(
+    let _ = platform::toast(
         &app.config().identifier,
         "두노트 시험",
         "알림 시험으로 띄운 알림이에요. 누르면 두노트가 열려요.",
@@ -258,7 +271,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
         );
         thread::sleep(Duration::from_secs(5));
         remove_panel(main);
-        let locked = windows::lock_screen();
+        let locked = platform::lock_screen();
         thread::sleep(Duration::from_secs(4));
         rows.push(measure(main, "잠김"));
         let unlocked = wait_unlocked(Duration::from_secs(300));
@@ -288,7 +301,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
 
     let other_site = other_site(app);
     let app_id = app.config().identifier.clone();
-    let toast = windows::toast(&app_id, "두노트 시험", "자동 시험이 띄운 알림이에요", || {});
+    let toast = platform::toast(&app_id, "두노트 시험", "자동 시험이 띄운 알림이에요", || {});
 
     let checks = Checks {
         lock: lock_result,
@@ -298,7 +311,7 @@ fn run(app: &AppHandle, main: &WebviewWindow, lock: bool) -> String {
         hidden_ticks,
         other_site,
         csp,
-        autostart: app.autolaunch().is_enabled().map_err(|e| e.to_string()),
+        autostart: crate::settings::autostart_enabled(app),
     };
     report(app, &rows, &app_id, &checks)
 }
@@ -321,7 +334,7 @@ fn failed(state: &'static str, error: &str) -> Row {
 fn wait_unlocked(limit: Duration) -> bool {
     let started = Instant::now();
     while started.elapsed() < limit {
-        if windows::session_locked() != Some(true) && !windows::input_desktop_locked() {
+        if platform::session_locked() != Some(true) && !platform::input_desktop_locked() {
             return true;
         }
         thread::sleep(Duration::from_millis(500));
@@ -367,9 +380,9 @@ fn measure_with(main: &WebviewWindow, state: &'static str, toast: bool) -> Row {
         visible: main.is_visible().unwrap_or(false),
         minimized: main.is_minimized().unwrap_or(false),
         focused: main.is_focused().unwrap_or(false),
-        wts_locked: windows::session_locked(),
-        desktop_locked: windows::input_desktop_locked(),
-        idle_ms: windows::idle_ms(),
+        wts_locked: platform::session_locked(),
+        desktop_locked: platform::input_desktop_locked(),
+        idle_ms: platform::idle_ms(),
     }
 }
 
@@ -394,9 +407,10 @@ fn ipc_text(value: &Value) -> String {
     }
 }
 
-/// 페이지에서 ipc.localhost 로 직접 연결해 CSP 에 막히는지 본다.
+/// 페이지에서 ipc 주소로 직접 연결해 CSP 에 막히는지 본다.
 fn csp_check(main: &WebviewWindow) -> String {
-    if let Some(error) = eval(main, CSP_CALL).get("error") {
+    let script = CSP_CALL.replace("IPC_URL", &format!("'{IPC_URL}'"));
+    if let Some(error) = eval(main, &script).get("error") {
         return format!("잴 수 없음 {error}");
     }
     thread::sleep(Duration::from_secs(2));
@@ -546,7 +560,7 @@ pub fn measure_hidden_start(app: AppHandle) {
 fn save_hidden_start(app: &AppHandle, start: &HiddenStart) {
     if let Ok(dir) = app.path().app_local_data_dir() {
         let _ = std::fs::create_dir_all(&dir);
-        let text = format!("{}\n{}\n", windows::local_time(), hidden_start_text(start));
+        let text = format!("{}\n{}\n", platform::local_time(), hidden_start_text(start));
         let _ = std::fs::write(dir.join("hidden-start.txt"), text);
     }
 }
@@ -583,7 +597,7 @@ pub fn watch_clock() {
 
 /// 링크와 받기 처리에서 일어난 일을 시각과 함께 남긴다.
 pub fn note(line: String) {
-    let line = format!("{} {line}", windows::local_time());
+    let line = format!("{} {line}", platform::local_time());
     if let Ok(mut links) = LINKS.lock() {
         links.push(line);
         let extra = links.len().saturating_sub(LINKS_KEEP);
@@ -604,7 +618,7 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
     let first = rows.first().map(|r| &r.page);
     out.push_str("두노트 데스크톱 자동 시험\n");
     out.push_str(&format!("버전: {}\n", app.package_info().version));
-    out.push_str(&format!("잰 시각: {}\n", windows::local_time()));
+    out.push_str(&format!("잰 시각: {}\n", platform::local_time()));
     out.push_str(&format!(
         "로그인 시 실행 등록: {}\n",
         match &checks.autostart {
@@ -629,10 +643,7 @@ fn report(app: &AppHandle, rows: &[Row], app_id: &str, checks: &Checks) -> Strin
             }
         ));
     }
-    out.push_str(&format!(
-        "운영 CSP 에서 ipc.localhost 연결: {}\n",
-        checks.csp
-    ));
+    out.push_str(&format!("CSP 에서 {IPC_URL} 연결: {}\n", checks.csp));
     out.push_str(&format!("앱 ID: {app_id}\n"));
     if let Some(page) = first {
         out.push_str(&format!("PushManager: {}\n", page_field(page, "push")));

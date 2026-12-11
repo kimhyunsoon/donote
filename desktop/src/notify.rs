@@ -4,10 +4,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::Duration;
 
-use tauri::image::Image;
 use tauri::{AppHandle, Manager, Webview};
 
-use crate::{badge, links};
+use crate::links;
 
 /// 마지막 입력에서 이만큼 지나면 자리에 없는 것으로 본다.
 pub const IDLE_LIMIT_MS: u32 = 120_000;
@@ -31,10 +30,10 @@ pub fn front(app: &AppHandle) -> bool {
     let Some(main) = app.get_webview_window("main") else {
         return false;
     };
-    #[cfg(windows)]
-    let (locked, idle) = (crate::windows::session_locked(), crate::windows::idle_ms());
-    #[cfg(not(windows))]
-    let (locked, idle) = (None, 0);
+    let (locked, idle) = (
+        crate::platform::session_locked(),
+        crate::platform::idle_ms(),
+    );
     is_front(
         main.is_visible().unwrap_or(false),
         main.is_minimized().unwrap_or(false),
@@ -81,20 +80,14 @@ pub fn notify(app: &AppHandle, id: Option<u64>, title: &str, body: &str) -> bool
         return false;
     }
     let (title, body) = (cut(title, TITLE_MAX), cut(body, BODY_MAX));
-    #[cfg(windows)]
     {
         let handle = app.clone();
-        let shown = crate::windows::toast(&app.config().identifier, &title, &body, move || {
+        let shown = crate::platform::toast(&app.config().identifier, &title, &body, move || {
             links::note(|| format!("알림 누름 {id:?}"));
             open_notice(&handle, id)
         });
         links::note(|| format!("알림 띄움 {id:?} {title}, {}: {shown:?}", window_state(app)));
         shown.is_ok()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (title, body, open_notice, window_state);
-        false
     }
 }
 
@@ -112,12 +105,18 @@ pub fn badge(app: &AppHandle, count: u32) {
     }
 }
 
+#[cfg(windows)]
 fn overlay(app: &AppHandle, count: u32) {
     if let Some(main) = app.get_webview_window("main") {
-        let icon = badge::rgba(count).map(|px| Image::new_owned(px, badge::SIZE, badge::SIZE));
+        let icon = crate::badge::rgba(count)
+            .map(|px| tauri::image::Image::new_owned(px, crate::badge::SIZE, crate::badge::SIZE));
         let _ = main.set_overlay_icon(icon);
     }
 }
+
+/// 작업 표시줄이 없는 OS 는 트레이 아이콘으로 보인다.
+#[cfg(not(windows))]
+fn overlay(_app: &AppHandle, _count: u32) {}
 
 /// 창을 보인 뒤 작업 표시줄 단추가 생길 때를 기다려 겹침 아이콘을 다시 건다.
 pub fn restore_overlay(app: &AppHandle) {

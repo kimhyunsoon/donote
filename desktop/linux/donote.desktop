@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=두노트
+Comment=두노트
+Exec=@BIN@
+Icon=@ID@
+Terminal=false
+Categories=Office;
+StartupWMClass=@ID@

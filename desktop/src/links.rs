@@ -37,7 +37,7 @@ pub fn allow(webview: &Webview, main_only: bool) -> Result<(), String> {
 
 /// 시험 빌드에서만 결과표에 남긴다.
 pub fn note(_line: impl FnOnce() -> String) {
-    #[cfg(all(windows, feature = "autotest"))]
+    #[cfg(feature = "autotest")]
     crate::autotest::note(_line());
 }
 
