@@ -42,6 +42,8 @@ pub struct Config {
     pub backup_url: Option<String>,
     /// 백업에 쓰는 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더
     pub backup_ssh_dir: Option<String>,
+    /// 외부 AI 가 MCP 로 붙을 때 쓰는 키. 없으면 MCP 요청을 받지 않는다
+    pub mcp_key: Option<String>,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -77,6 +79,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         vapid: vapid(),
         backup_url: c::env_nonempty("BACKUP_URL"),
         backup_ssh_dir: c::env_nonempty("BACKUP_SSH_DIR"),
+        mcp_key: c::env_nonempty("MCP_KEY"),
         data_dir,
     }
 });

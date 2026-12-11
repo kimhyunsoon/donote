@@ -3,6 +3,7 @@ pub mod backup;
 pub mod diag;
 pub mod files;
 pub mod jobs;
+pub mod mcp;
 pub mod notices;
 pub mod pages;
 pub mod share;
@@ -26,5 +27,6 @@ pub fn build() -> Routes {
     r.enable_multipart(crate::files::MAX_SIZE + 1024 * 1024);
     files::register(&mut r);
     share::register(&mut r);
+    mcp::register(&mut r);
     r
 }
