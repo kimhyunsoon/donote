@@ -204,6 +204,13 @@ pub fn show_main(app: &AppHandle) {
     }
 }
 
+/// 트레이에서 연 창은 Wayland 가 초점을 주지 않을 수 있어 알림을 누를 때처럼 앞으로 가져온다.
+fn open_from_tray(app: &AppHandle) {
+    show_main(app);
+    let app = app.clone();
+    std::thread::spawn(move || platform::bring_front(&app));
+}
+
 fn tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::new(app)?;
     menu.append(&MenuItem::with_id(app, "open", "열기", true, None::<&str>)?)?;
@@ -263,7 +270,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
-            "open" => show_main(app),
+            "open" => open_from_tray(app),
             #[cfg(windows)]
             "autostart" => settings::toggle_autostart(app, &toggle),
             "update" => update::check_now(app),
@@ -281,7 +288,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
                 ..
-            } => show_main(tray.app_handle()),
+            } => open_from_tray(tray.app_handle()),
             // 윈도우 설정에서 끈 것도 메뉴를 열 때 맞춰 보인다.
             #[cfg(windows)]
             TrayIconEvent::Click {

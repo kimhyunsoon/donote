@@ -92,7 +92,7 @@ pub fn screens_off() -> bool {
     false
 }
 
-/// 토스트를 누르면 윈도우가 앱에 앞으로 올 권한을 주어 따로 할 것이 없다.
+/// 토스트나 트레이를 누르면 윈도우가 앱에 앞으로 올 권한을 주어 따로 할 것이 없다.
 pub fn bring_front(_app: &tauri::AppHandle) {}
 
 #[cfg(feature = "autotest")]

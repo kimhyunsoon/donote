@@ -200,7 +200,7 @@ fn all_dpms_off(json: &str) -> bool {
             .all(|m| m.get("dpmsStatus").and_then(serde_json::Value::as_bool) == Some(false))
 }
 
-/// 알림을 누른 뒤 창이 앞으로 오지 않았으면 Hyprland 에 이 앱의 창으로 초점을 옮겨 달라고 한다.
+/// 알림이나 트레이로 연 창이 앞으로 오지 않았으면 Hyprland 에 이 앱의 창으로 초점을 옮겨 달라고 한다.
 /// Wayland 는 다른 앱이 초점을 가져가는 것을 막아, 숨은 창이 아니면 보이기만 하고 초점이 오지 않을 수 있다.
 pub fn bring_front(app: &AppHandle) {
     let focused = || {
@@ -210,7 +210,7 @@ pub fn bring_front(app: &AppHandle) {
     };
     thread::sleep(Duration::from_millis(300));
     if focused() {
-        links::note(|| "알림 누른 뒤 초점 있음".to_string());
+        links::note(|| "앞으로 가져온 뒤 초점 있음".to_string());
         return;
     }
     let pid = std::process::id();
@@ -222,7 +222,7 @@ pub fn bring_front(app: &AppHandle) {
     thread::sleep(Duration::from_millis(300));
     links::note(|| {
         format!(
-            "알림 누른 뒤 초점 없어 Hyprland 로 옮김 {moved}, 초점 {}",
+            "앞으로 가져온 뒤 초점 없어 Hyprland 로 옮김 {moved}, 초점 {}",
             focused()
         )
     });
@@ -418,6 +418,7 @@ fn next_zoom(now: f64, step: i32) -> f64 {
 
 /// 주 창의 웹뷰에서 키를 지켜본다.
 /// 붙여 넣기 키(Ctrl+V, Ctrl+Shift+V, Shift+Insert)는 때만 남기고 웹뷰가 그대로 받는다.
+/// Ctrl+W 는 X 와 같이 창을 숨긴다.
 /// 배율 키(Ctrl 과 +, -, 0)는 여기서 배율을 바꾸고 기억한다. 페이지에 배율 권한을 주지 않으려고 껍데기가 맡는다.
 pub fn watch_keys(window: &tauri::WebviewWindow) {
     let app = window.app_handle().clone();
@@ -440,6 +441,10 @@ pub fn watch_keys(window: &tauri::WebviewWindow) {
             }
             if !ctrl {
                 return gtk::glib::Propagation::Proceed;
+            }
+            if k == key::w || k == key::W {
+                let _ = target.close();
+                return gtk::glib::Propagation::Stop;
             }
             let step = if k == key::plus || k == key::equal || k == key::KP_Add {
                 1

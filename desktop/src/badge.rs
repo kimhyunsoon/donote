@@ -1,4 +1,4 @@
-//! 안 읽은 알림 그림. 윈도우는 작업 표시줄 겹침 아이콘에 숫자를, 리눅스는 트레이 아이콘에 점을 붙인다.
+//! 안 읽은 알림 그림. 윈도우는 작업 표시줄 겹침 아이콘에 숫자를, 리눅스는 트레이 아이콘 오른쪽 아래에 점을 붙인다.
 //! 숫자는 글꼴 없이 3x5 픽셀 글자로 그려 작은 크기에서도 또렷하다.
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -75,13 +75,13 @@ pub fn rgba(count: u32) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// 아이콘 오른쪽 위에 빨간 점을 그린 RGBA. 점 둘레를 조금 비워 아이콘과 갈라 보이게 한다.
+/// 아이콘 오른쪽 아래에 빨간 점을 그린 RGBA. 점 둘레를 조금 비워 아이콘과 갈라 보이게 한다.
 #[cfg_attr(windows, allow(dead_code))]
 pub fn with_dot(icon: &[u8], width: u32, height: u32) -> Vec<u8> {
     let side = width.min(height) as f32;
     let radius = side * DOT_RADIUS;
     let gap = side * DOT_GAP;
-    let (cx, cy) = (width as f32 - radius, radius);
+    let (cx, cy) = (width as f32 - radius, height as f32 - radius);
     let mut out = icon.to_vec();
     for y in 0..height {
         for x in 0..width {
@@ -152,17 +152,14 @@ mod tests {
     }
 
     #[test]
-    fn dot_sits_top_right_and_keeps_the_rest() {
+    fn dot_sits_bottom_right_and_keeps_the_rest() {
         let icon = vec![0x40u8; 32 * 32 * 4];
         let out = with_dot(&icon, 32, 32);
         assert_eq!(out.len(), icon.len());
         let at = |x: usize, y: usize| &out[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4];
-        let (r, c) = (
-            (32.0 * DOT_RADIUS) as usize,
-            32 - (32.0 * DOT_RADIUS) as usize,
-        );
-        assert_eq!(at(c, r), [RED[0], RED[1], RED[2], 255]);
+        let c = 32 - (32.0 * DOT_RADIUS) as usize;
+        assert_eq!(at(c, c), [RED[0], RED[1], RED[2], 255]);
+        assert_eq!(at(31, 0), [0x40; 4]);
         assert_eq!(at(0, 31), [0x40; 4]);
-        assert_eq!(at(0, 0), [0x40; 4]);
     }
 }
