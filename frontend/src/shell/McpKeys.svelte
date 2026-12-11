@@ -173,7 +173,6 @@
   <div class="top">
     <div class="grow">
       <h3>MCP 연결</h3>
-      <p class="sub small">외부 AI 가 키로 donote 에 붙어요. 키마다 할 수 있는 일을 골라요.</p>
     </div>
     <div class="acts">
       <Button small onclick={() => (guide = true)}>연결 방법</Button>
