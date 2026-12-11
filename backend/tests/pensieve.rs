@@ -857,6 +857,15 @@ async fn pensieve_tools() {
         guide.get("setup").is_none(),
         "안의 규칙이 있으면 묻지 않는다"
     );
+    let pv = tool(&app, w, "pensieve_setup", json!({ "action": "preview" }))
+        .await
+        .unwrap();
+    assert_eq!(pv["hand_made"], 1);
+    let e = err(tool(&app, w, "pensieve_setup", json!({ "action": "apply" })).await);
+    assert!(
+        e.contains("겹칠 수"),
+        "손으로 쓴 안의 규칙이 있으면 넣지 않는다: {e}"
+    );
 
     // 경보와 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
     let alert = json!({

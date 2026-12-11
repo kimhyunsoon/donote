@@ -2066,13 +2066,19 @@ fn set_setup_state(c: &Connection, user: i64, state: &str) -> Result<()> {
     Ok(())
 }
 
-/// 처음 설정으로 넣은 틀 번호 가운데 지금 유효한 것
-fn setup_existing(c: &Connection, user: i64) -> Result<HashSet<String>> {
-    Ok(entries_of_user(c, user)?
+/// 처음 설정으로 넣은 틀 번호 가운데 지금 유효한 것과, 틀 없이 손으로 쓴 안의 규칙 수
+fn setup_existing(c: &Connection, user: i64) -> Result<(HashSet<String>, usize)> {
+    let rows = entries_of_user(c, user)?;
+    let house: Vec<&Row> = rows.iter().filter(|r| current(r) && is_house(r)).collect();
+    let keys: HashSet<String> = house
         .iter()
-        .filter(|r| current(r) && is_house(r))
         .filter_map(|r| parsed(r, "props")["setup"].as_str().map(String::from))
-        .collect())
+        .collect();
+    let hand = house
+        .iter()
+        .filter(|r| parsed(r, "props")["setup"].is_null())
+        .count();
+    Ok((keys, hand))
 }
 
 /// 처음 설정. preview 는 넣을 문구를 보이기만 하고, apply 는 고른 기본 안의 규칙을 넣고,
@@ -2086,7 +2092,7 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let state = setup_state(c, who.user)?;
     match action {
         "preview" => {
-            let have = setup_existing(c, who.user)?;
+            let (have, hand) = setup_existing(c, who.user)?;
             let shown: Vec<Value> = rules
                 .iter()
                 .map(|r| {
@@ -2098,10 +2104,11 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             Ok(json!({
                 "state": state,
                 "rules": shown,
-                "rules_note": "모두 kind rule, subtype must, tags [pensieve], basis user, 기한 365일로 들어간다. 사용자에게 문구를 그대로 보이고 고른 key 만 apply 의 pick 에 적는다. exists 인 것은 이미 있다",
+                "rules_note": "모두 kind rule, subtype must, tags [pensieve], basis user, 기한 365일로 들어간다. 사용자에게 문구를 그대로 보이고 고른 key 만 apply 의 pick 에 적는다. exists 인 것은 이미 있다. hand_made 가 0 보다 크면 apply 는 거절된다",
                 "claude_code": tpl["claude_code"],
                 "claude_ai": tpl["claude_ai"],
                 "claude_ai_note": tpl["claude_ai_note"],
+                "hand_made": hand,
             }))
         }
         "decline" => {
@@ -2138,7 +2145,12 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             let reason = fields::reason(args.get("reason"), false)
                 .map_err(bad)?
                 .unwrap_or_else(|| "처음 설정에서 사용자가 문구를 보고 고른 기본 안의 규칙".into());
-            let have = setup_existing(c, who.user)?;
+            let (have, hand) = setup_existing(c, who.user)?;
+            if hand > 0 {
+                return Err(bad(format!(
+                    "틀 없이 쓴 안의 규칙이 {hand}개 있어 기본 규칙은 겹칠 수 있어요. 넣지 않았어요. 필요한 것만 pensieve_write 로 고치거나 더해 주세요"
+                )));
+            }
             let tx = c.unchecked_transaction()?;
             let mut created = vec![];
             let mut skipped = vec![];
