@@ -7,9 +7,14 @@ use donote_backend::bootstrap;
 use donote_backend::core::app::App;
 use donote_backend::core::{db, password};
 use donote_backend::params;
-use donote_backend::server;
+use donote_backend::{server, store};
+use futures_util::StreamExt;
 use serde_json::{Value, json};
+use std::time::Duration;
 use tokio::sync::watch;
+use tokio::time::timeout;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tower::ServiceExt;
 
 const MODERN: &str = "2026-07-28";
@@ -125,7 +130,7 @@ fn modern(method: &str, id: u32, params: Value) -> Value {
 }
 
 // DB 연결이 프로세스에 하나라 이 파일의 시험은 함수 하나로 이어서 본다
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn mcp_connects() {
     let dir = std::env::temp_dir().join(format!("donote-mcp-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -250,6 +255,7 @@ async fn mcp_connects() {
     let (status, body) = rpc(&app, &auth, list.clone()).await;
     assert_eq!(status, 200);
     assert_eq!(body["result"]["tools"][0]["name"], "pages_tree");
+    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 9);
     assert!(body["result"].get("resultType").is_none());
 
     // 요청마다 판을 싣는 클라이언트
@@ -337,6 +343,13 @@ async fn mcp_connects() {
     );
     let (_, body) = rpc(&app, &memory_auth, modern("tools/list", 11, json!({}))).await;
     assert_eq!(body["result"]["tools"][0]["name"], "pages_tree");
+    let names: Vec<&str> = body["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert!(!names.contains(&"pages_edit"), "{names:?}");
 
     // 쓰면 마지막 사용이 적힌다
     let (_, list) = api(&app, "GET", "/api/mcp/keys", &mine, None).await;
@@ -358,6 +371,8 @@ async fn mcp_connects() {
         assert_eq!(res.status(), 405);
         assert_eq!(res.headers()["allow"], "POST");
     }
+
+    page_tools(&app, &auth, &memory_auth, &mine, key_id).await;
 
     // 폐기한 키는 401 이고 목록에서 빠진다. 두 번 폐기하면 404
     let path = format!("/api/mcp/keys/{key_id}");
@@ -394,4 +409,384 @@ async fn mcp_connects() {
     for s in [&secret, &memory_secret] {
         assert!(!log.contains(&s[3..]), "{log}");
     }
+}
+
+/// 도구를 부른 결과. 오류면 Err 에 오류 본문
+async fn tool(
+    app: &Arc<App>,
+    auth: &[(&str, &str)],
+    name: &str,
+    args: Value,
+) -> Result<Value, Value> {
+    let call = modern("tools/call", 99, json!({ "name": name, "arguments": args }));
+    let (status, body) = rpc(app, auth, call).await;
+    assert_eq!(status, 200, "{body}");
+    let r = &body["result"];
+    assert!(r.is_object(), "{body}");
+    let text: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(text, r["structuredContent"]);
+    if r["isError"] == true {
+        Err(r["structuredContent"].clone())
+    } else {
+        Ok(r["structuredContent"].clone())
+    }
+}
+
+async fn ok(app: &Arc<App>, auth: &[(&str, &str)], name: &str, args: Value) -> Value {
+    match tool(app, auth, name, args).await {
+        Ok(v) => v,
+        Err(e) => panic!("{name}: {e}"),
+    }
+}
+
+async fn refused(app: &Arc<App>, auth: &[(&str, &str)], name: &str, args: Value) -> Value {
+    match tool(app, auth, name, args).await {
+        Ok(v) => panic!("{name} 가 되어 버림: {v}"),
+        Err(e) => e,
+    }
+}
+
+fn block<'a>(page: &'a Value, id: &str) -> &'a Value {
+    page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == id)
+        .unwrap_or_else(|| panic!("{id} 없음: {page}"))
+}
+
+fn texts(page: &Value) -> Vec<String> {
+    page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["c"][0].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+/// 마지막 커밋의 작성자와 메시지
+fn last_commit() -> (String, String) {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(store::repo().dir())
+        .args(["log", "-1", "--format=%an <%ae>%n%s", "main"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8(out.stdout).unwrap();
+    let (who, what) = text.trim().split_once('\n').unwrap();
+    (who.to_string(), what.to_string())
+}
+
+async fn page_tools(
+    app: &Arc<App>,
+    auth: &[(&str, &str)],
+    reader: &[(&str, &str)],
+    cookie: &str,
+    key_id: i64,
+) {
+    let me = db::get(
+        &db::conn(),
+        "SELECT id FROM users WHERE username = 'tester'",
+        &[],
+    )
+    .unwrap()
+    .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+
+    // 열린 화면에 알리는지 보려고 실제 포트로 소켓을 연다
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (_stop, rx) = watch::channel(false);
+    tokio::spawn(axum::serve(listener, server::router(app.clone(), rx)).into_future());
+    let url = format!("ws://127.0.0.1:{port}/api/socket?tab=tabmcp");
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().append("cookie", cookie.parse().unwrap());
+    let origin = format!("http://127.0.0.1:{port}");
+    req.headers_mut().append("origin", origin.parse().unwrap());
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+
+    // 안내에는 멘션에 쓰는 사용자와 키 주인이 있다
+    let guide = ok(app, auth, "pages_guide", json!({})).await;
+    assert!(guide["guide"].as_str().unwrap().contains("pages_edit"));
+    assert_eq!(guide["me"], me);
+    assert_eq!(guide["users"].as_array().unwrap().len(), 2);
+
+    // 새 페이지와 처음 블럭. 블럭 id 는 서버가 채운다
+    let made = ok(
+        app,
+        auth,
+        "pages_create",
+        json!({ "title": "MCP 시험", "blocks": [
+            { "t": "text", "c": ["첫 줄"] },
+            { "t": "check", "on": false, "c": ["할 일 하나"] }
+        ] }),
+    )
+    .await;
+    let page = made["page"].as_str().unwrap().to_string();
+    assert_eq!(made["added"].as_array().unwrap().len(), 2);
+    assert!(made["commit"].is_string());
+    let (who, what) = last_commit();
+    assert_eq!(who, "mcp <mcp@donote>");
+    assert_eq!(what, "노트북: pages_create MCP 시험");
+    let tree = ok(app, auth, "pages_tree", json!({})).await;
+    assert!(tree.to_string().contains(&page));
+
+    // 열린 화면에 바로 알린다
+    let told = loop {
+        let msg = timeout(Duration::from_secs(10), ws.next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        if let Message::Text(t) = msg
+            && t.as_str() != "{}"
+        {
+            break serde_json::from_str::<Value>(t.as_str()).unwrap();
+        }
+    };
+    assert_eq!(told["page"], page);
+
+    // 읽기는 블럭과 rev 를 주고 나눠 읽을 수 있다
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    assert_eq!(texts(&read), ["첫 줄", "할 일 하나"]);
+    assert_eq!(
+        (read["total"].clone(), read["next_offset"].clone()),
+        (json!(2), Value::Null)
+    );
+    let first = read["blocks"][0].clone();
+    assert!(first["rev"].is_string());
+    let part = ok(
+        app,
+        auth,
+        "pages_read",
+        json!({ "page": page, "offset": 1, "limit": 1 }),
+    )
+    .await;
+    assert_eq!(texts(&part), ["할 일 하나"]);
+    let part = ok(app, auth, "pages_read", json!({ "page": page, "limit": 1 })).await;
+    assert_eq!(part["next_offset"], 1);
+    let e = refused(app, auth, "pages_read", json!({ "page": "p_none" })).await;
+    assert!(e["error"].as_str().unwrap().contains("pages_tree"), "{e}");
+
+    let found = ok(app, auth, "pages_search", json!({ "query": "할 일" })).await;
+    assert_eq!(found["results"][0]["id"], page);
+
+    // 할 일 세 개를 끝에 차례로 더한다
+    let ops: Vec<Value> = (1..=3)
+        .map(|i| json!({ "op": "insert", "block": { "t": "check", "on": false, "c": [format!("더한 일 {i}")] } }))
+        .collect();
+    let done = ok(app, auth, "pages_edit", json!({ "page": page, "ops": ops })).await;
+    assert_eq!(done["added"].as_array().unwrap().len(), 3);
+    assert_eq!(done["revs"].as_object().unwrap().len(), 5);
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    assert_eq!(
+        texts(&read),
+        ["첫 줄", "할 일 하나", "더한 일 1", "더한 일 2", "더한 일 3"]
+    );
+    let (_, what) = last_commit();
+    assert_eq!(what, "노트북: pages_edit MCP 시험");
+
+    // 읽은 블럭을 그대로 고쳐 보낸다. rev 가 다르면 지금 블럭과 함께 거절한다
+    let mut edited = first.clone();
+    edited["c"] = json!(["고친 첫 줄"]);
+    let mut stale = edited.clone();
+    stale["rev"] = json!("0000");
+    let e = refused(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "set", "block": stale }] }),
+    )
+    .await;
+    assert!(e["error"].as_str().unwrap().contains("rev"), "{e}");
+    assert_eq!(
+        e["now"]["blocks"][first["id"].as_str().unwrap()]["c"],
+        json!(["첫 줄"])
+    );
+    ok(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "set", "block": edited }] }),
+    )
+    .await;
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    assert_eq!(texts(&read)[0], "고친 첫 줄");
+
+    // 검사기의 문장을 그대로 준다
+    let e = refused(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "insert", "block": { "t": "heading", "level": 9, "c": ["x"] } }] }),
+    )
+    .await;
+    let why = e["error"].as_str().unwrap();
+    assert!(why.contains("level"), "{why}");
+    let e = refused(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "move" }] }),
+    )
+    .await;
+    assert!(e["error"].as_str().unwrap().contains("pages_guide"), "{e}");
+
+    // 새 리마인더의 주인은 키 주인이다
+    let done = ok(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "insert", "block": { "t": "remind", "at": "2026-12-24T09:00", "c": ["선물"] } }] }),
+    )
+    .await;
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    let id = done["added"][0].as_str().unwrap();
+    assert_eq!(block(&read, id)["by"], me);
+
+    // 표를 만들고 칸과 행을 고친다
+    let cols = json!([
+        { "id": "c_what", "t": "content", "name": "내용" },
+        { "id": "c_cost", "t": "money", "name": "금액" }
+    ]);
+    let e = refused(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "table_create", "block": { "view": "calendar" }, "cols": cols }] }),
+    )
+    .await;
+    assert!(e["error"].as_str().unwrap().contains("일시"), "{e}");
+    let done = ok(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "table_create", "cols": cols, "rows": [
+            { "c_what": ["가위"], "c_cost": 3000 },
+            { "c_what": ["풀"] }
+        ] }] }),
+    )
+    .await;
+    let table = done["added"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|i| i.starts_with("t_"))
+        .unwrap()
+        .to_string();
+    assert!(done["tables"][&table].is_string());
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    let rows = read["tables"][&table]["rows"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 2);
+    let glue = rows[1]["id"].as_str().unwrap();
+    let cell = |was: Value| json!({ "page": page, "ops": [{ "op": "cell", "table": table, "row": glue, "col": "c_cost", "value": 500, "was": was }] });
+    let e = refused(app, auth, "pages_edit", cell(json!(100))).await;
+    assert!(e.get("now").is_some(), "{e}");
+    ok(app, auth, "pages_edit", cell(Value::Null)).await;
+    ok(
+        app,
+        auth,
+        "pages_edit",
+        json!({ "page": page, "ops": [{ "op": "table_create", "cols": cols, "rows": [] }, { "op": "row_insert", "table": table, "row": { "c_what": ["자"] } }] }),
+    )
+    .await;
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    let rows = &read["tables"][&table]["rows"];
+    assert_eq!(rows[1]["c_cost"], 500);
+    assert_eq!(rows[2]["c_what"], json!(["자"]));
+    assert_eq!(read["tables"].as_object().unwrap().len(), 2);
+    let part = ok(app, auth, "pages_read", json!({ "page": page, "limit": 1 })).await;
+    assert_eq!(part["tables"], json!({}));
+
+    // 아래 페이지를 만들고 맨 위로 꺼냈다가 되돌린다
+    let child = ok(
+        app,
+        auth,
+        "pages_create",
+        json!({ "title": "아래", "parent": page }),
+    )
+    .await;
+    let child = child["page"].as_str().unwrap().to_string();
+    let read = ok(app, auth, "pages_read", json!({ "page": page })).await;
+    assert!(
+        read["blocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["page"] == child)
+    );
+    ok(
+        app,
+        auth,
+        "pages_move",
+        json!({ "page": child, "parent": null }),
+    )
+    .await;
+    let read = ok(app, auth, "pages_read", json!({ "page": child })).await;
+    assert!(read["parent"].is_null());
+    ok(
+        app,
+        auth,
+        "pages_move",
+        json!({ "page": child, "parent": null, "after": null }),
+    )
+    .await;
+    let tree = ok(app, auth, "pages_tree", json!({})).await;
+    assert_eq!(tree["nodes"][0]["id"], child);
+    ok(
+        app,
+        auth,
+        "pages_move",
+        json!({ "page": child, "parent": page, "after": null }),
+    )
+    .await;
+    let read = ok(app, auth, "pages_read", json!({ "page": child })).await;
+    assert_eq!(read["parent"], page);
+
+    // 아래 페이지와 합쳐 열 개를 넘으면 지우지 않는다
+    let mut up = page.clone();
+    for i in 0..10 {
+        let made = ok(
+            app,
+            auth,
+            "pages_create",
+            json!({ "title": format!("깊이 {i}"), "parent": up }),
+        )
+        .await;
+        up = made["page"].as_str().unwrap().to_string();
+    }
+    let e = refused(app, auth, "pages_delete", json!({ "page": page })).await;
+    assert!(e["error"].as_str().unwrap().contains("10개"), "{e}");
+    let gone = ok(app, auth, "pages_delete", json!({ "page": up })).await;
+    assert_eq!(gone["changed"].as_array().unwrap().len(), 2);
+    let e = refused(app, auth, "pages_read", json!({ "page": up })).await;
+    assert!(e["error"].is_string());
+
+    // 읽기 키로는 쓰지 못한다
+    let call = modern(
+        "tools/call",
+        98,
+        json!({ "name": "pages_edit", "arguments": { "page": page, "ops": [] } }),
+    );
+    let (_, body) = rpc(app, reader, call).await;
+    assert_eq!(body["error"]["code"], -32602);
+    ok(app, reader, "pages_read", json!({ "page": page })).await;
+
+    // 쓰기 호출은 기록에 남는다
+    let rows = db::all(&db::conn(), "SELECT * FROM mcp_log ORDER BY id", &[]).unwrap();
+    assert!(
+        rows.iter()
+            .all(|r| r["key_id"] == key_id && r["user_id"] == me)
+    );
+    assert!(
+        rows.iter()
+            .any(|r| r["ok"] == 0 && r["tool"] == "pages_edit")
+    );
+    let made = rows.iter().find(|r| r["tool"] == "pages_create").unwrap();
+    assert_eq!(made["ok"], 1);
+    assert!(made["commit_id"].is_string());
+    assert!(made["pages"].as_str().unwrap().contains(&page));
+    assert!(!rows.iter().any(|r| r["tool"] == "pages_read"));
 }

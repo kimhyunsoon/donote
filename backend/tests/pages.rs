@@ -361,7 +361,6 @@ async fn blocks(c: &Client) {
         (json!("remove"), 400),
         (json!({ "op": "remove", "id": "b_2" }), 400),
         (json!({ "op": "remove", "rev": rev }), 400),
-        (json!({ "op": "insert", "block": text("b_x", "x") }), 400),
         (
             json!({ "op": "insert", "after": 1, "block": text("b_x", "x") }),
             400,

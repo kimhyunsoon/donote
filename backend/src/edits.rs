@@ -18,6 +18,18 @@ const TRIES: usize = 5;
 pub struct Saved {
     pub before: Arc<Snapshot>,
     pub after: Arc<Snapshot>,
+    /// 만든 커밋. 쌓인 편집으로 남겼거나 바뀐 것이 없으면 None
+    pub commit: Option<String>,
+}
+
+/// 남기는 방식
+pub enum Save {
+    /// 쌓인 편집으로 남기고 나중에 커밋한다
+    Pending,
+    /// 바로 커밋한다. 메시지는 바뀐 페이지의 제목이다
+    Commit,
+    /// 외부 AI 의 편집이라 바로 커밋한다. 메시지는 이 앞말 뒤에 바뀐 페이지의 제목이다
+    Mcp(String),
 }
 
 pub enum Outcome {
@@ -31,16 +43,17 @@ pub enum Outcome {
 }
 
 /// 묶음은 모두 저장되거나 모두 저장되지 않는다.
-/// 다른 페이지로 옮기는 묶음(`commit`)은 쌓인 편집과 섞지 않고 바로 커밋한다.
+/// 바로 커밋하는 묶음은 쌓인 편집과 섞지 않는다.
 /// 저장한 뒤 `tab` 을 뺀 화면에 알린다. `user` 는 고친 사용자다
 pub fn apply(
-    commit: bool,
+    save: &Save,
     tab: Option<&str>,
     user: Option<i64>,
     change: impl Fn(&mut Draft) -> Result<(), Refused>,
 ) -> Result<Outcome, Error> {
     let lock = store::write_lock();
     let known = store::known()?;
+    let commit = !matches!(save, Save::Pending);
     for _ in 0..TRIES {
         if commit {
             pending::flush(&lock)?;
@@ -68,15 +81,21 @@ pub fn apply(
         if !commit {
             pending::save(&lock, &next, &paths)?;
             tell(&now, &next, tab, user);
-            return Ok(saved(now, next));
+            return Ok(saved(now, next, None));
         }
         // 남긴 편집을 막 커밋했으므로 `now` 는 지금 커밋 그대로다
-        let message = pending::message(&now, &next);
+        let (author, message) = match save {
+            Save::Mcp(head) => (
+                Author::Mcp,
+                format!("{head} {}", pending::titles(&now, &next)),
+            ),
+            _ => (Author::Manual, pending::message(&now, &next)),
+        };
         let paths = next.differ_from(&now);
-        match store::repo().commit_changes(&next, &paths, Author::Manual, &message) {
-            Ok(_) => {
+        match store::repo().commit_changes(&next, &paths, author, &message) {
+            Ok(made) => {
                 tell(&now, &next, tab, user);
-                return Ok(saved(now, next));
+                return Ok(saved(now, next, made));
             }
             Err(Git::Stale) => continue,
             Err(e) => return Err(e.to_string().into()),
@@ -96,8 +115,12 @@ fn tell(before: &Snapshot, after: &Snapshot, tab: Option<&str>, user: Option<i64
     }
 }
 
-fn saved(before: Arc<Snapshot>, after: Arc<Snapshot>) -> Outcome {
-    Outcome::Saved(Box::new(Saved { before, after }))
+fn saved(before: Arc<Snapshot>, after: Arc<Snapshot>, commit: Option<String>) -> Outcome {
+    Outcome::Saved(Box::new(Saved {
+        before,
+        after,
+        commit,
+    }))
 }
 
 impl Outcome {

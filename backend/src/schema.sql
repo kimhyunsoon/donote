@@ -127,3 +127,16 @@ CREATE TABLE IF NOT EXISTS mcp_keys (
   revoked_at   TEXT
 );
 CREATE INDEX IF NOT EXISTS mcp_keys_user ON mcp_keys (user_id);
+
+-- 외부 AI 의 쓰기 호출. 화면에는 보이지 않고 90일 뒤 지운다
+CREATE TABLE IF NOT EXISTS mcp_log (
+  id         INTEGER PRIMARY KEY,
+  key_id     INTEGER NOT NULL,
+  user_id    INTEGER NOT NULL,
+  tool       TEXT NOT NULL,
+  pages      TEXT NOT NULL,             -- JSON [바뀐 페이지와 표 id]
+  commit_id  TEXT,                      -- 만든 커밋. 실패했거나 바뀐 것이 없으면 NULL
+  ok         INTEGER NOT NULL,
+  at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS mcp_log_at ON mcp_log (at);

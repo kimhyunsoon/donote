@@ -383,7 +383,6 @@ async fn rows(c: &Client) {
         row(json!(null), json!({ "id": "r_c", "c_cost": "1" })),
         row(json!(null), json!({ "id": "r_c", "c_none": 1 })),
         row(json!(1), json!({ "id": "r_c" })),
-        json!({ "op": "row_insert", "row": { "id": "r_c" }, "types": {} }),
     ] {
         c.refused(400, "invalid_request", json!([bad])).await;
     }

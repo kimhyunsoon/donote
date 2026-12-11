@@ -14,12 +14,15 @@ const BRANCH: &str = "refs/heads/main";
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Author {
     Manual,
+    /// 외부 AI 가 MCP 로 고친 것
+    Mcp,
 }
 
 impl Author {
     fn ident(self) -> &'static str {
         match self {
             Author::Manual => "manual <manual@donote>",
+            Author::Mcp => "mcp <mcp@donote>",
         }
     }
 }

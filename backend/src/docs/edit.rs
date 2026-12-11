@@ -8,7 +8,7 @@ use super::content::Target;
 use super::library::{Snapshot, head_rev, rev_of, with_rev};
 use super::page::{self, Page, owned};
 use super::paths::{self, Kind};
-use super::table::Table;
+use super::table::{self, Table};
 use super::{Object, id_of, table_edit};
 
 #[derive(Debug, PartialEq)]
@@ -144,7 +144,7 @@ impl<'a> Draft<'a> {
         let rev = || text("rev").ok_or_else(|| bad("rev"));
         let after = || m.get("after").ok_or_else(|| bad("after"));
         match text("op") {
-            Some("insert") => self.insert(page, after()?, m),
+            Some("insert") => self.insert(page, m.get("after"), m),
             Some("set") => {
                 let block =
                     page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
@@ -157,6 +157,7 @@ impl<'a> Draft<'a> {
                 self.send(page, id()?, to, m.get("after"))
             }
             Some("head") => self.head(page, rev()?, m),
+            Some("table_create") => self.create_table(page, m.get("after"), m),
             _ => Err(bad("op")),
         }
     }
@@ -202,8 +203,16 @@ impl<'a> Draft<'a> {
         Ok(())
     }
 
+    /// 놓을 자리. 적지 않으면 페이지 끝이다
+    fn place_or_end(&self, page: &str, after: Option<&Value>) -> Result<usize> {
+        match after {
+            Some(after) => self.place(page, after),
+            None => Ok(self.page(page).ok_or(Refused::Missing)?.blocks.len()),
+        }
+    }
+
     /// 같은 연산이 다시 와도 한 번만 넣는다
-    fn insert(&mut self, page: &str, after: &Value, m: &Object) -> Result<()> {
+    fn insert(&mut self, page: &str, after: Option<&Value>, m: &Object) -> Result<()> {
         let block = page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
         let id = id_of(&block).unwrap_or("").to_string();
         if let Some(home) = self.home(&id) {
@@ -213,9 +222,9 @@ impl<'a> Draft<'a> {
                 Err(self.changed(page, &[&id]))
             };
         }
-        let at = self.place(page, after)?;
+        let at = self.place_or_end(page, after)?;
         match owned(&block) {
-            Some(("table", _)) => return Err(bad("표는 여기서 만들 수 없어요")),
+            Some(("table", _)) => return Err(bad("표는 table_create 연산으로 만들어요")),
             Some((_, child)) => {
                 let new = m.get("page").and_then(Value::as_object);
                 let new = new.ok_or_else(|| bad("page"))?;
@@ -223,6 +232,47 @@ impl<'a> Draft<'a> {
             }
             None => {}
         }
+        self.page_mut(page)?.blocks.insert(at, block);
+        Ok(())
+    }
+
+    /// 표 블럭과 표 파일을 함께 만든다 `{block, cols, rows?}`. 같은 연산이 다시 와도 한 번만 만든다
+    fn create_table(&mut self, page: &str, after: Option<&Value>, m: &Object) -> Result<()> {
+        let block = page::one(m.get("block").unwrap_or(&Value::Null)).map_err(Refused::Bad)?;
+        let Some(("table", table)) = owned(&block) else {
+            return Err(bad("block 은 표 블럭이어야 해요"));
+        };
+        let (id, table) = (id_of(&block).unwrap_or("").to_string(), table.to_string());
+        if let Some(home) = self.home(&id) {
+            return if home == page && self.block(page, &id) == Some(&block) {
+                Ok(())
+            } else {
+                Err(self.changed(page, &[&id]))
+            };
+        }
+        if self.table(&table).is_some() || self.base.docs.contains_key(&paths::table(&table)) {
+            return Err(Refused::Changed(json!({ "table": table })));
+        }
+        let rows = match m.get("rows") {
+            None => vec![],
+            Some(Value::Array(a)) => a.clone(),
+            Some(_) => return Err(bad("rows 는 행의 목록이어야 해요")),
+        };
+        let head = json!({ "v": 1, "cols": m.get("cols").cloned().unwrap_or(Value::Null) });
+        let text: String = std::iter::once(&head)
+            .chain(&rows)
+            .map(|v| format!("{v}\n"))
+            .collect();
+        let made = table::parse(&text).map_err(|e| bad(e.join(" / ")))?;
+        let Some(made) = made.table().cloned() else {
+            return Err(bad("cols"));
+        };
+        if block.get("view").is_some_and(|v| v == "calendar") && !made.has_datetime() {
+            return Err(bad("캘린더 보기는 일시 열이 있는 표에만 쓸 수 있어요"));
+        }
+        let at = self.place_or_end(page, after)?;
+        self.tables_gone.remove(&table);
+        self.tables.insert(table, made);
         self.page_mut(page)?.blocks.insert(at, block);
         Ok(())
     }
@@ -399,6 +449,20 @@ impl<'a> Draft<'a> {
                 .retain(|b| owned(b) != Some(("page", id)));
         }
         self.drop_pages(id)
+    }
+
+    /// 이 페이지를 지우면 함께 지워지는 페이지와 표의 수
+    pub fn deleting(&self, id: &str) -> usize {
+        self.subtree(id)
+            .iter()
+            .map(|p| {
+                let blocks = self.page(p).map_or(&[][..], |p| &p.blocks);
+                1 + blocks
+                    .iter()
+                    .filter(|b| matches!(owned(b), Some(("table", _))))
+                    .count()
+            })
+            .sum()
     }
 
     fn subtree(&self, id: &str) -> Vec<String> {

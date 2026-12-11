@@ -265,8 +265,8 @@ pub fn flush(_lock: &Lock) -> Result<()> {
     }
 }
 
-/// 바뀐 페이지의 제목
-pub fn message(before: &Snapshot, after: &Snapshot) -> String {
+/// 바뀐 페이지의 제목. 둘 넘게 바뀌었으면 첫 제목 뒤에 나머지 개수를 붙인다
+pub fn titles(before: &Snapshot, after: &Snapshot) -> String {
     let mut titles: Vec<String> = vec![];
     for path in after.differ_from(before) {
         let title = after.title(&path).or_else(|| before.title(&path));
@@ -278,9 +278,17 @@ pub fn message(before: &Snapshot, after: &Snapshot) -> String {
         }
     }
     match titles.as_slice() {
-        [] => "고침".into(),
-        [one] => format!("{one}: 고침"),
-        [first, rest @ ..] => format!("{first} 외 {}: 고침", rest.len()),
+        [] => String::new(),
+        [one] => one.clone(),
+        [first, rest @ ..] => format!("{first} 외 {}", rest.len()),
+    }
+}
+
+/// 화면 편집의 커밋 메시지
+pub fn message(before: &Snapshot, after: &Snapshot) -> String {
+    match titles(before, after) {
+        t if t.is_empty() => "고침".into(),
+        t => format!("{t}: 고침"),
     }
 }
 
