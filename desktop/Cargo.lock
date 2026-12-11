@@ -855,6 +855,7 @@ dependencies = [
  "tauri-winrt-notification",
  "wayland-client",
  "wayland-protocols",
+ "webkit2gtk",
  "windows-sys 0.61.2",
  "zbus",
 ]

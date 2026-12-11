@@ -419,6 +419,7 @@ fn next_zoom(now: f64, step: i32) -> f64 {
 /// 주 창의 웹뷰에서 키를 지켜본다.
 /// 붙여 넣기 키(Ctrl+V, Ctrl+Shift+V, Shift+Insert)는 때만 남기고 웹뷰가 그대로 받는다.
 /// Ctrl+W 는 X 와 같이 창을 숨긴다.
+/// Ctrl+R 과 F5 는 다시 읽고, Ctrl+Shift+R 과 Ctrl+F5 는 캐시를 거치지 않고 다시 읽는다. WebKitGTK 에는 이 키가 없다.
 /// 배율 키(Ctrl 과 +, -, 0)는 여기서 배율을 바꾸고 기억한다. 페이지에 배율 권한을 주지 않으려고 껍데기가 맡는다.
 pub fn watch_keys(window: &tauri::WebviewWindow) {
     let app = window.app_handle().clone();
@@ -427,12 +428,21 @@ pub fn watch_keys(window: &tauri::WebviewWindow) {
     let zoom = std::sync::Arc::new(Mutex::new(start));
     let target = window.clone();
     let _ = window.with_webview(move |webview| {
-        webview.inner().connect_key_press_event(move |_, event| {
+        webview.inner().connect_key_press_event(move |view, event| {
             use gtk::gdk::keys::constants as key;
+            use webkit2gtk::WebViewExt as _;
             let state = event.state();
             let ctrl = state.contains(gtk::gdk::ModifierType::CONTROL_MASK);
             let shift = state.contains(gtk::gdk::ModifierType::SHIFT_MASK);
             let k = event.keyval();
+            if k == key::F5 || (ctrl && (k == key::r || k == key::R)) {
+                if (ctrl && k == key::F5) || (ctrl && shift) {
+                    view.reload_bypass_cache();
+                } else {
+                    view.reload();
+                }
+                return gtk::glib::Propagation::Stop;
+            }
             if (ctrl && (k == key::v || k == key::V)) || (shift && k == key::Insert) {
                 if let Ok(mut at) = PASTED.lock() {
                     *at = Some(Instant::now());
