@@ -143,6 +143,21 @@ fn memory_ids(text: &str) -> Vec<String> {
     out
 }
 
+/// 후보를 겪은 날 중 `since_day` 부터인 날 수. 날짜가 적힌 출처가 없으면 만든 날
+fn times(row: &Row, since_day: &str) -> i64 {
+    let mut days: HashSet<String> = parsed(row, "sources")
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x["at"].as_str())
+        .map(|d| d.chars().take(10).collect())
+        .collect();
+    if days.is_empty() {
+        days.insert(text(row, "created_at").chars().take(10).collect());
+    }
+    days.iter().filter(|d| d.as_str() >= since_day).count() as i64
+}
+
 /// 기간 안의 읽기 기록과 바로잡기 후보를 모은 쓰임 신호
 pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let days = args
@@ -256,18 +271,32 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let mut corrections = 0;
     for e in &entries {
         let keys: Vec<String> = serde_json::from_value(parsed(e, "keys")).unwrap_or_default();
-        if !keys.iter().any(|k| k == CORRECT_KEY) || text(e, "created_at") < since_day.as_str() {
+        let candidate = text(e, "kind") == "case"
+            && keys.iter().any(|k| k == CORRECT_KEY)
+            && keys.iter().any(|k| k == store::IMPROVE_KEY);
+        if !candidate {
             continue;
         }
-        corrections += 1;
+        // 같은 일을 다시 겪으면 후보를 새로 쓰지 않고 출처를 더하므로 기간 안의 출처 날짜마다 한 번으로 센다
+        let n = times(e, &since_day);
+        if n == 0 {
+            continue;
+        }
+        corrections += n;
         let stage = STAGES
             .iter()
             .find(|s| keys.iter().any(|k| k == *s))
             .copied()
             .unwrap_or("(없음)");
-        *stages.entry(stage).or_default() += 1;
+        *stages.entry(stage).or_default() += n;
         let id = text(e, "id");
-        let mut targets = memory_ids(&body::plain(&body::load(db::text(e, "body"))));
+        let blocks = body::load(db::text(e, "body"));
+        let mut targets = body::memories(&blocks);
+        for t in memory_ids(&body::plain(&blocks)) {
+            if !targets.contains(&t) {
+                targets.push(t);
+            }
+        }
         let linked = db::all(
             c,
             "SELECT src, dst FROM pv_links WHERE (src = ?1 OR dst = ?1) AND rel = 'related' AND retired_at IS NULL",
@@ -284,7 +313,7 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             }
         }
         for t in targets.into_iter().filter(|t| t != id) {
-            *about.entry(t).or_default() += 1;
+            *about.entry(t).or_default() += n;
         }
     }
 

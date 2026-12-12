@@ -1931,6 +1931,17 @@ async fn pensieve_tools() {
     tool(&app, w, "pensieve_write", json!({ "kind": "case", "subtype": "decision", "title": "바로잡기 시험 후보", "areas": ["tools"], "keys": ["pensieve-개선", "바로잡기", "따르기", "correction"], "sources": conv(), "basis": "ai", "body": body::of_text(&format!("{used} 를 보고도 어김")) }))
         .await
         .unwrap();
+    // 같은 일을 다른 날 다시 겪으면 출처 날짜마다 센다. 기억 조각으로 적은 id 도 센다
+    let yesterday = (pensieve::today() - chrono::Days::new(1))
+        .format("%Y-%m-%d")
+        .to_string();
+    tool(&app, w, "pensieve_write", json!({ "kind": "case", "subtype": "decision", "title": "떠올리기 시험 후보", "areas": ["tools"], "keys": ["pensieve-개선", "바로잡기", "떠올리기", "recall"], "sources": [{ "kind": "conversation", "at": yesterday }, { "kind": "conversation", "at": "2020-01-01" }, { "kind": "conversation" }], "basis": "ai", "body": [{ "t": "text", "c": [{ "memory": used }, " 가 맥락에 없었음"] }] }))
+        .await
+        .unwrap();
+    // 후보가 아닌 규칙은 같은 낱말이 있어도 세지 않는다
+    tool(&app, w, "pensieve_write", json!({ "kind": "rule", "subtype": "default", "title": "바로잡기 낱말이 든 규칙", "areas": ["tools"], "keys": ["pensieve-개선", "바로잡기", "correction"], "sources": conv(), "basis": "ai", "body": body::of_text(&format!("{used} 와 무관")) }))
+        .await
+        .unwrap();
     tool(
         &app,
         r,
@@ -1987,11 +1998,12 @@ async fn pensieve_tools() {
         u["unread"]["start_only"]["rule"].as_i64().unwrap() > 0,
         "{u}"
     );
-    assert_eq!(u["corrections"]["n"], 1);
+    assert_eq!(u["corrections"]["n"], 3, "{u}");
     assert_eq!(u["corrections"]["by_stage"]["따르기"], 1);
+    assert_eq!(u["corrections"]["by_stage"]["떠올리기"], 2);
     assert_eq!(
         u["corrections"]["by_memory"][0],
-        json!({ "id": used, "n": 1 })
+        json!({ "id": used, "n": 3 })
     );
     // 다른 계정의 기록은 보이지 않는다
     let theirs_u = tool(&app, tw, "pensieve_usage", json!({})).await.unwrap();
