@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 use crate::core::db;
 use crate::mcp::keys::{Key, Scope};
 use crate::mcp::pages::{Fail, Out};
+use crate::pensieve::reads::{self, Read};
 use crate::pensieve::store::{self, Error, Who};
 use crate::pensieve::{AREAS, KINDS, today};
 
@@ -52,6 +53,18 @@ pub fn guide(key: &Key, args: &Value) -> Out {
     with(key, |c, who, today| {
         let rules = store::house_rules(c, who, today)?;
         let mut start = store::start(c, who, cwd, today)?;
+        reads::record(
+            c,
+            who,
+            &Read {
+                tool: "pensieve_guide",
+                args: reads::picked(args, &["cwd", "brief"]),
+                words: 0,
+                ids: start_ids(&rules, &start),
+                total: None,
+                full: None,
+            },
+        );
         if start["setup"] == "offer" && !writable {
             start["setup"] = json!("offer_read");
         }
@@ -84,12 +97,50 @@ pub fn guide(key: &Key, args: &Value) -> Out {
     })
 }
 
+/// 시작 묶음에 실린 기억: 안의 규칙, 전역 규칙, 맞은 프로젝트와 그 안의 것
+fn start_ids(rules: &[Value], start: &Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut add = |v: &Value| {
+        if let Some(id) = v["id"].as_str() {
+            out.push(id.to_string());
+        }
+    };
+    rules.iter().for_each(&mut add);
+    let list = |k: &str| start[k].as_array().cloned().unwrap_or_default();
+    list("global").iter().for_each(&mut add);
+    for p in list("projects") {
+        add(&p);
+        p["items"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .for_each(&mut add);
+    }
+    out
+}
+
 fn write_guide(key: &Key) -> Out {
     with(key, |c, who, today| {
         let rules: Vec<Value> = store::house_rules(c, who, today)?
             .into_iter()
             .filter(|r| r["phase"] == store::PHASE_WRITE)
             .collect();
+        let ids = rules
+            .iter()
+            .filter_map(|r| r["id"].as_str().map(String::from))
+            .collect();
+        reads::record(
+            c,
+            who,
+            &Read {
+                tool: "pensieve_guide",
+                args: json!({ "topic": store::PHASE_WRITE }),
+                words: 0,
+                ids,
+                total: None,
+                full: None,
+            },
+        );
         Ok(json!({
             "guide": WRITE_GUIDE,
             "today": today.format("%Y-%m-%d").to_string(),
@@ -105,24 +156,98 @@ pub fn setup(key: &Key, args: &Value) -> Out {
     with(key, |c, who, today| store::setup(c, who, args, today))
 }
 
+/// 결과에 나온 기억 id. 같은 것은 한 번
+fn found_ids(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(id)) = m.get("id")
+                && id.starts_with("m_")
+                && !out.contains(id)
+            {
+                out.push(id.clone());
+            }
+            m.values().for_each(|x| found_ids(x, out));
+        }
+        Value::Array(a) => a.iter().for_each(|x| found_ids(x, out)),
+        _ => {}
+    }
+}
+
+/// 읽기 도구를 부르고 성공하면 읽기 기록에 남긴다
+fn reading(
+    key: &Key,
+    tool: &'static str,
+    args: &Value,
+    fields: &[&str],
+    f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<Value>,
+) -> Out {
+    with(key, |c, who, today| {
+        let v = f(c, who, today)?;
+        let mut ids = vec![];
+        match tool {
+            "pensieve_get" => ids.extend(v["id"].as_str().map(String::from)),
+            "pensieve_search" | "pensieve_due" => found_ids(&v["results"], &mut ids),
+            _ => found_ids(&v, &mut ids),
+        }
+        let words = if tool == "pensieve_search" {
+            args.get("query")
+                .and_then(Value::as_str)
+                .map_or(0, |q| q.split_whitespace().count() as i64)
+        } else {
+            0
+        };
+        reads::record(
+            c,
+            who,
+            &Read {
+                tool,
+                args: reads::picked(args, fields),
+                words,
+                ids,
+                total: v["total"].as_i64(),
+                full: v["all_words"].as_i64(),
+            },
+        );
+        Ok(v)
+    })
+}
+
 pub fn search(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::search(c, who, args, today))
+    let fields = ["query", "kind", "area", "key", "project", "status"];
+    reading(key, "pensieve_search", args, &fields, |c, who, today| {
+        store::search(c, who, args, today)
+    })
 }
 
 pub fn get(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::get(c, who, args, today))
+    reading(key, "pensieve_get", args, &["id"], |c, who, today| {
+        store::get(c, who, args, today)
+    })
 }
 
-pub fn projects(key: &Key, _args: &Value) -> Out {
-    with(key, store::projects)
+pub fn projects(key: &Key, args: &Value) -> Out {
+    reading(key, "pensieve_projects", args, &[], store::projects)
 }
 
 pub fn impact(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::impact(c, who, args, today))
+    reading(key, "pensieve_impact", args, &["id"], |c, who, today| {
+        store::impact(c, who, args, today)
+    })
 }
 
 pub fn due(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::due(c, who, args, today))
+    reading(
+        key,
+        "pensieve_due",
+        args,
+        &["within_days"],
+        |c, who, today| store::due(c, who, args, today),
+    )
+}
+
+/// 쓰임 신호. 자기 호출은 읽기 기록에 남기지 않는다
+pub fn usage(key: &Key, args: &Value) -> Out {
+    with(key, |c, who, today| reads::usage(c, who, args, today))
 }
 
 /// 목록이나 객체 칸을 JSON 글로 감싸 보내는 클라이언트가 있어, 그 글이 같은 꼴의 JSON 이면 풀어서 받는다.

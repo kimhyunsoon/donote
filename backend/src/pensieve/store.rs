@@ -257,7 +257,7 @@ fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
 }
 
 /// 다른 끝의 짧은 모양
-fn brief(row: &Row, today: NaiveDate) -> Value {
+pub(super) fn brief(row: &Row, today: NaiveDate) -> Value {
     let mut v = json!({
         "id": s(row, "id"),
         "kind": s(row, "kind"),

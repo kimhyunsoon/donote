@@ -388,6 +388,21 @@ const TOOLS: &[Tool] = &[
         },
     },
     Tool {
+        name: "pensieve_usage",
+        scope: Scope::PensieveRead,
+        writes: false,
+        run: pensieve::usage,
+        spec: || {
+            spec(
+                "pensieve_usage",
+                "쓰임 신호",
+                "최근 days 일(기본 7)의 Pensieve 읽기 기록과 바로잡기 후보를 모은 것: 세션(안내 호출) 수와 세션당 찾기, 낱말이 모두 맞은 것이 없던 찾기와 그 질의, 많이 열리고 찾아진 기억, 한 번도 찾아지거나 열리지 않은 기억(시작 묶음에만 실린 것과 어디에도 없던 것), key 바로잡기 후보의 단계와 대상 기억. 'Pensieve 정리' 와 개선을 제안할 때 근거로 본다.",
+                json!({ "days": { "type": "integer", "minimum": 1, "maximum": 90 } }),
+                true,
+            )
+        },
+    },
+    Tool {
         name: "pensieve_cursor",
         scope: Scope::PensieveRead,
         writes: false,

@@ -2,6 +2,7 @@
 //! 페이지 저장소와 따로 DB 에 두고, 모든 질의는 키 주인의 것만 본다
 pub mod body;
 pub mod fields;
+pub mod reads;
 pub mod secret;
 pub mod store;
 

@@ -190,6 +190,21 @@ CREATE TABLE IF NOT EXISTS pv_history (
 );
 CREATE INDEX IF NOT EXISTS pv_history_entry ON pv_history (entry_id, id);
 
+-- Pensieve 읽기 도구 호출. 쓰임 신호(무엇이 읽혔고 어떤 찾기가 빗나갔는지)로 보고 90일 뒤 지운다
+CREATE TABLE IF NOT EXISTS pv_reads (
+  id      INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  key_id  INTEGER,
+  tool    TEXT NOT NULL,
+  args    TEXT NOT NULL DEFAULT '{}',     -- JSON. 남길 인자만 짧게
+  words   INTEGER NOT NULL DEFAULT 0,     -- 찾기 낱말 수
+  ids     TEXT NOT NULL DEFAULT '[]',     -- JSON [돌려준 기억 id]
+  total   INTEGER,                        -- 찾기의 맞은 수
+  full    INTEGER,                        -- 찾기에서 낱말이 모두 맞은 수
+  at      TEXT NOT NULL                   -- 한국 시각
+);
+CREATE INDEX IF NOT EXISTS pv_reads_user ON pv_reads (user_id, at);
+
 -- Pensieve 처음 설정. 줄이 없으면 아직 묻지 않았다
 CREATE TABLE IF NOT EXISTS pv_setup (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,

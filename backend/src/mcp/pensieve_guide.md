@@ -15,6 +15,7 @@
 - `pensieve_projects` 는 프로젝트마다 기술, 따르는 규칙, 열린 경보.
 - `pensieve_impact` 는 경보(또는 기술)가 닿는 프로젝트. rank 1 같은 패턴 확인, 2 같은 기술 사용. found_in 과 affects(fixed) 도 함께 보인다.
 - `pensieve_due` 는 기한 지난 것(within_days 로 곧 닿는 것까지).
+- `pensieve_usage` 는 최근 days 일의 쓰임 신호(세션당 찾기, 빗나간 찾기, 많이 읽힌 기억과 읽히지 않은 기억, 바로잡기 후보). 'Pensieve 정리' 와 개선 제안의 근거로 본다.
 - `pensieve_cursor`, `pensieve_cursor_set` 은 슬랙 채널 같은 출처의 마지막으로 읽은 지점(예: source `slack:<워크스페이스>/<채널>`, at 은 마지막 메시지 ts).
 
 ## 지킬 것

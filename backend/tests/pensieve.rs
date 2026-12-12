@@ -569,6 +569,7 @@ async fn pensieve_tools() {
             "pensieve_projects",
             "pensieve_impact",
             "pensieve_due",
+            "pensieve_usage",
             "pensieve_cursor"
         ]
     );
@@ -1915,6 +1916,87 @@ async fn pensieve_tools() {
         log.iter()
             .any(|l| l["ok"] == 1 && l["pages"].as_str().unwrap().contains(&rule))
     );
+
+    // 읽기 도구는 읽기 기록에 남고 pensieve_usage 가 쓰임 신호로 모은다
+    db::run(&db::conn(), "DELETE FROM pv_reads", params![]).unwrap();
+    let made = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "kind": "rule", "subtype": "default", "title": "쓰임 신호 시험 규칙", "areas": ["dev"], "keys": ["쓰임신호", "usage", "시험"], "sources": conv(), "basis": "ai", "body": body::of_text("쓰임 신호 시험") }),
+    )
+    .await
+    .unwrap();
+    let used = made["id"].as_str().unwrap().to_string();
+    tool(&app, w, "pensieve_write", json!({ "kind": "case", "subtype": "decision", "title": "바로잡기 시험 후보", "areas": ["tools"], "keys": ["pensieve-개선", "바로잡기", "따르기", "correction"], "sources": conv(), "basis": "ai", "body": body::of_text(&format!("{used} 를 보고도 어김")) }))
+        .await
+        .unwrap();
+    tool(
+        &app,
+        r,
+        "pensieve_guide",
+        json!({ "cwd": "~/nowhere", "brief": true }),
+    )
+    .await
+    .unwrap();
+    tool(&app, r, "pensieve_search", json!({ "query": "쓰임신호" }))
+        .await
+        .unwrap();
+    tool(
+        &app,
+        r,
+        "pensieve_search",
+        json!({ "query": "없는낱말가나다 zzqq" }),
+    )
+    .await
+    .unwrap();
+    tool(&app, r, "pensieve_search", json!({ "key": "쓰임신호" }))
+        .await
+        .unwrap();
+    tool(&app, r, "pensieve_get", json!({ "id": used }))
+        .await
+        .unwrap();
+    assert!(!err(tool(&app, r, "pensieve_get", json!({ "id": "m_zzzzzzzz" })).await).is_empty());
+    let u = tool(&app, r, "pensieve_usage", json!({})).await.unwrap();
+    assert_eq!(u["days"], 7);
+    assert_eq!(u["calls"]["pensieve_search"], 3);
+    assert_eq!(u["calls"]["pensieve_get"], 1, "실패한 호출은 남기지 않는다");
+    assert!(u["calls"].get("pensieve_usage").is_none(), "{u}");
+    assert_eq!(u["sessions"]["n"], 1);
+    assert_eq!(u["sessions"]["by_cwd"]["~/nowhere"], 1);
+    assert_eq!(u["sessions"]["searches_per_session"], 2);
+    assert_eq!(u["searches"]["n"], 2);
+    assert_eq!(u["searches"]["filter_only"], 1);
+    assert_eq!(u["searches"]["zero"], 1);
+    assert_eq!(u["searches"]["no_full_match"], 1);
+    assert_eq!(
+        u["searches"]["missed"][0]["args"]["query"],
+        "없는낱말가나다 zzqq"
+    );
+    assert_eq!(u["opened"][0], json!({ "id": used, "n": 1 }));
+    assert!(
+        u["found"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["id"] == used)
+    );
+    let untouched = u["unread"]["untouched_list"].as_array().unwrap();
+    assert!(!untouched.iter().any(|x| x["id"] == used), "{u}");
+    assert!(
+        u["unread"]["start_only"]["rule"].as_i64().unwrap() > 0,
+        "{u}"
+    );
+    assert_eq!(u["corrections"]["n"], 1);
+    assert_eq!(u["corrections"]["by_stage"]["따르기"], 1);
+    assert_eq!(
+        u["corrections"]["by_memory"][0],
+        json!({ "id": used, "n": 1 })
+    );
+    // 다른 계정의 기록은 보이지 않는다
+    let theirs_u = tool(&app, tw, "pensieve_usage", json!({})).await.unwrap();
+    assert_eq!(theirs_u["sessions"]["n"], 0);
+    assert_eq!(theirs_u["corrections"]["n"], 0);
 
     // 내보내기 저장소를 잃어도 원격의 끝을 부모로 이어 쌓는다
     std::fs::remove_dir_all(dir.join("data/pensieve-backup")).unwrap();
