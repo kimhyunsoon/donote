@@ -305,7 +305,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(out.stdout).unwrap().trim().to_string()
 }
 
-/// 처음 설정: 제안, 문구 보기, 넣기, 거절. `mine_w` 는 안의 규칙이 없는 계정의 쓰기 키
+/// 처음 설정: 제안, 붙일 글 보기, 마치기, 거절. `mine_w` 는 안의 규칙이 없는 계정의 쓰기 키
 async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     for name in ["fresh", "nope"] {
         db::run(
@@ -360,29 +360,19 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     .await;
     assert_eq!(v["error"]["code"], -32602, "읽기 키에는 설정 도구가 없다");
 
-    // preview 는 쓰지 않는다
+    // preview 는 AI 도구에 붙일 글만 보이고 쓰지 않는다
     let pv = tool(app, fw, "pensieve_setup", json!({ "action": "preview" }))
         .await
         .unwrap();
-    let keys: Vec<&str> = pv["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["key"].as_str().unwrap())
-        .collect();
-    assert_eq!(keys.len(), 11);
-    assert!(
-        pv["rules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|r| r["exists"] == false)
-    );
+    assert!(pv.get("rules").is_none(), "기본 규칙은 보이지 않는다: {pv}");
+    assert!(pv.get("hand_made").is_none());
+    assert!(pv["note"].as_str().unwrap().contains("전체 계층"));
     let allow = pv["claude_code"]["allow"].to_string();
     assert!(allow.contains("pensieve_write"));
     for no in ["pensieve_retire", "pensieve_forget", "pensieve_setup"] {
         assert!(!allow.contains(no), "{no} 는 허용 목록에 넣지 않는다");
     }
+    assert!(pv["claude_code"]["claude_md"].is_string());
     assert!(pv["claude_ai"].is_string());
     let count = |user: &str| {
         db::all(
@@ -395,26 +385,7 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     };
     assert_eq!(count("fresh"), 0);
 
-    // 잘못된 pick 은 아무것도 넣지 않는다
-    let e = err(tool(
-        app,
-        fw,
-        "pensieve_setup",
-        json!({ "action": "apply", "pick": ["d1", "x"] }),
-    )
-    .await);
-    assert!(e.contains("pick"), "{e}");
-    let e = err(tool(
-        app,
-        fw,
-        "pensieve_setup",
-        json!({ "action": "apply", "pick": [] }),
-    )
-    .await);
-    assert!(e.contains("pick"), "{e}");
-    assert_eq!(count("fresh"), 0);
-
-    // 고른 것만 넣고, 다시 넣으면 있는 것은 건너뛴다
+    // apply 는 규칙을 복사하지 않고 마친 것으로만 적는다. pick 은 쓰지 않는다
     let done = tool(
         app,
         fw,
@@ -424,59 +395,20 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
     .await
     .unwrap();
     assert_eq!(done["state"], "done");
-    assert_eq!(done["created"].as_array().unwrap().len(), 2);
-    assert_eq!(done["changed"].as_array().unwrap().len(), 2);
-    let id = done["created"][0]["id"].as_str().unwrap().to_string();
-    let got = tool(app, fw, "pensieve_get", json!({ "id": id }))
-        .await
-        .unwrap();
-    assert_eq!(got["kind"], "rule");
-    assert_eq!(got["subtype"], "must");
-    assert_eq!(got["basis"], "user");
-    assert_eq!(got["keys"][0], "pensieve");
-    assert_eq!(got["props"]["setup"], "d1");
-    assert_eq!(got["sources"][0]["kind"], "user");
-    let due = pensieve::after_days(pensieve::today(), 365);
-    assert_eq!(got["review_due"], due);
-    assert_eq!(got["history"][0]["action"], "create");
+    assert_eq!(done["changed"], json!([]));
+    let note = done["note"].as_str().unwrap();
+    assert!(
+        note.starts_with(store::SETUP_APPLIED) && note.contains("pick"),
+        "{note}"
+    );
+    assert_eq!(count("fresh"), 0);
     let again = tool(app, fw, "pensieve_setup", json!({ "action": "apply" }))
         .await
         .unwrap();
-    assert_eq!(again["created"].as_array().unwrap().len(), 9);
-    assert_eq!(again["skipped"], json!(["d1", "d7"]));
-    assert_eq!(count("fresh"), 11);
-    // 같은 때 넣은 안의 규칙은 넣은 차례대로 보인다
-    let g = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
-    let titles: Vec<&str> = g["rules"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["title"].as_str().unwrap())
-        .collect();
-    assert!(titles[0].starts_with("Pensieve 읽기"), "{titles:?}");
-    assert!(titles[1].contains("권한을 넓히면"), "{titles:?}");
-    assert!(titles[2].starts_with("Pensieve 쓰는 때"), "{titles:?}");
-    let pv = tool(app, fw, "pensieve_setup", json!({ "action": "preview" }))
-        .await
-        .unwrap();
-    assert!(
-        pv["rules"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|r| r["exists"] == true)
-    );
+    assert_eq!(again["note"], store::SETUP_APPLIED);
+    assert_eq!(count("fresh"), 0);
 
-    // 설정을 마치면 제안도 안내 줄도 없다. 규칙을 다 내려도 다시 묻지 않는다
-    let full = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
-    assert_eq!(full["rules"].as_array().unwrap().len(), 11);
-    assert!(full.get("setup").is_none());
-    db::run(
-        &db::conn(),
-        "UPDATE pv_entries SET status = 'retired' WHERE user_id = (SELECT id FROM users WHERE username = 'fresh')",
-        params![],
-    )
-    .unwrap();
+    // 설정을 마치면 제안도 안내 줄도 없다
     let full = tool(app, fw, "pensieve_guide", json!({})).await.unwrap();
     assert!(full.get("setup").is_none());
     let note = raw(app, fw, "server/discover", json!({})).await["result"]["instructions"]
@@ -901,15 +833,6 @@ async fn pensieve_tools() {
     assert!(
         guide.get("setup").is_none(),
         "안의 규칙이 있으면 묻지 않는다"
-    );
-    let pv = tool(&app, w, "pensieve_setup", json!({ "action": "preview" }))
-        .await
-        .unwrap();
-    assert_eq!(pv["hand_made"], 1);
-    let e = err(tool(&app, w, "pensieve_setup", json!({ "action": "apply" })).await);
-    assert!(
-        e.contains("겹칠 수"),
-        "손으로 쓴 안의 규칙이 있으면 넣지 않는다: {e}"
     );
 
     // 할 일: 발견된 곳과 영향 받는 곳
@@ -1854,8 +1777,6 @@ async fn pensieve_tools() {
             "u2/entries.jsonl",
             "u2/history.jsonl",
             "u2/proposals.jsonl",
-            "u3/entries.jsonl",
-            "u3/history.jsonl",
             "u3/setup.jsonl",
             "u4/setup.jsonl"
         ]

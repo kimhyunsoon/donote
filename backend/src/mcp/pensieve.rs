@@ -151,9 +151,9 @@ fn write_guide(key: &Key) -> Out {
     })
 }
 
-/// 처음 설정: 기본 안의 규칙 문구 보기, 고른 것 넣기, 하지 않기
+/// 처음 설정: AI 도구에 붙일 글 보기, 마친 것 적기, 하지 않기
 pub fn setup(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::setup(c, who, args, today))
+    with(key, |c, who, _| store::setup(c, who, args))
 }
 
 /// 결과에 나온 기억 id. 같은 것은 한 번

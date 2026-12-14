@@ -549,7 +549,132 @@ async fn pensieve_layer() {
     assert!(files[&format!("{dir_b}/off.jsonl")].contains(&direct));
     let props = &files[&format!("{dir_b}/proposals.jsonl")];
     assert_eq!(props.lines().count(), 6, "{props}");
+
+    start_bundle(boss, &all_house);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// 시작 묶음 글
+fn bundle(user: i64) -> String {
+    let c = db::conn();
+    let house = store::house_rules(&c, who(user), today()).ok().unwrap();
+    let start = ok(store::start(&c, who(user), None, today()));
+    store::start_text(&house, &start, None, today())
+}
+
+/// 이 id 가 실린 줄
+fn line_of<'a>(text: &'a str, id: &str) -> Option<&'a str> {
+    text.lines().find(|l| l.contains(&format!("({id})")))
+}
+
+/// 주인, 다른 계정, 끈 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
+fn start_bundle(boss: i64, all_house: &str) {
+    let carol = user("carol");
+    let dan = user("dan");
+    let kw = json!(["묶음시험", "bundle", "시험"]);
+    let late = rule(boss, "묶음시험 기한 지난 전체 규칙", kw.clone());
+    to_all(&late);
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET review_due = '2020-01-01' WHERE id = ?",
+        params![&late],
+    )
+    .unwrap();
+    db::run(
+        &db::conn(),
+        "INSERT INTO pv_off (user_id, entry_id, proposal, at) VALUES (?, ?, 'p_test2', '2026-12-14 10:00')",
+        params![dan, &late],
+    )
+    .unwrap();
+    ok(store::setup(
+        &db::conn(),
+        who(boss),
+        &json!({ "action": "decline" }),
+    ));
+    ok(store::setup(
+        &db::conn(),
+        who(dan),
+        &json!({ "action": "apply" }),
+    ));
+
+    let (tb, tc, td) = (bundle(boss), bundle(carol), bundle(dan));
+    for t in [&tb, &tc, &td] {
+        let l = line_of(t, all_house).expect("전체 안의 규칙이 있다");
+        assert!(l.starts_with("- [전체] 계층시험"), "{l}");
+        assert!(t.contains("[전체] 는 모든 계정이"), "{t}");
+    }
+    // 기한 지남은 주인에게만
+    let lb = line_of(&tb, &late).expect("주인 묶음에 있다");
+    assert!(
+        lb.contains("기한 지남") && lb.contains("[전체] 묶음시험"),
+        "{lb}"
+    );
+    assert!(tb.contains("기한 지난 기억 1개"), "{tb}");
+    let lc = line_of(&tc, &late).expect("다른 계정 묶음에 있다");
+    assert!(
+        !lc.contains("기한 지남") && lc.contains("[전체] 묶음시험"),
+        "{lc}"
+    );
+    assert!(!tc.contains("기한 지난 기억"), "{tc}");
+    assert!(line_of(&td, &late).is_none(), "끈 계정에는 없다: {td}");
+    // 찾기, get 도 같다
+    let st = |u: i64| {
+        ok(store::get(
+            &db::conn(),
+            who(u),
+            &json!({ "id": late }),
+            today(),
+        ))["status"]
+            .clone()
+    };
+    assert_eq!(st(boss), "overdue");
+    assert_eq!(st(carol), "valid");
+    let overdue = |u: i64| {
+        ok(store::search(
+            &db::conn(),
+            who(u),
+            &json!({ "query": "묶음시험", "status": "overdue" }),
+            today(),
+        ))["results"]
+            .to_string()
+    };
+    assert!(overdue(boss).contains(&late));
+    assert!(!overdue(carol).contains(&late));
+    // 처음 설정: 묻지 않은 계정은 전체 안의 규칙이 있어도 제안, 거절한 계정은 한 줄, 마친 계정은 없음
+    assert!(tc.contains(store::SETUP_OFFER), "{tc}");
+    assert!(tb.contains(store::SETUP_DECLINED_LINE) && !tb.contains("(제안)"));
+    assert!(!td.contains("## 처음 설정") && !td.contains(store::SETUP_DECLINED_LINE));
+    assert!(store::setup_pending(&db::conn(), carol).ok().unwrap());
+    assert!(!store::setup_pending(&db::conn(), dan).ok().unwrap());
+
+    // 같은 주제를 개인으로 쓰면 전체에 이미 있다고 알린다. 끈 계정에는 알리지 않는다
+    let similar = rule_args("묶음시험 기한 지난 전체 규칙 개인판", kw.clone());
+    let v = ok(store::write(&db::conn(), who(carol), &similar, today()));
+    let note = v["all_note"].as_str().expect("all_note");
+    assert!(
+        note.starts_with("전체에 이미 있어요") && note.contains(&late),
+        "{note}"
+    );
+    let v = ok(store::write(&db::conn(), who(dan), &similar, today()));
+    assert!(
+        !v.to_string().contains(&late),
+        "끈 전체 기억은 알리지 않는다: {v}"
+    );
+
+    // 개인 안의 규칙은 표시 없이 실리고, 그 계정은 처음 설정 제안을 받지 않는다
+    let own = rule(
+        carol,
+        "묶음시험 캐롤 개인 안의 규칙",
+        json!(["pensieve", "묶음시험", "bundle"]),
+    );
+    let tc = bundle(carol);
+    assert!(
+        tc.lines()
+            .any(|l| l == format!("- 묶음시험 캐롤 개인 안의 규칙 ({own})")),
+        "{tc}"
+    );
+    assert!(!tc.contains("## 처음 설정"), "{tc}");
+    assert!(!store::setup_pending(&db::conn(), carol).ok().unwrap());
 }
 
 fn store_due(days: i64) -> String {
