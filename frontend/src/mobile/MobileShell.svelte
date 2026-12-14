@@ -20,7 +20,9 @@
   import Dock, { type DockId } from '../ui/Dock.svelte';
   import Icon from '../ui/Icon.svelte';
   import Logo from '../ui/Logo.svelte';
+  import Menu from '../ui/Menu.svelte';
   import NoticeList from '../ui/NoticeList.svelte';
+  import Popover from '../ui/Popover.svelte';
   import MemoryView from '../shell/pensieve/MemoryView.svelte';
   import PensieveList from '../shell/pensieve/PensieveList.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
@@ -64,6 +66,20 @@
   });
 
   type Panel = 'search' | 'notices';
+
+  /** 프로필 단추의 메뉴 */
+  let menu = $state(false);
+  let meButton: HTMLButtonElement | undefined = $state();
+  const MENU = [
+    { id: 'settings', label: '설정', icon: 'gear' as const },
+    { id: 'pensieve', label: '내 Pensieve', icon: 'brain' as const },
+  ];
+
+  function pickMenu(id: string): void {
+    menu = false;
+    if (id === 'settings') pick('settings');
+    else router.go({ name: 'pensieve' });
+  }
 
   let tree = $state(false);
   let settings = $state(false);
@@ -123,7 +139,7 @@
 </script>
 
 {#snippet me()}
-  <button type="button" class="me" aria-label="프로필, 설정 열기" title={session.name} onclick={() => pick('settings')}><Avatar emoji={session.emoji} size={34} /></button>
+  <button type="button" class="me" aria-label="프로필 메뉴" aria-haspopup="menu" aria-expanded={menu} title={session.name} bind:this={meButton} onclick={() => (menu = !menu)}><Avatar emoji={session.emoji} size={34} /></button>
 {/snippet}
 
 <div class="shell" inert={sheets.count > 0}>
@@ -134,7 +150,6 @@
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={viewport.roomy} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
-      <a class="mind" class:here={view.name === 'pensieve' || view.name === 'memory'} href={href({ name: 'pensieve' })} aria-label="Pensieve" title="Pensieve"><Icon name="brain" size={22} /></a>
       <span class="grow"></span>
       {@render me()}
     {/if}
@@ -166,6 +181,11 @@
   {/if}
 </div>
 
+{#if menu && meButton}
+  <Popover label="프로필 메뉴" anchor={meButton} width={200} align="end" onclose={() => (menu = false)}>
+    <Menu label="프로필 메뉴" focus items={MENU} onpick={pickMenu} onclose={() => (menu = false)} />
+  </Popover>
+{/if}
 {#if tree}
   <TreeSheet onclosing={() => (leaving = true)} onclosed={() => (tree = false)} />
 {/if}
@@ -210,12 +230,10 @@
     header { padding-top: calc(18px + env(safe-area-inset-top)); }
     main { padding-top: calc(94px + env(safe-area-inset-top)); scroll-padding-top: calc(78px + env(safe-area-inset-top)); }
   }
-  .brand, .mind, .me { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+  .brand, .me { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
   .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
-  .mind, .me { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
-  .mind { color: var(--ink); }
-  .mind.here { background: var(--sel); }
-  .mind:active, .me:active { transform: scale(var(--press)); }
+  .me { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
+  .me:active { transform: scale(var(--press)); }
   main {
     flex: 1;
     min-height: 0;
