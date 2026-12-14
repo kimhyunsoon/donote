@@ -14,7 +14,7 @@ export const KIND_LABEL: Record<MemoryKind, string> = {
   alert: '경보',
   project: '프로젝트',
   tech: '기술',
-  chore: '할 일 후보',
+  chore: '할 일',
 };
 
 /** 종류마다 태그 색 */
