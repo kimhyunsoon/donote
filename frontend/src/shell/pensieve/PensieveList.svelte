@@ -8,11 +8,24 @@
   import { href } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
-  import Toggle from '../../ui/Toggle.svelte';
 
   let { onsettings }: { onsettings: () => void } = $props();
 
-  const TABS: { value: MemoryKind | null; label: string }[] = [{ value: null, label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))];
+  type Tab = MemoryKind | 'all' | 'retired';
+  const TABS: { value: Tab; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })), { value: 'retired', label: '보관' }];
+
+  const tab = $derived<Tab>(pensieve.retired && !pensieve.due ? 'retired' : (pensieve.kind ?? 'all'));
+
+  function count(t: Tab): number {
+    if (t === 'all') return pensieve.total;
+    if (t === 'retired') return pensieve.shelved;
+    return pensieve.counts[t];
+  }
+
+  function pick(t: Tab): void {
+    if (t === 'retired') pensieve.filter({ kind: null, retired: true, due: false });
+    else pensieve.filter({ kind: t === 'all' ? null : t, retired: false });
+  }
 
   onMount(() => void pensieve.load());
 
@@ -44,8 +57,7 @@
 
     <div class="tabs" role="tablist" aria-label="종류">
       {#each TABS as t (t.value)}
-        {@const n = t.value ? pensieve.counts[t.value] : pensieve.total}
-        <button type="button" role="tab" aria-selected={pensieve.kind === t.value} class:on={pensieve.kind === t.value} onclick={() => pensieve.filter({ kind: t.value })}>{t.label}<span class="num count">{n}</span></button>
+        <button type="button" role="tab" aria-selected={tab === t.value} class:on={tab === t.value} onclick={() => pick(t.value)}>{t.label}<span class="num count">{count(t.value)}</span></button>
       {/each}
     </div>
 
@@ -53,12 +65,7 @@
       {#if pensieve.due}
         <button type="button" class="chip" onclick={() => pensieve.filter({ due: false })}>기한 지난 것만<Icon name="x" size={14} /></button>
       {:else}
-        <span class="sub">{#if pensieve.overdue > 0}<button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button>{/if}</span>
-      {/if}
-      <span class="grow"></span>
-      {#if !pensieve.due}
-        <span class="sub small">모두 보기</span>
-        <Toggle checked={pensieve.all} label="보관된 것과 대체된 것도 보기" onchange={(on) => pensieve.filter({ all: on })} />
+        <span class="sub">{#if pensieve.overdue > 0 && tab !== 'retired'}<button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button>{/if}</span>
       {/if}
     </div>
 

@@ -182,7 +182,7 @@ async fn pensieve_screen() {
         assert_eq!(status, 401, "{path}");
     }
 
-    // 목록: 할 일 후보까지 넣고 내린 것은 모두 보기에서만, 개수는 유효한 것만
+    // 목록: 할 일 후보까지 넣고 내린 것은 보관에서만, 개수는 유효한 것만
     let (status, v) = get(&app, &mine, "/api/pensieve").await;
     assert_eq!(status, 200, "{v}");
     let list = ids(&v);
@@ -201,9 +201,8 @@ async fn pensieve_screen() {
     assert_eq!(v["counts"]["chore"], 1);
     assert_eq!(v["overdue"], 0);
     assert_eq!(v["stored"], 4);
-    let (_, v) = get(&app, &mine, "/api/pensieve?all=1").await;
-    assert!(ids(&v).contains(&case_id.as_str()), "{v}");
-    assert!(!ids(&v).contains(&other_id.as_str()), "{v}");
+    let (_, v) = get(&app, &mine, "/api/pensieve?retired=1").await;
+    assert_eq!(ids(&v), [case_id.as_str()]);
     let (_, v) = get(&app, &mine, "/api/pensieve?kind=rule&q=%EA%B3%A0%EC%B9%9C").await;
     assert_eq!(ids(&v), [rule_id.as_str()]);
     let (_, v) = get(&app, &mine, "/api/pensieve?q=%EB%82%A8%EC%9D%98").await;
@@ -293,7 +292,7 @@ async fn pensieve_screen() {
             assert_eq!(v, json!({ "error": "not_found" }), "{path}");
         }
     }
-    let (_, v) = get(&app, &theirs, "/api/pensieve?all=1").await;
+    let (_, v) = get(&app, &theirs, "/api/pensieve").await;
     assert_eq!(ids(&v), [other_id.as_str()]);
     assert_eq!(v["counts"]["rule"], 1);
     assert_eq!(v["counts"]["project"], 0);

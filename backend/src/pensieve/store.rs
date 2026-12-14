@@ -1544,7 +1544,7 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
 }
 
 /// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것), 내린 것까지 센 `stored`.
-/// `which` 는 current, overdue, all 이고 all 은 내린 것과 대체된 것도 넣는다
+/// `which` 는 current, overdue, retired 이고 retired 는 내린 것과 대체된 것만 넣는다
 pub fn screen_list(
     c: &Connection,
     user: i64,

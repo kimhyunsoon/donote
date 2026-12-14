@@ -35,7 +35,7 @@ async fn run(
     })
 }
 
-/// `?q=낱말&kind=종류&all=1`. `due=1` 이면 기한 지난 것만
+/// `?q=낱말&kind=종류`. `due=1` 이면 기한 지난 것만, `retired=1` 이면 내린 것과 대체된 것만
 async fn list(req: Req) -> HResult {
     let user = user(&req);
     let query = req.query_str("q").unwrap_or("").to_string();
@@ -46,8 +46,8 @@ async fn list(req: Req) -> HResult {
     };
     let which = if req.query_str("due") == Some("1") {
         "overdue"
-    } else if req.query_str("all") == Some("1") {
-        "all"
+    } else if req.query_str("retired") == Some("1") {
+        "retired"
     } else {
         "current"
     };
