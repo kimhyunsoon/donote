@@ -1,14 +1,14 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, type Plugin } from 'vite';
 
-// 글꼴 묶음의 CSS 는 woff2 와 woff 를 함께 가리킨다. 지원하는 브라우저는 모두 woff2 를 읽는다
+// 글꼴 묶음과 수식의 CSS 는 woff2 와 woff, ttf 를 함께 가리킨다. 지원하는 브라우저는 모두 woff2 를 읽는다
 function woff2Only(): Plugin {
   return {
     name: 'woff2-only',
     enforce: 'pre',
     transform(code, id) {
-      if (!/@fontsource\/.*\.css$/.test(id)) return null;
-      return { code: code.replace(/,\s*url\([^)]*\.woff\)\s*format\('woff'\)/g, ''), map: null };
+      if (!/(@fontsource\/.*|katex\/dist\/katex\.min)\.css$/.test(id)) return null;
+      return { code: code.replace(/,\s*url\([^)]*\.(woff|ttf)\)\s*format\(['"](woff|truetype)['"]\)/g, ''), map: null };
     },
   };
 }

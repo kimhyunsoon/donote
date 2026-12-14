@@ -1,6 +1,6 @@
 <script lang="ts">
   import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
-  import { langLabel, langs, PLAIN } from '../lib/code.svelte';
+  import { langLabel, langs, MATH, PLAIN } from '../lib/code.svelte';
   import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
   import { bulletShape } from '../lib/outline';
@@ -12,6 +12,7 @@
   import type { Caret, Editor } from '../stores/editor.svelte';
   import { textOf } from '../lib/pieces';
   import CodeFrame from '../parts/CodeFrame.svelte';
+  import MathView from '../parts/MathView.svelte';
   import { lit } from '../stores/lit.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
@@ -99,6 +100,10 @@
   let grip: HTMLElement | undefined = $state();
   /** 언어를 고르는 메뉴가 붙은 단추 */
   let picker = $state<HTMLElement | null>(null);
+  /** 수식 원문을 고치는 중인지. 고치지 않을 때는 그린 수식만 보인다 */
+  let writing = $state(false);
+  let drawn = $state(false);
+  const folded = $derived(block.t === 'code' && block.lang === MATH && drawn && !writing);
 
   const langItems = $derived.by(() => {
     if (block.t !== 'code') return [];
@@ -192,7 +197,37 @@
     <ConflictChoice mine={plainOf(block) ?? ''} saved={plainOf(conflict.saved)} savedAt={page.at} onpick={onresolve} />
   {:else if block.t === 'code'}
     <CodeFrame lang={block.lang} text={textOf(block.c)} onpick={(el) => (picker = picker === el ? null : el)}>
-      <Line bind:this={line} {page} pieces={block.c} breaks code lang={block.lang} links={false} {label} placeholder={current ? '코드' : ''} onchange={onwrite} {onkey} {onenter} {ontyped} {onmoved} {onfocus} {onblur} {oncompose} {ontab} onbreak={onbreak} />
+      <!-- 접힌 원문도 초점을 받을 수 있게 남겨 두어 화살표와 누르기로 들어온다 -->
+      <div class:folded>
+        <Line
+          bind:this={line}
+          {page}
+          pieces={block.c}
+          breaks
+          code
+          lang={block.lang}
+          links={false}
+          {label}
+          placeholder={current ? (block.lang === MATH ? '수식' : '코드') : ''}
+          onchange={onwrite}
+          {onkey}
+          {onenter}
+          {ontyped}
+          {onmoved}
+          onfocus={() => {
+            writing = true;
+            onfocus();
+          }}
+          onblur={() => {
+            writing = false;
+            onblur();
+          }}
+          {oncompose}
+          {ontab}
+          onbreak={onbreak}
+        />
+      </div>
+      {#if block.lang === MATH}<MathView text={textOf(block.c)} bind:ok={drawn} onclick={() => line?.focus(-1)} />{/if}
     </CodeFrame>
     {#if picker}
       <Popover label="언어" anchor={picker} width={220} onclose={() => (picker = null)}>
@@ -235,6 +270,7 @@
   .blk.table > .grip { top: 22px; }
   .blk.upload > .grip { top: calc(50% - 10px); }
   .blk.code > .grip { top: 12px; }
+  .folded { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   /* 높은 사진에서는 위쪽에 둔다 */
   .blk.file > .grip { top: min(50% - 10px, 16px); }
   .blk:focus { outline: none; }
