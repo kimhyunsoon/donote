@@ -32,6 +32,8 @@ pub async fn app() -> db::Result<App> {
     crate::db::open()?;
     crate::db::migrate()?;
     initial_user().await?;
+    crate::pensieve::store::own_layer(&db::conn(), &CONFIG.pensieve_all_owner)
+        .map_err(|e| db::DbError::msg(e.to_string()))?;
     session::init_store()?;
     files::measure_all()?;
     store::open().map_err(|e| db::DbError::msg(e.to_string()))?;

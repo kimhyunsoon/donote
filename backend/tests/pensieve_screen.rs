@@ -1,4 +1,4 @@
-//! 화면의 Pensieve 열람 API. 세션 주인의 기억만 보인다
+//! 화면의 Pensieve 열람 API. 세션 주인의 기억(과 끄지 않은 전체 기억)만 보인다
 use std::sync::Arc;
 
 use axum::body::Body;

@@ -160,9 +160,44 @@ CREATE TABLE IF NOT EXISTS pv_entries (
   status      TEXT NOT NULL DEFAULT 'valid', -- valid, retired, superseded
   rev         INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL,              -- 한국 시각
-  updated_at  TEXT NOT NULL
+  updated_at  TEXT NOT NULL,
+  layer       TEXT NOT NULL DEFAULT 'personal' -- personal(그 계정만), all(모든 계정이 읽음, user_id 는 계층 주인)
 );
 CREATE INDEX IF NOT EXISTS pv_entries_user ON pv_entries (user_id, kind, status);
+
+-- 개인이 아닌 Pensieve 계층과 그 주인. 주인만 그 계층의 기억을 바로 고친다
+CREATE TABLE IF NOT EXISTS pv_layers (
+  id       TEXT PRIMARY KEY,              -- all
+  name     TEXT NOT NULL,
+  owner_id INTEGER NOT NULL REFERENCES users(id)
+);
+
+-- 계정이 끈 전체 기억(승인된 것만). 그 계정의 읽기에서 빠진다
+CREATE TABLE IF NOT EXISTS pv_off (
+  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  entry_id TEXT NOT NULL REFERENCES pv_entries(id) ON DELETE CASCADE,
+  proposal TEXT NOT NULL,                 -- 승인된 제안 id
+  at       TEXT NOT NULL,                 -- 한국 시각
+  PRIMARY KEY (user_id, entry_id)
+);
+
+-- 주인이 아닌 계정이 계층 기억에 낸 덧붙이기, 고치기, 끄기. 주인이 승인하거나 반려한다
+CREATE TABLE IF NOT EXISTS pv_proposals (
+  id           TEXT PRIMARY KEY,          -- p_ + 영숫자
+  layer        TEXT NOT NULL,             -- all
+  user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 제안한 계정
+  key_id       INTEGER,
+  action       TEXT NOT NULL,             -- create, update, off
+  entry_id     TEXT,                      -- update, off 의 대상
+  base_rev     INTEGER,                   -- update 때 본 rev
+  payload      TEXT NOT NULL,             -- JSON. 비밀값 검사를 통과한 쓰기 인자
+  reason       TEXT,
+  status       TEXT NOT NULL DEFAULT 'pending', -- pending, approved, rejected, withdrawn
+  decided_at   TEXT,
+  decided_note TEXT,                      -- 반려 사유
+  result_id    TEXT,                      -- 승인으로 만든 기억
+  created_at   TEXT NOT NULL
+);
 
 -- 기억 사이의 관계. 지우지 않고 닫는다
 CREATE TABLE IF NOT EXISTS pv_links (

@@ -36,6 +36,12 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "mcp_log")?.iter().any(|n| n == "why") {
         db::exec(&c, "ALTER TABLE mcp_log ADD COLUMN why TEXT")?;
     }
+    if !db::columns(&c, "pv_entries")?.iter().any(|n| n == "layer") {
+        db::exec(
+            &c,
+            "ALTER TABLE pv_entries ADD COLUMN layer TEXT NOT NULL DEFAULT 'personal'",
+        )?;
+    }
     if db::columns(&c, "pv_entries")?.iter().any(|n| n == "tags") {
         db::exec(&c, "ALTER TABLE pv_entries RENAME COLUMN tags TO keys")?;
     }

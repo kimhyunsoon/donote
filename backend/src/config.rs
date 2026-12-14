@@ -12,6 +12,7 @@ const COMMIT_SECONDS: u64 = 30;
 const SOCKET_SECONDS: u64 = 30;
 const MENTION_MS: u64 = 5000;
 const PUSH_MS: u64 = 4000;
+const PENSIEVE_ALL_OWNER: &str = "soon";
 
 pub struct Config {
     pub port: u16,
@@ -33,6 +34,8 @@ pub struct Config {
     pub backup_url: Option<String>,
     /// 백업에 쓰는 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더
     pub backup_ssh_dir: Option<String>,
+    /// Pensieve 전체 계층의 주인 계정 이름. 처음 지정할 때만 쓴다
+    pub pensieve_all_owner: String,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -60,6 +63,8 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         vapid: vapid(),
         backup_url: c::env_nonempty("BACKUP_URL"),
         backup_ssh_dir: c::env_nonempty("BACKUP_SSH_DIR"),
+        pensieve_all_owner: c::env_nonempty("PENSIEVE_ALL_OWNER")
+            .unwrap_or_else(|| PENSIEVE_ALL_OWNER.into()),
         data_dir,
     }
 });

@@ -986,6 +986,7 @@ async fn pensieve_tools() {
         .map(|x| x["id"].as_str().unwrap())
         .collect();
     assert_eq!(ids, [rule.as_str(), case.as_str()], "{found}");
+    assert_eq!(found["results"][0]["layer"], "personal");
     assert!(
         found["results"][1]["snippet"]
             .as_str()

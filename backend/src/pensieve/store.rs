@@ -1,5 +1,6 @@
-//! 기억, 관계, 이력, 읽은 지점의 저장과 질의. 모든 질의는 `Who.user` 의 것만 본다.
-//! 다른 계정의 id 는 없는 id 와 같은 문장으로 거절한다
+//! 기억, 관계, 이력, 읽은 지점의 저장과 질의. 읽기는 `visible` 로 그 계정의 개인 기억과
+//! 끄지 않은 전체 기억을 보고, 고치기는 그 계정이 주인인 기억만 한다.
+//! 보이지 않거나 고칠 수 없는 id 는 없는 id 와 같은 문장으로 거절한다
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::NaiveDate;
@@ -127,16 +128,75 @@ fn subtype(row: &Row) -> &str {
     s(row, "subtype")
 }
 
+/// 전체 계층의 id
+pub const LAYER_ALL: &str = "all";
+pub const LAYER_PERSONAL: &str = "personal";
+
+/// 계정 `?n` 에게 보이는 기억의 조건: 그 계정의 기억과, 전체 기억 가운데 그 계정이 끄지 않은 것.
+/// `a` 는 pv_entries 의 별칭이다. 이 조각을 넣는 질의는 자리 표시를 모두 번호(`?1`)로 쓴다
+fn visible(a: &str, n: u8) -> String {
+    format!(
+        "({a}.user_id = ?{n} OR ({a}.layer = '{LAYER_ALL}' AND NOT EXISTS \
+         (SELECT 1 FROM pv_off o WHERE o.user_id = ?{n} AND o.entry_id = {a}.id)))"
+    )
+}
+
+/// 보이는 기억 하나
 fn entry_row(c: &Connection, user: i64, id: &str) -> Result<Option<Row>> {
     Ok(db::get(
         c,
-        "SELECT * FROM pv_entries WHERE id = ? AND user_id = ?",
+        &format!(
+            "SELECT * FROM pv_entries e WHERE e.id = ?1 AND {}",
+            visible("e", 2)
+        ),
         params![id, user],
     )?)
 }
 
 fn need(c: &Connection, user: i64, id: &str) -> Result<Row> {
     entry_row(c, user, id)?.ok_or_else(|| missing(id))
+}
+
+/// 이 계정이 주인이라 고칠 수 있는 기억. 전체 기억은 계층 주인의 것이다
+fn need_own(c: &Connection, user: i64, id: &str) -> Result<Row> {
+    db::get(
+        c,
+        "SELECT * FROM pv_entries WHERE id = ? AND user_id = ?",
+        params![id, user],
+    )?
+    .ok_or_else(|| missing(id))
+}
+
+fn layer(row: &Row) -> &str {
+    match s(row, "layer") {
+        "" => LAYER_PERSONAL,
+        x => x,
+    }
+}
+
+/// 전체 계층의 주인을 정한다. 이미 정했으면 그대로 두고, 그 이름의 계정이 아직 없으면 건너뛴다
+pub fn own_layer(c: &Connection, username: &str) -> db::Result<Option<i64>> {
+    if let Some(r) = db::get(
+        c,
+        "SELECT owner_id FROM pv_layers WHERE id = ?",
+        params![LAYER_ALL],
+    )? {
+        return Ok(db::int(&r, "owner_id"));
+    }
+    let Some(owner) = db::get(
+        c,
+        "SELECT id FROM users WHERE username = ?",
+        params![username],
+    )?
+    .and_then(|r| db::int(&r, "id")) else {
+        return Ok(None);
+    };
+    db::run(
+        c,
+        "INSERT INTO pv_layers (id, name, owner_id) VALUES (?, '전체', ?)",
+        params![LAYER_ALL, owner],
+    )?;
+    Ok(Some(owner))
 }
 
 fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
@@ -171,6 +231,7 @@ pub fn summary(row: &Row, today: NaiveDate) -> Value {
         "basis": s(row, "basis"),
         "updated_at": s(row, "updated_at"),
         "rev": rev_of(row),
+        "layer": layer(row),
     });
     if !subtype(row).is_empty() {
         v["subtype"] = json!(subtype(row));
@@ -220,7 +281,7 @@ fn history_add(
     Ok(())
 }
 
-/// 열린 관계. 양 끝이 모두 이 계정의 것이다
+/// 열린 관계. 양 끝이 모두 이 계정에 보인다
 struct Link {
     src: String,
     dst: String,
@@ -231,10 +292,14 @@ struct Link {
 fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
     let rows = db::all(
         c,
-        "SELECT l.src, l.dst, l.rel, l.props FROM pv_links l \
+        &format!(
+            "SELECT l.src, l.dst, l.rel, l.props FROM pv_links l \
          JOIN pv_entries a ON a.id = l.src JOIN pv_entries b ON b.id = l.dst \
-         WHERE a.user_id = ?1 AND b.user_id = ?1 AND l.retired_at IS NULL \
+         WHERE {} AND {} AND l.retired_at IS NULL \
          ORDER BY l.created_at, l.src, l.dst, l.rel",
+            visible("a", 1),
+            visible("b", 1)
+        ),
         params![user],
     )?;
     Ok(rows
@@ -248,7 +313,20 @@ fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
         .collect())
 }
 
+/// 이 계정에 보이는 기억
 fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
+    Ok(db::all(
+        c,
+        &format!(
+            "SELECT * FROM pv_entries e WHERE {} ORDER BY e.updated_at DESC, e.id",
+            visible("e", 1)
+        ),
+        params![user],
+    )?)
+}
+
+/// 이 계정이 주인인 기억
+fn entries_owned(c: &Connection, user: i64) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
         "SELECT * FROM pv_entries WHERE user_id = ? ORDER BY updated_at DESC, id",
@@ -263,6 +341,7 @@ pub(super) fn brief(row: &Row, today: NaiveDate) -> Value {
         "kind": s(row, "kind"),
         "title": s(row, "title"),
         "status": status(row, today),
+        "layer": layer(row),
     });
     if !subtype(row).is_empty() {
         v["subtype"] = json!(subtype(row));
@@ -282,10 +361,13 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     let mut v = entry(row, today);
     let rows = db::all(
         c,
-        "SELECT e.*, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
-         JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
-         WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND e.user_id = ?2 \
-         ORDER BY l.created_at",
+        &format!(
+            "SELECT e.*, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
+             JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
+             WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND {} \
+             ORDER BY l.created_at",
+            visible("e", 2)
+        ),
         params![id, user],
     )?;
     let links: Vec<Value> = rows
@@ -313,15 +395,20 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     let history = db::all(
         c,
         "SELECT h.rev, h.action, h.reason, h.at, k.name AS key FROM pv_history h \
-         LEFT JOIN mcp_keys k ON k.id = h.key_id \
-         WHERE h.entry_id = ? AND h.user_id = ? ORDER BY h.id DESC LIMIT ?",
-        params![id, user, HISTORY_SHOWN],
+         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = ?2 \
+         WHERE h.entry_id = ?1 AND h.user_id = ?3 ORDER BY h.id DESC LIMIT ?4",
+        params![id, user, owner_of(row), HISTORY_SHOWN],
     )?;
     v["history"] = Value::Array(history.into_iter().map(Value::Object).collect());
     Ok(v)
 }
 
-/// 본문이 가리키는 기억이 모두 이 계정의 것인지
+/// 기억의 주인. 이력은 주인 계정의 줄로 남는다
+fn owner_of(row: &Row) -> i64 {
+    db::int(row, "user_id").unwrap_or(0)
+}
+
+/// 본문이 가리키는 기억이 모두 이 계정에 보이는지
 fn check_memories(c: &Connection, user: i64, b: &Body) -> Result<()> {
     for m in &b.memories {
         if entry_row(c, user, m)?.is_none() {
@@ -430,7 +517,7 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
         }
     }
     tx.commit()?;
-    let row = need(c, who.user, &id)?;
+    let row = need_own(c, who.user, &id)?;
     let mut out = json!({
         "id": id,
         "rev": rev,
@@ -523,7 +610,7 @@ fn appended(c: &Connection, user: i64, args: &Value) -> Result<Option<Value>> {
             "add_sources, add_keys 는 고칠 때(id 와 rev)만 써요. 새로 쓸 때는 sources, keys 를 적어 주세요",
         ));
     }
-    let row = need(c, user, id_arg(args, "id")?)?;
+    let row = need_own(c, user, id_arg(args, "id")?)?;
     let mut out = args.clone();
     for (add, full) in pairs {
         let Some(more) = args.get(add) else {
@@ -673,7 +760,7 @@ fn update(
     reason: Option<&str>,
     today: NaiveDate,
 ) -> Result<i64> {
-    let row = need(c, who.user, id)?;
+    let row = need_own(c, who.user, id)?;
     if !current(&row) {
         return Err(bad(format!(
             "{id} 는 내린 기억이라 고칠 수 없어요. 새로 써 주세요"
@@ -871,8 +958,8 @@ fn add_link(
     if sp.src == sp.dst {
         return Err(bad(format!("{} 를 자기 자신과 이을 수 없어요", sp.src)));
     }
-    let a = need(c, who.user, &sp.src)?;
-    let b = need(c, who.user, &sp.dst)?;
+    let a = need_own(c, who.user, &sp.src)?;
+    let b = need_own(c, who.user, &sp.dst)?;
     for r in [&a, &b] {
         if !current(r) {
             return Err(bad(format!(
@@ -910,7 +997,7 @@ fn insert_link(c: &Connection, who: Who, sp: &Spec, reason: Option<&str>) -> Res
          created_at = CASE WHEN pv_links.retired_at IS NULL THEN pv_links.created_at ELSE excluded.created_at END",
         params![&sp.src, &sp.dst, &sp.rel, &props, now()],
     )?;
-    let rev = rev_of(&need(c, who.user, &sp.src)?);
+    let rev = rev_of(&need_own(c, who.user, &sp.src)?);
     let before =
         old.map(|o| json!({ "props": parsed(&o, "props"), "retired_at": o.get("retired_at") }));
     let after =
@@ -949,8 +1036,8 @@ pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<
         }
     }
     for (i, sp) in close.iter().enumerate() {
-        need(&tx, who.user, &sp.src)?;
-        need(&tx, who.user, &sp.dst)?;
+        need_own(&tx, who.user, &sp.src)?;
+        need_own(&tx, who.user, &sp.dst)?;
         let n = db::run(
             &tx,
             "UPDATE pv_links SET retired_at = ? WHERE src = ? AND dst = ? AND rel = ? AND retired_at IS NULL",
@@ -966,7 +1053,7 @@ pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<
                 sp.dst
             )));
         }
-        let rev = rev_of(&need(&tx, who.user, &sp.src)?);
+        let rev = rev_of(&need_own(&tx, who.user, &sp.src)?);
         let what = json!({ "src": sp.src, "dst": sp.dst, "rel": sp.rel });
         history_add(
             &tx,
@@ -1001,13 +1088,13 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
     };
     let tx = c.unchecked_transaction()?;
-    let row = need(&tx, who.user, &id)?;
+    let row = need_own(&tx, who.user, &id)?;
     if !current(&row) {
         return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
     }
     let next = if by.is_some() { SUPERSEDED } else { RETIRED };
     if let Some(by) = &by {
-        let other = need(&tx, who.user, by)?;
+        let other = need_own(&tx, who.user, by)?;
         if *by == id {
             return Err(bad("superseded_by 에 자기 자신을 적을 수 없어요"));
         }
@@ -1048,7 +1135,7 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         insert_link(&tx, who, &sp, reason.as_deref())?;
     }
     tx.commit()?;
-    let row = need(c, who.user, &id)?;
+    let row = need_own(c, who.user, &id)?;
     let mut changed = vec![id.clone()];
     changed.extend(by);
     Ok(json!({ "id": id, "rev": rev, "status": status(&row, today), "changed": changed }))
@@ -1059,7 +1146,7 @@ pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need(&tx, who.user, &id)?;
+    let row = need_own(&tx, who.user, &id)?;
     if !current(&row) {
         return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
     }
@@ -1091,7 +1178,7 @@ pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need(&tx, who.user, &id)?;
+    let row = need_own(&tx, who.user, &id)?;
     if current(&row) {
         return Err(bad(format!(
             "{id} 는 아직 내리지 않은 기억이에요. pensieve_forget 은 내린 기억에만 써요. \
@@ -1369,7 +1456,7 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     Ok(json!({ "projects": out }))
 }
 
-/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억
+/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억. 기한은 주인이 챙기므로 이 계정이 주인인 것만
 pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let within = args
         .get("within_days")
@@ -1510,15 +1597,15 @@ const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
 
 /// 화면의 이력 전체. 최근 것이 먼저다
 pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
-    if entry_row(c, user, id)?.is_none() {
+    let Some(row) = entry_row(c, user, id)? else {
         return Ok(None);
-    }
+    };
     let rows = db::all(
         c,
         "SELECT h.rev, h.action, h.before, h.reason, h.at, k.name AS key FROM pv_history h \
-         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = h.user_id \
-         WHERE h.entry_id = ? AND h.user_id = ? ORDER BY h.id DESC",
-        params![id, user],
+         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = h.user_id AND k.user_id = ?2 \
+         WHERE h.entry_id = ?1 AND h.user_id = ?3 ORDER BY h.id DESC",
+        params![id, user, owner_of(&row)],
     )?;
     let mut out = vec![];
     for r in &rows {
@@ -1584,7 +1671,7 @@ pub fn screen_at(
                 "SELECT before FROM pv_history WHERE entry_id = ? AND user_id = ? AND rev = ? \
                  AND action IN {BUMPS} ORDER BY id LIMIT 1"
             ),
-            params![id, user, rev + 1],
+            params![id, owner_of(&row), rev + 1],
         )?
         .and_then(|h| unraw(parsed(&h, "before")))
         .filter(|r| rev_of(r) == rev)
@@ -1601,7 +1688,11 @@ pub fn screen_at(
 pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Value>> {
     let rows = db::all(
         c,
-        "SELECT * FROM pv_entries WHERE user_id = ? AND kind = 'rule' AND status = 'valid' ORDER BY created_at, rowid",
+        &format!(
+            "SELECT * FROM pv_entries e WHERE {} AND e.kind = 'rule' AND e.status = 'valid' \
+             ORDER BY e.created_at, e.rowid",
+            visible("e", 1)
+        ),
         params![who.user],
     )?;
     Ok(rows
@@ -1698,9 +1789,10 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
             v
         })
         .collect();
+    // 기한은 주인이 챙긴다
     let overdue = rows
         .iter()
-        .filter(|r| current(r) && status(r, today) == super::OVERDUE)
+        .filter(|r| owner_of(r) == who.user && current(r) && status(r, today) == super::OVERDUE)
         .count();
     let candidates: Vec<&Row> = rows
         .iter()
@@ -2043,7 +2135,7 @@ fn set_setup_state(c: &Connection, user: i64, state: &str) -> Result<()> {
 
 /// 처음 설정으로 넣은 틀 번호 가운데 지금 유효한 것과, 틀 없이 손으로 쓴 안의 규칙 수
 fn setup_existing(c: &Connection, user: i64) -> Result<(HashSet<String>, usize)> {
-    let rows = entries_of_user(c, user)?;
+    let rows = entries_owned(c, user)?;
     let house: Vec<&Row> = rows.iter().filter(|r| current(r) && is_house(r)).collect();
     let keys: HashSet<String> = house
         .iter()
