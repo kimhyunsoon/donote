@@ -1,4 +1,4 @@
-# Donote
+# 📓 Donote
 
 AI 와 함께 쓰고, AI 가 기억하는 블럭 문서
 
@@ -13,7 +13,7 @@ Donote 는 내 서버에 설치해서 쓰는 문서 앱입니다. 회원가입 �
 
 이 문서는 [Donote 로 쓴 페이지](https://donote.sudosoon.org/#/s/4J9BIPHi618ZGdY79kDTpsj8AAzTn8Ih)로도 볼 수 있습니다.
 
-## Pensieve
+## 🧠 Pensieve
 
 AI 와 일하다 보면 같은 설명을 여러 번 하게 됩니다. 커밋 메시지 규칙이나 지난번에 찾은 버그 원인 같은 것들입니다. 대화나 저장소가 바뀌면 처음부터 다시 알려 줘야 합니다.
 
@@ -25,7 +25,7 @@ Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입
 - 기억마다 출처, 근거, 검토 기한, 바뀐 이력이 남습니다.
 - 사람은 화면에서 읽기만 하고, 고칠 것은 AI 에게 말하면 됩니다.
 
-## 기능
+## ✨ 기능
 
 - **블럭 편집**: 제목, 체크박스, 리스트, 토글, 코드, 리마인더, 하위 페이지, 파일
 - **표**: 숫자, 상태, 일시, 구분 열과 표, 목록, 캘린더 보기
@@ -34,7 +34,7 @@ Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입
 - **공유**: 페이지마다 로그인 없이 볼 수 있는 링크를 만들 수 있습니다
 - **검색**: 페이지 이름, 본문, 표, 첨부 파일 이름으로 찾습니다
 
-## 지원 기기
+## 📱 지원 기기
 
 | 기기 | 설치 방법 |
 |---|---|
@@ -43,7 +43,7 @@ Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입
 | 안드로이드 | 크롬에서 '앱 설치' |
 | 윈도우, 리눅스 | 데스크톱 앱 빌드 |
 
-## 설치
+## 🚀 설치
 
 리눅스 서버, Docker, 도메인, 그리고 HTTPS 를 맡을 리버스 프록시가 필요합니다.
 
@@ -77,7 +77,7 @@ Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입
 
 백업에는 문서와 Pensieve 만 들어갑니다. DB 와 첨부 파일은 데이터 폴더를 따로 보관해 주세요.
 
-## AI 연결 (MCP)
+## 🤖 AI 연결 (MCP)
 
 설정의 'MCP 연결' 에서 키를 만들고, 페이지와 Pensieve 에 줄 권한을 고릅니다. 키는 만들 때 한 번만 보입니다.
 
@@ -90,14 +90,14 @@ claude mcp add --transport http donote https://<도메인>/api/mcp \
   --header 'Authorization: Bearer ${DONOTE_MCP_KEY}'
 ```
 
-## 데스크톱 앱
+## 🖥️ 데스크톱 앱
 
 데스크톱 앱은 내 서버 주소를 여는 창입니다. 빌드하기 전에 `desktop/tauri.conf.json` 과 `desktop/capabilities/remote.json` 의 서버 주소를 내 도메인으로 바꿔 주세요.
 
 - **윈도우**: 리눅스에서 `desktop/build-windows.sh` 로 설치 파일을 만듭니다. `desktop/release.sh` 로 서버에 올리면 설치된 앱이 알아서 업데이트합니다.
 - **리눅스**: `webkit2gtk-4.1`, `libayatana-appindicator`, `librsvg`, `tauri-cli` 를 설치한 뒤 `desktop/build-linux.sh` 를 실행합니다.
 
-## 개발
+## 🛠️ 개발
 
 Rust, Node.js, pnpm 10 이 필요합니다.
 
@@ -112,6 +112,6 @@ Rust, Node.js, pnpm 10 이 필요합니다.
 | `desktop/` | Tauri 2 데스크톱 앱 |
 | `deploy/` | docker compose 와 배포 스크립트 |
 
-## 라이선스
+## 📄 라이선스
 
 [MIT](LICENSE). 함께 들어 있는 글꼴, 아이콘, 이모지는 각각의 라이선스를 따릅니다(`frontend/public/licenses/`).
