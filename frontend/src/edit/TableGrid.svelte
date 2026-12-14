@@ -8,6 +8,7 @@
   import { cellKey } from '../lib/table';
   import { filterCount, isFiltered, type TableLook } from '../lib/table-view';
   import { confirm } from '../stores/confirm.svelte';
+  import { mayRemoveRow, pagesNote } from './cell-pages';
   import { lit } from '../stores/lit.svelte';
   import type { Editor } from '../stores/editor.svelte';
   import { tableLooks } from '../stores/table-looks.svelte';
@@ -196,7 +197,8 @@
     void tick().then(() => rowEl(row)?.contains(document.activeElement) || (open === null && cells[key(row, c)]?.focus()));
   }
 
-  function removeRow(row: string): void {
+  async function removeRow(row: string): Promise<void> {
+    if (!(await mayRemoveRow(table, row))) return;
     const i = rows.findIndex((r) => r.id === row);
     const near = rows[i + 1] ?? rows[i - 1];
     const col = stood?.col ?? table.cols[0]?.id ?? '';
@@ -215,7 +217,7 @@
     if (table.cols.length < 2) return;
     const n = table.rows.filter((r) => cellKey(own(r, col.id)) !== '').length;
     const name = labelOf(col);
-    const detail = n > 0 ? `${name} 열의 칸 ${n}개가 함께 지워져요.` : `${name} 열에는 적은 것이 없어요.`;
+    const detail = (n > 0 ? `${name} 열의 칸 ${n}개가 함께 지워져요.` : `${name} 열에는 적은 것이 없어요.`) + pagesNote(table, col.id);
     if (!(await confirm.ask({ title: '이 열을 지울까요?', detail, action: '지우기', danger: true }))) {
       headEl(col.id)?.focus();
       return;
@@ -235,7 +237,7 @@
     if (plain && (dx !== 0 || dy !== 0)) step(row, col, dx, dy);
     else if (e.altKey && !ctrl && !e.shiftKey && dy !== 0) shiftRow(row, dy as -1 | 1);
     else if (e.shiftKey && !ctrl && !e.altKey && e.key === 'Enter') void add(row);
-    else if (ctrl && !e.altKey && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) removeRow(row);
+    else if (ctrl && !e.altKey && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) void removeRow(row);
     else if (plain && e.key === 'Home') cells[key(row, table.cols[0]?.id ?? '')]?.focus();
     else if (plain && e.key === 'End') cells[key(row, table.cols.at(-1)?.id ?? '')]?.focus();
     else if (plain && e.key === 'Escape') onleave(0);
@@ -342,7 +344,7 @@
     }
     open = null;
     const i = table.rows.findIndex((r) => r.id === row);
-    if (what === 'remove') removeRow(row);
+    if (what === 'remove') void removeRow(row);
     else void add(what === 'below' ? row : (table.rows[i - 1]?.id ?? null));
   }
 

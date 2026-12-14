@@ -18,7 +18,10 @@ export const BLOCK_ITEMS: MenuItem[] = [
 ];
 
 /** 표의 내용 칸에서 고를 수 있는 것 */
-export const CELL_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['remind', 'pageref', 'upload', 'fileref'].includes(i.id));
+export const CELL_ITEMS: MenuItem[] = [
+  { id: 'page', label: '새 페이지', icon: 'file', words: ['page', '페이지'] },
+  ...BLOCK_ITEMS.filter((i) => ['remind', 'pageref', 'upload', 'fileref'].includes(i.id)),
+];
 
 /** 블럭 메뉴의 '바꾸기' 에서 고르는 종류 */
 export const TURN_ITEMS: MenuItem[] = BLOCK_ITEMS.filter((i) => ['text', 'heading1', 'heading2', 'heading3', 'check', 'bullet', 'toggle', 'code'].includes(i.id));

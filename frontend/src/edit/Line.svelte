@@ -159,6 +159,7 @@
       .map((p) => {
         if (typeof p === 'string' || 's' in p) return '';
         if ('page' in p) return JSON.stringify(own(page.pages, p.page) ?? null);
+        if ('child' in p) return JSON.stringify(own(page.pages, p.child) ?? null);
         if ('file' in p) return JSON.stringify(own(page.files, p.file) ?? null);
         if ('user' in p) return users.name(page.users, p.user) ?? '';
         if ('icon' in p) return p.icon;

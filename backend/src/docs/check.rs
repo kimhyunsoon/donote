@@ -231,8 +231,13 @@ pub fn whole(
                 Target::Child(id) => {
                     let to = paths::page(id);
                     places.entry(to.clone()).or_default().push(path);
+                    // 표 칸의 페이지는 표가 놓인 페이지를 parent 로 적는다. 아래에서 본다
+                    let in_table = p.table().is_some();
                     match all.get(to.as_str()).and_then(|c| c.page()) {
-                        Some(c) if c.parent.as_deref() != paths::split(path).map(|s| s.1) => {
+                        Some(c)
+                            if !in_table
+                                && c.parent.as_deref() != paths::split(path).map(|s| s.1) =>
+                        {
                             Some("하위 페이지의 parent 가 이 페이지가 아니에요")
                         }
                         None if !exists(&to) => Some("없는 페이지를 가리켜요"),
@@ -266,17 +271,25 @@ pub fn whole(
             Body::Page(page) => {
                 if here.len() > 1 {
                     errors.push(format!(
-                        "{path}: page 블럭이 둘 이상이에요 ({})",
+                        "{path}: page 블럭이나 표 칸의 child 가 둘 이상이에요 ({})",
                         here.join(", ")
                     ));
                 }
                 let Some(parent) = &page.parent else { continue };
                 let up = paths::page(parent);
+                // 표 칸이 가진 페이지는 그 표가 놓인 페이지가 parent 다
+                let held = |at: &&str| {
+                    Kind::of(at) == Some(Kind::Table)
+                        && places.get(*at).is_some_and(|v| v.contains(&up.as_str()))
+                };
                 if !exists(&up) {
                     errors.push(format!("{path}: parent 가 없는 페이지예요"));
-                } else if all.contains_key(up.as_str()) && !here.contains(&up.as_str()) {
+                } else if all.contains_key(up.as_str())
+                    && !here.contains(&up.as_str())
+                    && !here.iter().any(held)
+                {
                     errors.push(format!(
-                        "{path}: parent 페이지에 이 페이지의 page 블럭이 없어요"
+                        "{path}: parent 페이지에 이 페이지의 page 블럭이나 이 페이지를 가진 표 칸이 없어요"
                     ));
                 } else if loops(all, path) {
                     errors.push(format!("{path}: parent 를 따라가면 처음으로 돌아와요"));

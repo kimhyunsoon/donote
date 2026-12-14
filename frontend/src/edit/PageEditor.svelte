@@ -38,6 +38,7 @@
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
   import ReminderMenu from '../ui/ReminderMenu.svelte';
+  import { pagesNote } from './cell-pages';
   import * as clipboard from './clipboard';
   import BlockEdit from './BlockEdit.svelte';
   import * as dom from './dom';
@@ -932,7 +933,7 @@
   function askBlocks(list: readonly Block[]): Promise<boolean> {
     const only = list.length === 1 ? list[0] : undefined;
     if (only?.t === 'page') return pageActions.ask(only.page, titleOf(editor.page.pages[only.page] ?? { title: '' }));
-    if (only) return confirm.ask({ title: '이 표를 지울까요?', detail: '표의 모든 행이 함께 지워져요.', action: '지우기', danger: true });
+    if (only) return confirm.ask({ title: '이 표를 지울까요?', detail: `표의 모든 행이 함께 지워져요.${only.t === 'table' ? pagesNote(own(editor.tables, only.table)) : ''}`, action: '지우기', danger: true });
     const inner = list.reduce((n, b) => (b.t === 'page' ? n + 1 + pageActions.inside(b.page) : n), 0);
     const tables = list.filter((b) => b.t === 'table').length;
     const what = [inner > 0 ? `페이지 ${inner}개` : '', tables > 0 ? `표 ${tables}개` : ''].filter((x) => x !== '').join(', ');

@@ -355,7 +355,18 @@ impl Snapshot {
         json!({ "rev": self.rev(), "nodes": self.nodes(order) })
     }
 
-    /// 부모의 page 블럭이 가리키지 않는 페이지. 이름순
+    /// 이 페이지에 놓인 표의 칸이 가진 페이지. 트리에는 보이지 않는다
+    fn cell_children(&self, p: &Page) -> Vec<String> {
+        p.blocks
+            .iter()
+            .filter_map(owned)
+            .filter(|(t, _)| *t == "table")
+            .filter_map(|(_, id)| self.table(id))
+            .flat_map(Table::children)
+            .collect()
+    }
+
+    /// 부모의 page 블럭이나 표 칸이 가리키지 않는 페이지. 이름순
     pub fn roots(&self) -> Vec<&str> {
         let mut roots: Vec<&str> = self
             .docs
@@ -365,9 +376,10 @@ impl Snapshot {
             .filter(|id| {
                 let parent = self.page(id).and_then(|p| p.parent.as_deref());
                 parent.is_none_or(|up| {
-                    !self
-                        .page(up)
-                        .is_some_and(|p| Self::children(p).any(|c| c == *id))
+                    !self.page(up).is_some_and(|p| {
+                        Self::children(p).any(|c| c == *id)
+                            || self.cell_children(p).iter().any(|c| c == id)
+                    })
                 })
             })
             .collect();
@@ -388,6 +400,18 @@ impl Snapshot {
             .into_iter()
             .filter_map(|id| self.node(id, &mut seen))
             .collect();
+        // 표 칸이 가진 페이지와 그 아래는 트리에 두지 않는다
+        let held: Vec<String> = self
+            .docs
+            .values()
+            .filter_map(|d| d.page())
+            .flat_map(|p| self.cell_children(p))
+            .collect();
+        for id in &held {
+            if let Some(d) = self.docs.get(&paths::page(id)) {
+                self.node(&d.id, &mut seen);
+            }
+        }
         // 서로를 부모로 적은 페이지도 빠뜨리지 않는다
         let ids = self
             .docs

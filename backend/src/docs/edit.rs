@@ -173,8 +173,111 @@ impl<'a> Draft<'a> {
         if dated && !next.has_datetime() {
             self.undated.insert(id.to_string());
         }
+        let children = next.children();
         self.tables.insert(id.to_string(), next);
+        let holder = self.holder(id).ok_or(Refused::Missing)?;
+        self.births(&holder, &children, m)
+    }
+
+    /// 표 블럭이 놓인 페이지
+    fn holder(&self, table: &str) -> Option<String> {
+        self.ids().into_iter().find(|p| {
+            self.page(p)
+                .is_some_and(|p| p.blocks.iter().any(|b| owned(b) == Some(("table", table))))
+        })
+    }
+
+    /// 칸에 새로 넣은 페이지를 만든다 `{"pages": {"p_..": {title, icon}}}`.
+    /// 칸에 없는 것과 이미 있는 페이지는 건너뛴다. 되돌리기로 다시 넣은 칸도 빈 페이지로 되살아난다
+    fn births(&mut self, holder: &str, children: &[String], m: &Object) -> Result<()> {
+        let Some(list) = m.get("pages") else {
+            return Ok(());
+        };
+        let Value::Object(list) = list else {
+            return Err(bad(
+                "pages 는 페이지 id 마다 title 과 icon 을 적은 객체여야 해요",
+            ));
+        };
+        for (id, v) in list {
+            if !children.contains(id) || self.page(id).is_some() {
+                continue;
+            }
+            let Value::Object(v) = v else {
+                return Err(bad("pages"));
+            };
+            if self.pages.get(id).is_some_and(Option::is_none) {
+                self.pages.remove(id);
+            }
+            self.add_page(id, Some(holder), v)?;
+        }
         Ok(())
+    }
+
+    /// 표 칸이 가진 페이지면 칸에서 뺀다
+    fn release(&mut self, id: &str) -> Result<()> {
+        let Some(up) = self.page(id).and_then(|p| p.parent.clone()) else {
+            return Ok(());
+        };
+        let tables: Vec<String> = self
+            .page(&up)
+            .map_or(&[][..], |p| &p.blocks)
+            .iter()
+            .filter_map(owned)
+            .filter(|(t, _)| *t == "table")
+            .map(|(_, t)| t.to_string())
+            .collect();
+        for t in tables {
+            let Some(now) = self.table(&t) else { continue };
+            if !now.children().iter().any(|c| c == id) {
+                continue;
+            }
+            let mut next = now.clone();
+            for r in &mut next.rows {
+                for v in r.values_mut() {
+                    if let Value::Array(list) = v {
+                        list.retain(|p| p.get("child").and_then(Value::as_str) != Some(id));
+                    }
+                }
+                r.retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
+            }
+            self.tables.insert(t, next);
+        }
+        Ok(())
+    }
+
+    /// 칸에서 빠진 페이지를 지운다. 지운 페이지의 표가 가진 페이지도 이어서 지운다
+    fn drop_released(&mut self) -> Result<()> {
+        let mut done: BTreeSet<String> = BTreeSet::new();
+        loop {
+            let touched: BTreeSet<String> = self
+                .tables
+                .keys()
+                .chain(self.tables_gone.iter())
+                .filter(|t| !done.contains(*t))
+                .cloned()
+                .collect();
+            if touched.is_empty() {
+                return Ok(());
+            }
+            let kept: BTreeSet<String> = self
+                .tables
+                .keys()
+                .filter(|t| !self.tables_gone.contains(*t))
+                .filter_map(|t| self.table(t))
+                .flat_map(Table::children)
+                .collect();
+            for t in &touched {
+                let before = self.base.table(t).map(Table::children).unwrap_or_default();
+                for gone in before.iter().filter(|c| !kept.contains(*c)) {
+                    // 다른 곳으로 옮긴 페이지는 그 자리의 page 블럭이 가진다
+                    let held = self.page(gone).and_then(|p| p.parent.clone());
+                    if held.is_some_and(|up| self.child_block(&up, gone).is_none()) {
+                        self.drop_pages(gone)?;
+                    }
+                }
+            }
+            done.extend(touched);
+        }
     }
 
     /// 일시 열이 없어진 표는 표로 보인다. 그사이 일시 열이 없어진 표를 캘린더로 바꿀 수는 없다
@@ -271,10 +374,11 @@ impl<'a> Draft<'a> {
             return Err(bad("캘린더 보기는 일시 열이 있는 표에만 쓸 수 있어요"));
         }
         let at = self.place_or_end(page, after)?;
+        let children = made.children();
         self.tables_gone.remove(&table);
         self.tables.insert(table, made);
         self.page_mut(page)?.blocks.insert(at, block);
-        Ok(())
+        self.births(page, &children, m)
     }
 
     fn add_page(&mut self, id: &str, parent: Option<&str>, m: &Object) -> Result<()> {
@@ -325,11 +429,16 @@ impl<'a> Draft<'a> {
         parent: Option<&str>,
         after: Option<Option<&str>>,
     ) -> Result<()> {
+        self.page(id).ok_or(Refused::Missing)?;
+        self.release(id)?;
         let now = self.page(id).ok_or(Refused::Missing)?;
         let from = now
             .parent
             .clone()
             .filter(|up| self.child_block(up, id).is_some());
+        if from.is_none() && parent.is_none() {
+            self.page_mut(id)?.parent = None;
+        }
         let Some(to) = parent else {
             if let Some(up) = from {
                 self.page_mut(&up)?
@@ -443,6 +552,7 @@ impl<'a> Draft<'a> {
     /// 페이지 하나를 지운다. 하위 페이지와 그 표도 함께 지운다
     pub fn delete(&mut self, id: &str) -> Result<()> {
         let parent = self.page(id).ok_or(Refused::Missing)?.parent.clone();
+        self.release(id)?;
         if let Some(up) = parent.filter(|up| self.page(up).is_some()) {
             self.page_mut(&up)?
                 .blocks
@@ -469,11 +579,19 @@ impl<'a> Draft<'a> {
         let mut out = vec![id.to_string()];
         let mut i = 0;
         while i < out.len() {
+            let mut found: Vec<String> = vec![];
             for b in self.page(&out[i]).map_or(&[][..], |p| &p.blocks) {
-                if let Some(("page", c)) = owned(b)
-                    && !out.iter().any(|o| o == c)
-                {
-                    out.push(c.to_string());
+                match owned(b) {
+                    Some(("page", c)) => found.push(c.to_string()),
+                    Some(("table", t)) => {
+                        found.extend(self.table(t).map(Table::children).unwrap_or_default());
+                    }
+                    _ => {}
+                }
+            }
+            for c in found {
+                if !out.contains(&c) {
+                    out.push(c);
                 }
             }
             i += 1;
@@ -529,6 +647,13 @@ impl<'a> Draft<'a> {
             }
             self.page_mut(child)?.parent = Some(to.to_string());
         }
+        if let Some(("table", t)) = owned(&block) {
+            for child in self.table(t).map(Table::children).unwrap_or_default() {
+                if self.page(&child).is_some() {
+                    self.page_mut(&child)?.parent = Some(to.to_string());
+                }
+            }
+        }
         self.page_mut(page)?.blocks.retain(|b| id_of(b) != Some(id));
         self.page_mut(to)?.blocks.insert(at, block);
         self.crossed = true;
@@ -559,6 +684,7 @@ impl<'a> Draft<'a> {
     /// 바뀐 문서. 지운 페이지를 다른 곳이 참조하고 있으면 거부한다
     pub fn finish(mut self) -> Result<Vec<(String, Option<String>)>> {
         self.settle_views()?;
+        self.drop_released()?;
         let mut out: Vec<(String, Option<String>)> = vec![];
         for (id, t) in &self.tables {
             out.push((paths::table(id), Some(t.to_text())));

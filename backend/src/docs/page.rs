@@ -284,7 +284,16 @@ pub fn block(
     ) {
         known.push("c");
         let breaks = matches!(t, "text" | "bullet" | "number" | "toggle");
+        let from = refs.len();
         let c = content::pieces(m.get("c"), breaks, at, refs, errors);
+        if refs[from..]
+            .iter()
+            .any(|r| matches!(r.target, Target::Child(_)))
+        {
+            errors.push(format!(
+                "{at}: child 조각은 표 칸에만 쓸 수 있어요. 페이지 참조는 page 로 적어 주세요"
+            ));
+        }
         out.insert("c".into(), Value::Array(c));
     }
     unknown_keys(m, &known, at, errors);

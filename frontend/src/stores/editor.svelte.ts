@@ -11,7 +11,7 @@ import { plain, type Part } from '../edit/clipboard';
 import { depthsOf, endOf, MAX_INDENT, withIndent } from '../lib/outline';
 import { own, ownedBy, piecesOf, type Block, type CellValue, type Column, type FileBlock, type Page, type PageName, type Piece, type Row, type Table, type TableBlock } from '../lib/page';
 import { clean, lengthOf, oneLine, slice, splice, swapRemind, textOf, tidy } from '../lib/pieces';
-import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
+import { appliedTable, cellKey, cellOf, cellUps, diffTable, fits, mapContent, opChildren, sameTable, setCell, upsIn, withCell, type CellAt, type TableOp } from '../lib/table';
 import { clashKey, mergeTable, pinTable, rebaseTable, settleClash, tidyTable, undecided, withholdCell, type Clash, type Clashes } from '../lib/table-merge';
 import { network } from './network.svelte';
 import { session } from './session.svelte';
@@ -863,6 +863,25 @@ export class Editor {
     return this.#insertCell(cell, at, [{ page: name.id }]);
   }
 
+  /** 칸이 가진 새 페이지를 만든다 */
+  addCellChild(cell: CellAt, at: number, name: PageName): number {
+    this.#births.set(name.id, { title: name.title, icon: name.icon });
+    this.know(name);
+    return this.#insertCell(cell, at, [{ child: name.id }]);
+  }
+
+  /** 칸의 페이지 이름을 함께 보낸다. 서버에 없는 페이지(새로 만든 것, 되돌려 다시 넣은 것)는 이 이름으로 만든다 */
+  #withPages(o: TableOp): TableOp {
+    const ids = opChildren(o);
+    if (ids.length === 0) return o;
+    const pages: Record<string, Head> = {};
+    for (const id of ids) {
+      const n = this.#births.get(id) ?? own(this.page.pages, id);
+      pages[id] = { title: n?.title ?? '', icon: n?.icon ?? null };
+    }
+    return { ...o, pages };
+  }
+
   addCellRemind(cell: CellAt, at: number, when: string): number {
     return this.#insertCell(cell, at, [{ remind: when, ...mine() }]);
   }
@@ -1095,7 +1114,7 @@ export class Editor {
       if (b.t === 'upload') return [];
       return this.conflicts.has(b.id) || b.id === this.#late ? (saved.get(b.id) ?? []) : [b];
     });
-    const ops: AnyOp[] = [...this.#tableOps(), ...diff(there(this.#saved), there(mine), this.#births)];
+    const ops: AnyOp[] = [...this.#tableOps().map((o) => this.#withPages(o)), ...diff(there(this.#saved), there(mine), this.#births)];
     if (this.#late === 'title') return ops;
     const title = this.titleConflict === null ? this.title.trim() : this.#head.title;
     if (title !== this.#head.title || this.icon !== this.#head.icon) {
@@ -1196,7 +1215,8 @@ export class Editor {
         this.#sent.clear();
         this.#sentCells.clear();
         this.#sentTitle = null;
-        for (const [id] of births) if (this.#saved.some((b) => b.t === 'page' && b.page === id)) this.#births.delete(id);
+        const inCells = new Set(tableOps(ops).flatMap((o) => Object.keys(o.pages ?? {})));
+        for (const [id] of births) if (inCells.has(id) || this.#saved.some((b) => b.t === 'page' && b.page === id)) this.#births.delete(id);
         if (named || births.length > 0) this.#onnames();
         const theirs = mixed || (!named && res.head !== before) || Object.keys(res.revs).length !== this.#saved.length || this.#saved.some((b) => res.revs[b.id] !== b.rev);
         if (theirs) await this.#pull();

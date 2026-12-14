@@ -10,7 +10,13 @@ export interface CellAt {
   col: string;
 }
 
-export type TableOp = { table: string } & (
+/** 칸이 가진 새 페이지의 이름 */
+export interface PageHead {
+  title: string;
+  icon: string | null;
+}
+
+export type TableOp = { table: string; pages?: Record<string, PageHead> } & (
   | { op: 'cell'; row: string; col: string; t: ColumnType; was: CellValue | null; value: CellValue | null }
   | { op: 'row_insert'; after: string | null; row: Row; types: Record<string, ColumnType> }
   | { op: 'row_remove'; id: string; was: Row }
@@ -20,6 +26,24 @@ export type TableOp = { table: string } & (
   | { op: 'col_remove'; id: string; was: Column; cells: Record<string, CellValue> }
   | { op: 'col_move'; id: string; after: string | null }
 );
+
+/** 칸 값 속 칸이 가진 페이지 */
+export function childrenOf(v: CellValue | null | undefined): string[] {
+  return Array.isArray(v) ? v.flatMap((p) => (typeof p !== 'string' && 'child' in p ? [p.child] : [])) : [];
+}
+
+/** 표가 가진 페이지 */
+export function childrenIn(t: Table): string[] {
+  return t.rows.flatMap((r) => t.cols.flatMap((c) => childrenOf(own(r, c.id))));
+}
+
+/** 연산이 새로 놓는 칸의 페이지. 지우는 값(was)은 보지 않는다 */
+export function opChildren(o: TableOp): string[] {
+  if (o.op === 'cell') return childrenOf(o.value);
+  if (o.op === 'row_insert') return Object.values(o.row).flatMap((v) => childrenOf(v as CellValue));
+  if (o.op === 'col_insert') return Object.values(o.cells).flatMap(childrenOf);
+  return [];
+}
 
 /** 저장하는 값. 빈 칸이면 null */
 export function bareCell(v: CellValue | undefined): CellValue | null {

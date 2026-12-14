@@ -192,6 +192,7 @@ async fn tables_are_edited() {
     batches(&c).await;
     revs(&c).await;
     moved_and_gone(&c).await;
+    cell_pages(&c).await;
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -800,4 +801,83 @@ async fn moved_and_gone(c: &Client) {
     let ops = json!({ "ops": with_table(json!([cell("r_1", "c_cost", json!(1), json!(2))])) });
     let (status, _) = c.call("POST", "/api/pages/p_no/ops", Some(ops)).await;
     assert_eq!(status, 404);
+}
+
+/// 트리 어디에든 이 페이지가 있는지
+fn in_tree(nodes: &Value, id: &str) -> bool {
+    nodes
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n["id"] == id || in_tree(&n["children"], id))
+}
+
+/// 표 칸이 가진 페이지. 칸에서 빠지면 함께 지워진다
+async fn cell_pages(c: &Client) {
+    reset();
+    let born = json!({ "p_cell": { "title": "칸 페이지", "icon": null } });
+    let mut op = cell(
+        "r_2",
+        "c_name",
+        json!(["상판"]),
+        json!(["상판 ", { "child": "p_cell" }]),
+    );
+    op["pages"] = born.clone();
+    c.ok(json!([op.clone()])).await;
+    let (code, v) = c.call("GET", "/api/pages/p_cell", None).await;
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(v["parent"], "p_buy", "{v}");
+    let (_, tree) = c.call("GET", "/api/pages", None).await;
+    assert!(!in_tree(&tree["nodes"], "p_cell"), "{tree}");
+    assert!(in_tree(&tree["nodes"], "p_buy"), "{tree}");
+    // 같은 연산이 다시 와도 된다
+    c.ok(json!([op])).await;
+
+    // 다른 칸에 같은 페이지를 또 둘 수 없다
+    c.refused(
+        422,
+        "invalid_documents",
+        json!([cell(
+            "r_1",
+            "c_name",
+            json!(["레일 조명"]),
+            json!([{ "child": "p_cell" }])
+        )]),
+    )
+    .await;
+    // 페이지의 블럭 글에는 child 를 쓸 수 없다
+    let (code, _) = c
+        .ops(json!([{ "op": "insert", "after": "b_x", "block": { "t": "text", "c": [{ "child": "p_cell" }] } }]))
+        .await;
+    assert_eq!(code, 400);
+
+    // 칸에서 빼면 페이지도 지워진다
+    let now = json!(["상판 ", { "child": "p_cell" }]);
+    c.ok(json!([cell("r_2", "c_name", now.clone(), json!(["상판"]))]))
+        .await;
+    assert_eq!(c.call("GET", "/api/pages/p_cell", None).await.0, 404);
+    // 되돌려 다시 넣으면 빈 페이지로 되살아난다
+    let mut back = cell("r_2", "c_name", json!(["상판"]), now.clone());
+    back["pages"] = born;
+    c.ok(json!([back])).await;
+    assert_eq!(c.call("GET", "/api/pages/p_cell", None).await.0, 200);
+
+    // 페이지를 지우면 칸에서도 빠진다
+    let (code, v) = c.call("DELETE", "/api/pages/p_cell", None).await;
+    assert!(code < 300, "{code} {v}");
+    assert_eq!(c.row("r_2").await["c_name"], json!(["상판 "]));
+
+    // 행을 지우면 그 칸의 페이지도 지워진다
+    let mut op = cell(
+        "r_2",
+        "c_name",
+        json!(["상판 "]),
+        json!([{ "child": "p_row" }]),
+    );
+    op["pages"] = json!({ "p_row": { "title": "", "icon": null } });
+    c.ok(json!([op])).await;
+    let was = c.row("r_2").await;
+    c.ok(json!([{ "op": "row_remove", "id": "r_2", "was": was }]))
+        .await;
+    assert_eq!(c.call("GET", "/api/pages/p_row", None).await.0, 404);
 }

@@ -10,7 +10,7 @@ use super::values::{has_time, is_date, safe_integer, show};
 pub enum Target {
     /// 페이지를 가리키기만 한다
     Page(String),
-    /// 하위 페이지의 자리
+    /// 하위 페이지의 자리. 페이지의 page 블럭이나 표 칸의 child 조각이다
     Child(String),
     Table {
         id: String,
@@ -218,7 +218,7 @@ fn text(s: &str, breaks: bool) -> Result<(), &'static str> {
 }
 
 fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
-    const HELP: &str = "글 조각은 글자이거나, s 와 서식(b, code)이 있는 객체이거나, user, page, file, remind, icon 가운데 하나만 있는 객체여야 해요. remind 에는 건 사람 by 를 함께 적을 수 있어요";
+    const HELP: &str = "글 조각은 글자이거나, s 와 서식(b, code)이 있는 객체이거나, user, page, child, file, remind, icon 가운데 하나만 있는 객체여야 해요. remind 에는 건 사람 by 를 함께 적을 수 있어요";
     if let Some(at) = m.get("remind") {
         let by = m.get("by");
         if m.len() != 1 + usize::from(by.is_some()) {
@@ -243,6 +243,10 @@ fn piece(m: &Object) -> Result<Option<Target>, &'static str> {
         "page" => match v.as_str().filter(|s| Kind::Page.is_id(s)) {
             Some(id) => Ok(Some(Target::Page(id.into()))),
             None => Err("page 는 페이지 id 여야 해요"),
+        },
+        "child" => match v.as_str().filter(|s| Kind::Page.is_id(s)) {
+            Some(id) => Ok(Some(Target::Child(id.into()))),
+            None => Err("child 는 페이지 id 여야 해요"),
         },
         "file" => match v.as_str().filter(|s| is_file_id(s)) {
             Some(id) => Ok(Some(Target::File(id.into()))),
@@ -273,7 +277,10 @@ pub fn plain(
             Value::Object(m) => {
                 if let Some((s, _)) = styled(m) {
                     out.push_str(s);
-                } else if let Some(t) = m.get("page").and_then(Value::as_str).and_then(title) {
+                } else if let Some(t) = (m.get("page").or_else(|| m.get("child")))
+                    .and_then(Value::as_str)
+                    .and_then(title)
+                {
                     out.push_str(&t);
                 } else if let Some(n) = m.get("file").and_then(Value::as_str).and_then(file) {
                     out.push_str(&n);

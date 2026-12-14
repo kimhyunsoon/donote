@@ -52,6 +52,24 @@ impl Table {
     pub fn has_datetime(&self) -> bool {
         self.cols.iter().any(|c| type_of(c) == "datetime")
     }
+
+    /// 칸이 가진 페이지(child 조각). 놓인 순서다
+    pub fn children(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for r in &self.rows {
+            for v in r.values() {
+                let Some(list) = v.as_array() else { continue };
+                let ids = list
+                    .iter()
+                    .filter_map(|p| p.get("child")?.as_str())
+                    .filter(|id| !out.iter().any(|o| o == id))
+                    .map(String::from)
+                    .collect::<Vec<_>>();
+                out.extend(ids);
+            }
+        }
+        out
+    }
 }
 
 pub fn type_of(col: &Object) -> &str {

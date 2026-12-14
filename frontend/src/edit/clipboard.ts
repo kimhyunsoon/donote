@@ -19,6 +19,7 @@ export function plain(pieces: readonly Piece[], names: Names): string {
       if ('s' in p) return p.s;
       if ('user' in p) return `@${users.name(names.users, p.user) ?? ''}`;
       if ('page' in p) return titleOf(own(names.pages, p.page) ?? { title: '' });
+      if ('child' in p) return titleOf(own(names.pages, p.child) ?? { title: '' });
       if ('file' in p) return own(names.files, p.file)?.name ?? '';
       if ('icon' in p) return iconCode(p.icon);
       return 'remind' in p ? p.remind.replace('T', ' ') : '';
@@ -30,7 +31,8 @@ export function plain(pieces: readonly Piece[], names: Names): string {
 let copiedPieces: { text: string; pieces: Piece[] } | null = null;
 
 export function rememberPieces(text: string, pieces: readonly Piece[]): void {
-  copiedPieces = { text, pieces: [...pieces] };
+  // 칸이 가진 페이지는 한 칸에만 있을 수 있어 붙여 넣으면 그 페이지를 가리키는 참조가 된다
+  copiedPieces = { text, pieces: pieces.map((p): Piece => (typeof p !== 'string' && 'child' in p ? { page: p.child } : p)) };
 }
 
 /** 이 글을 이 화면의 글 칸에서 복사했으면 그 조각 */

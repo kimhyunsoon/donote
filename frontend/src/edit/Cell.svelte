@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync, tick, untrack } from 'svelte';
-  import { emojiOf } from '../icons/emoji';
+  import { emojiOf, randomEmoji } from '../icons/emoji';
+  import { newId } from '../lib/blocks';
   import { CELL_ITEMS } from '../lib/block-menu';
   import { type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
@@ -13,9 +14,14 @@
   import { pickFiles } from '../lib/upload';
   import CellView from '../parts/CellView.svelte';
   import type { Editor } from '../stores/editor.svelte';
+  import { emoji } from '../stores/emoji.svelte';
+  import { library } from '../stores/library.svelte';
+  import { pages as pageState } from '../stores/pages.svelte';
+  import { router } from '../stores/route.svelte';
   import { toast } from '../stores/toast.svelte';
   import { users } from '../stores/users.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
+  import IconGrid from '../ui/IconGrid.svelte';
   import DateTimePicker from '../ui/DateTimePicker.svelte';
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
@@ -64,15 +70,17 @@
 
   let editing = $state(false);
   let open = $state.raw<{ what: 'kind' | 'kinds' | 'date' } | { what: 'ref' | 'file' | 'remind'; at: number; text: string } | { what: 'when'; at: number; text: string; el: HTMLElement } | null>(null);
-  let slash = $state.raw<{ mark: '/' | '@'; at: number; query: string } | null>(null);
+  let slash = $state.raw<{ mark: '/' | '@' | ':'; at: number; query: string } | null>(null);
   let menu: Menu | undefined = $state();
+  let iconGrid: IconGrid | undefined = $state();
   let draft = $state('');
   let over = $state(false);
   let caret = 0;
   let before: CellValue | undefined;
 
   const names = $derived(users.list.map((u): MenuItem => ({ id: String(u.id), label: u.name, ...(emojiOf(u.emoji) ? { emoji: u.emoji } : { icon: 'user' }) })));
-  const items = $derived(slash ? filterItems(slash.mark === '/' ? CELL_ITEMS : names, slash.query) : []);
+  const items = $derived(slash && slash.mark !== ':' ? filterItems(slash.mark === '/' ? CELL_ITEMS : names, slash.query) : []);
+  const icons = $derived(slash?.mark === ':' ? emoji.find(slash.query) : []);
   const busy = $derived(editing || open !== null);
 
   // 고치는 동안 표가 칸의 자리를 붙들어 둔다. 화면을 그리는 중에 행을 다시 바꾸지 않게 그린 뒤에 알린다
@@ -215,9 +223,10 @@
   function ontyped(n: number): void {
     const text = textNow();
     const mark = text[n - 1];
-    if ((mark !== '/' && mark !== '@') || (n > 1 && !/\s/.test(text[n - 2] ?? ''))) return;
+    if ((mark !== '/' && mark !== '@' && mark !== ':') || (n > 1 && !/\s/.test(text[n - 2] ?? ''))) return;
     slash = { mark, at: n - 1, query: '' };
     if (mark === '@') void users.load();
+    if (mark === ':') void emoji.load();
   }
 
   function onmoved(n: number): void {
@@ -226,13 +235,20 @@
     const typed = textNow().slice(slash.at, n);
     const query = typed.slice(1);
     const all = slash.mark === '/' ? CELL_ITEMS : names;
-    if (!typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ') || (query.endsWith(' ') && filterItems(all, query).length === 0)) slash = null;
+    const lost = !typed.startsWith(slash.mark) || query.includes('\n') || query.startsWith(' ') || (slash.mark === ':' && query.includes(' '));
+    if (lost || (slash.mark !== ':' && query.endsWith(' ') && filterItems(all, query).length === 0)) slash = null;
     else if (query !== slash.query) slash = { ...slash, query };
   }
 
   function onlinekey(e: KeyboardEvent, at: dom.Span): void {
     if (!slash && lineEl && edge(e, at.from, at.to, textOf(dom.read(lineEl)).length, lineEl)) return;
-    if (slash && menu?.handleKey(e)) {
+    if (slash?.mark === ':' && (iconGrid?.handleKey(e) || e.key === 'Escape')) {
+      // 아이콘 고르기가 쓴 키다. Esc 는 고르기만 닫는다
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        slash = null;
+      }
+    } else if (slash && slash.mark !== ':' && menu?.handleKey(e)) {
       // 메뉴가 쓴 키다
     } else if (!onundo(e)) {
       if (e.key === 'Escape') done('here');
@@ -250,8 +266,32 @@
     if (s.mark === '@') return mention(s, what);
     const rest = splice(pieces, s.at, s.at + 1 + s.query.length);
     editor.setCell(at, rest, true);
-    if (what === 'upload') void choose(s.at);
+    if (what === 'page') void addPage(s.at);
+    else if (what === 'upload') void choose(s.at);
     else open = { what: what === 'pageref' ? 'ref' : what === 'remind' ? 'remind' : 'file', at: s.at, text: textOf(rest) };
+  }
+
+  function pickIcon(name: string): void {
+    const s = slash;
+    slash = null;
+    if (!s) return;
+    editor.setCell(at, splice(pieces, s.at, s.at + 1 + s.query.length, [{ icon: name }]), true);
+    void resume(s.at + 1);
+  }
+
+  /** 이 칸이 가진 새 페이지를 만들고 연다 */
+  async function addPage(n: number): Promise<void> {
+    const name: PageName = { id: newId('p'), title: '', icon: randomEmoji() };
+    editor.addCellChild(at, n, name);
+    stop();
+    await editor.flush();
+    if (!editor.born(name.id)) {
+      toast.show('페이지를 아직 만들지 못했어요.');
+      return;
+    }
+    pageState.fresh = name.id;
+    void library.load();
+    router.go({ name: 'page', id: name.id });
   }
 
   function mention(s: { at: number; query: string }, what: string): void {
@@ -490,7 +530,11 @@
     <CellView page={editor.page} {col} {value} />
   {/if}
 
-  {#if slash && root}
+  {#if slash?.mark === ':' && root}
+    <Popover label="글 속 아이콘" anchor={root} point={() => (slash && lineEl ? dom.charRect(lineEl, slash.at) : null)} focus={false} width={384} onclose={() => (slash = null)}>
+      <div class="pad"><IconGrid bind:this={iconGrid} {icons} label="글 속 아이콘" onpick={pickIcon} /></div>
+    </Popover>
+  {:else if slash && root}
     {@const label = slash.mark === '/' ? '넣을 것' : '부를 사용자'}
     <Popover {label} anchor={root} point={() => (slash && lineEl ? dom.charRect(lineEl, slash.at) : null)} focus={false} width={280} onclose={() => (slash = null)}>
       <Menu bind:this={menu} {label} {items} empty="찾는 것이 없어요." onpick={pickSlash} onclose={() => (slash = null)} />
@@ -548,6 +592,7 @@
 </svelte:element>
 
 <style>
+  .pad { padding: 6px; }
   .cell { outline: none; }
   .cell:focus, .editing { outline: 2px solid var(--focus); outline-offset: -2px; border-radius: 4px; }
   .clashed { background: var(--sel); }

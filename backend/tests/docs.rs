@@ -415,7 +415,7 @@ fn bad_documents_are_rejected() {
                 "{\"id\":\"b_h2\",\"t\":\"page\",\"page\":\"p_work\"}\n",
                 "",
             ),
-            "page 블럭이 없어요",
+            "page 블럭이나 이 페이지를 가진 표 칸이 없어요",
         ),
         (
             swap(WORK, r#""parent":"p_house""#, r#""parent":"p_none""#),
@@ -427,7 +427,7 @@ fn bad_documents_are_rejected() {
         ),
         (
             swap(TRIP, r#""parent":null"#, r#""parent":"p_house""#),
-            "page 블럭이 없어요",
+            "page 블럭이나 이 페이지를 가진 표 칸이 없어요",
         ),
         (
             swap(HOUSE, r#""t":"pageref""#, r#""t":"page""#),
@@ -439,7 +439,7 @@ fn bad_documents_are_rejected() {
                 r#"{"id":"b_h3","t":"pageref","page":"p_trip"}"#,
                 r#"{"id":"b_h3","t":"page","page":"p_work"}"#,
             ),
-            "page 블럭이 둘 이상",
+            "page 블럭이나 표 칸의 child 가 둘 이상",
         ),
         // 표를 가리키는 블럭
         (

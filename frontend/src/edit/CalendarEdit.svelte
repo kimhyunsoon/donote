@@ -13,6 +13,7 @@
   import Menu from '../ui/Menu.svelte';
   import Popover from '../ui/Popover.svelte';
   import { rollBy } from './drag';
+  import { mayRemoveRow } from './cell-pages';
   import RowCard from './RowCard.svelte';
 
   interface Props {
@@ -143,7 +144,8 @@
     editor.setCell({ table: id, row, col: date.id }, moved(typeof at === 'string' ? at : undefined, day));
   }
 
-  function remove(row: string): void {
+  async function remove(row: string): Promise<void> {
+    if (!(await mayRemoveRow(table, row))) return;
     const e = all.dated.find((x) => x.row.id === row);
     open = null;
     editor.removeRow(id, row);
@@ -198,7 +200,7 @@
       const next = list[i + (e.key === 'ArrowUp' ? -1 : 1)];
       if (next) entryEl(next.row.id)?.focus();
       else if (x.day !== '') void goDay(x.day);
-    } else if ((ctrl && (e.key === 'Delete' || e.key === 'Backspace')) || (!ctrl && e.key === 'Delete')) remove(x.row.id);
+    } else if ((ctrl && (e.key === 'Delete' || e.key === 'Backspace')) || (!ctrl && e.key === 'Delete')) void remove(x.row.id);
     else if (e.key === 'Escape') x.day === '' ? onleave(0) : void goDay(x.day);
     else return;
     e.preventDefault();
@@ -345,7 +347,7 @@
 {#if open && opened}
   {#key open.row}
     <Popover label="행" anchor={open.anchor} width={440} onclose={close}>
-      <RowCard {editor} {block} {id} {table} row={opened} fresh={open.fresh} onremove={() => open && remove(open.row)} {onundo} />
+      <RowCard {editor} {block} {id} {table} row={opened} fresh={open.fresh} onremove={() => open && void remove(open.row)} {onundo} />
     </Popover>
   {/key}
 {:else if dateMenu}

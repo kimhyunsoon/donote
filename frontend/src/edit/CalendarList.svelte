@@ -14,6 +14,7 @@
   import Popover from '../ui/Popover.svelte';
   import CheckBox from '../ui/CheckBox.svelte';
   import Tag from '../ui/Tag.svelte';
+  import { mayRemoveRow } from './cell-pages';
   import RowCard from './RowCard.svelte';
 
   interface Props {
@@ -83,8 +84,9 @@
 
   function closed(): void {
     open = null;
-    if (doomed !== null) editor.removeRow(id, doomed);
+    const row = doomed;
     doomed = null;
+    if (row !== null) void mayRemoveRow(table, row).then((yes) => yes && editor.removeRow(id, row));
   }
 
   // 줄을 꾹 누르면 그 행의 메뉴가 누른 자리에 뜬다
@@ -99,7 +101,7 @@
   function pickHeld(row: string, what: string): void {
     held = null;
     if (what === 'edit') open = { row, fresh: false };
-    else if (what === 'remove') editor.removeRow(id, row);
+    else if (what === 'remove') void mayRemoveRow(table, row).then((yes) => yes && editor.removeRow(id, row));
   }
 
   function timeLabel(e: Entry): string {
