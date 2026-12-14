@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::config::CONFIG;
 use crate::core::db::{self, DbError, Row};
@@ -109,6 +109,33 @@ pub fn new_id() -> String {
     b.iter()
         .map(|b| CHARS[(*b % 32) as usize] as char)
         .collect()
+}
+
+/// 새 파일을 저장하고 화면에 주는 칸을 돌려준다
+pub fn save(name: &str, data: &[u8]) -> db::Result<Value> {
+    let id = new_id();
+    let name = clean_name(name);
+    let mime = sniff(data);
+    let size = data.len() as i64;
+    let shown = image_size::of(data);
+    let width = shown.map(|s| i64::from(s.0));
+    let height = shown.map(|s| i64::from(s.1));
+    let io = |e: std::io::Error| DbError::msg(e.to_string());
+    std::fs::create_dir_all(dir()).map_err(io)?;
+    let path = dir().join(&id);
+    std::fs::write(&path, data).map_err(io)?;
+    let saved = db::run(
+        &db::conn(),
+        "INSERT INTO files (id, name, mime, size, width, height) VALUES (?, ?, ?, ?, ?, ?)",
+        params![id.clone(), name.clone(), mime, size, width, height],
+    );
+    if let Err(e) = saved {
+        let _ = std::fs::remove_file(&path);
+        return Err(e);
+    }
+    Ok(
+        json!({ "id": id, "name": name, "mime": mime, "size": size, "width": width, "height": height }),
+    )
 }
 
 /// 가로와 세로를 모르는 이미지를 모두 잰다

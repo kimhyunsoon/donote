@@ -10,6 +10,7 @@ use crate::core::password;
 use crate::mcp::keys::{self, Key, Scope};
 use crate::mcp::pages::{self, Fail};
 use crate::mcp::pensieve;
+use crate::mcp::upload;
 use crate::pensieve::store;
 
 /// 요청마다 판을 싣는 판
@@ -209,6 +210,41 @@ const TOOLS: &[Tool] = &[
                 "첨부 파일의 이름, 종류(mime), 크기, 이미지면 가로와 세로. 내용은 주지 않는다.",
                 json!({ "file": { "type": "string", "description": "파일 id", "x-required": true } }),
                 true,
+            )
+        },
+    },
+    Tool {
+        name: "pages_import",
+        scope: Scope::PagesWrite,
+        writes: true,
+        run: upload::import,
+        spec: || {
+            spec(
+                "pages_import",
+                "주소로 파일 가져오기",
+                "웹의 이미지(jpeg, png, gif, webp)나 PDF 를 주소로 받아 첨부 파일로 저장한다. 웹 페이지가 아니라 파일 자체의 주소를 적는다. 20MB 까지. 결과의 block 을 pages_edit 의 insert 로 넣어야 페이지에 보이고, 넣지 않은 파일은 7일 뒤 지워진다.",
+                json!({
+                    "url": { "type": "string", "description": "파일 주소(http, https)", "x-required": true },
+                    "name": { "type": "string", "description": "저장할 파일 이름. 적지 않으면 주소의 끝 부분" }
+                }),
+                false,
+            )
+        },
+    },
+    Tool {
+        name: "pages_upload",
+        scope: Scope::PagesWrite,
+        writes: true,
+        run: upload::upload,
+        spec: || {
+            spec(
+                "pages_upload",
+                "로컬 파일 올리기 주소",
+                "셸이 있는 AI 가 로컬 파일을 올릴 일회용 주소를 준다. curl 로 multipart(필드 file)를 POST 하면 저장한 파일과 넣을 block 을 돌려준다. 10분 안에 한 번만 쓸 수 있고 20MB 까지다. 웹의 파일은 pages_import 를 쓴다.",
+                json!({
+                    "name": { "type": "string", "description": "저장할 파일 이름. 적지 않으면 올린 파일의 이름" }
+                }),
+                false,
             )
         },
     },
@@ -576,15 +612,20 @@ fn tools(key: &Key) -> Value {
 }
 
 /// 없는 도구와 범위 밖의 도구는 None
-async fn call(key: &Key, params: &Value) -> Result<Option<Value>, AppError> {
+async fn call(key: &Key, params: &Value, origin: &str) -> Result<Option<Value>, AppError> {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let Some(tool) = TOOLS.iter().find(|t| t.name == name && key.allows(t.scope)) else {
         return Ok(None);
     };
-    let args = match params.get("arguments") {
+    let mut args = match params.get("arguments") {
         None | Some(Value::Null) => json!({}),
         Some(a) => a.clone(),
     };
+    if tool.name == "pages_upload"
+        && let Some(m) = args.as_object_mut()
+    {
+        m.insert(upload::ORIGIN_ARG.into(), json!(origin));
+    }
     let key = key.clone();
     let out = blocking(move || {
         let out = (tool.run)(&key, &args);
@@ -649,6 +690,18 @@ fn changed(v: &Value) -> Vec<String> {
         .and_then(Value::as_str)
         .map(|id| vec![id.to_string()])
         .unwrap_or_default()
+}
+
+/// 화면이 연 주소의 앞부분. 프록시 뒤에서는 X-Forwarded-Proto 를 따른다
+fn origin(req: &Req) -> String {
+    let proto = req
+        .header("x-forwarded-proto")
+        .and_then(|p| p.split(',').next())
+        .map(str::trim)
+        .filter(|p| matches!(*p, "http" | "https"))
+        .unwrap_or("http");
+    let host = req.header("host").unwrap_or("localhost");
+    format!("{proto}://{host}")
 }
 
 async fn post(req: Req) -> HResult {
@@ -743,7 +796,7 @@ async fn post(req: Req) -> HResult {
             "_meta": { META_SERVER: server_info() }
         })),
         "tools/list" => Some(json!({ "tools": tools(&key) })),
-        "tools/call" => match call(&key, &params).await? {
+        "tools/call" => match call(&key, &params, &origin(&req)).await? {
             Some(r) => Some(r),
             None => {
                 return Ok(rpc_error(200, &id, -32602, "Unknown tool", None));
@@ -834,6 +887,13 @@ pub fn register(r: &mut Routes) {
         "/keys/:id",
         Some(require_auth),
         revoke_key,
+    );
+    r.add(
+        "POST",
+        "/api/mcp",
+        "/upload/:token",
+        Some(upload::ticket_ok),
+        upload::receive,
     );
     r.add("GET", "", "/api/mcp", None, not_allowed);
     r.add("DELETE", "", "/api/mcp", None, not_allowed);

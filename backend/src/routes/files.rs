@@ -5,7 +5,6 @@ use crate::core::db;
 use crate::core::multipart::{self, Limits};
 use crate::core::static_files::{self, Served};
 use crate::files::{self, Removed};
-use crate::{image_size, params};
 
 const LIMITS: Limits = Limits {
     file_size: files::MAX_SIZE,
@@ -27,30 +26,10 @@ async fn upload(req: Req) -> HResult {
     if part.data.is_empty() {
         return Ok(Reply::error(400, "file_empty"));
     }
-    let id = files::new_id();
-    let name = files::clean_name(part.filename.as_deref().unwrap_or(""));
-    let mime = files::sniff(&part.data);
-    let size = part.data.len() as i64;
-    let shown = image_size::of(&part.data);
-    let width = shown.map(|s| i64::from(s.0));
-    let height = shown.map(|s| i64::from(s.1));
-    let io = |e: std::io::Error| AppError::internal(e.to_string());
-    tokio::fs::create_dir_all(files::dir()).await.map_err(io)?;
-    let path = files::dir().join(&id);
-    tokio::fs::write(&path, &part.data).await.map_err(io)?;
-    let saved = db::run(
-        &db::conn(),
-        "INSERT INTO files (id, name, mime, size, width, height) VALUES (?, ?, ?, ?, ?, ?)",
-        params![id.clone(), name.clone(), mime, size, width, height],
-    );
-    if let Err(e) = saved {
-        let _ = tokio::fs::remove_file(&path).await;
-        return Err(e.into());
-    }
-    Ok(Reply::json(
-        201,
-        json!({ "id": id, "name": name, "mime": mime, "size": size, "width": width, "height": height }),
-    ))
+    let name = part.filename.unwrap_or_default();
+    let data = part.data;
+    let saved = blocking(move || files::save(&name, &data)).await?;
+    Ok(Reply::json(201, saved))
 }
 
 async fn file(req: Req) -> HResult {

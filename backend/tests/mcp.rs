@@ -255,7 +255,7 @@ async fn mcp_connects() {
     let (status, body) = rpc(&app, &auth, list.clone()).await;
     assert_eq!(status, 200);
     assert_eq!(body["result"]["tools"][0]["name"], "pages_tree");
-    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 9);
+    assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(body["result"].get("resultType").is_none());
 
     // 요청마다 판을 싣는 클라이언트
@@ -383,6 +383,7 @@ async fn mcp_connects() {
     }
 
     page_tools(&app, &auth, &memory_auth, &mine, key_id).await;
+    file_tools(&app, &auth, &memory_auth).await;
 
     // 폐기한 키는 401 이고 목록에서 빠진다. 두 번 폐기하면 404
     let path = format!("/api/mcp/keys/{key_id}");
@@ -485,6 +486,99 @@ fn last_commit() -> (String, String) {
     let text = String::from_utf8(out.stdout).unwrap();
     let (who, what) = text.trim().split_once('\n').unwrap();
     (who.to_string(), what.to_string())
+}
+
+/// 올리기 주소로 multipart 파일 하나를 보낸다
+async fn post_file(app: &Arc<App>, path: &str, name: &str, data: &[u8]) -> (u16, Value) {
+    let boundary = "donoteboundary";
+    let mut body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes();
+    body.extend_from_slice(data);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let req = Request::builder()
+        .method("POST")
+        .uri(path)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx).oneshot(req).await.unwrap();
+    let status = res.status().as_u16();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn file_tools(app: &Arc<App>, auth: &[(&str, &str)], reader: &[(&str, &str)]) {
+    // 파일 도구는 페이지를 고칠 수 있는 키에만 보인다
+    let names = |v: &Value| -> Vec<String> {
+        v["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (_, list) = rpc(app, auth, modern("tools/list", 20, json!({}))).await;
+    assert!(names(&list).contains(&"pages_import".to_string()));
+    assert!(names(&list).contains(&"pages_upload".to_string()));
+    let (_, list) = rpc(app, reader, modern("tools/list", 21, json!({}))).await;
+    assert!(
+        !names(&list)
+            .iter()
+            .any(|n| n == "pages_import" || n == "pages_upload")
+    );
+
+    // 공개 주소가 아니거나 http 가 아니면 받지 않는다
+    for url in [
+        "http://127.0.0.1/a.png",
+        "http://169.254.169.254/latest/meta-data",
+        "http://[::1]/a.png",
+        "https://example.com:8443/a.png",
+        "file:///etc/passwd",
+        "not a url",
+    ] {
+        let e = refused(app, auth, "pages_import", json!({ "url": url })).await;
+        assert!(e["error"].as_str().unwrap().contains("주소"), "{url}: {e}");
+    }
+    let e = refused(app, auth, "pages_import", json!({})).await;
+    assert!(e["error"].as_str().unwrap().contains("url"));
+
+    // 올리기 주소는 한 번만 쓴다
+    let got = ok(app, auth, "pages_upload", json!({ "name": "그림.gif" })).await;
+    let url = got["url"].as_str().unwrap();
+    assert!(url.starts_with("http://"), "{got}");
+    let path = &url[url.find("/api/").unwrap()..];
+    let gif = b"GIF89a\x02\x00\x03\x00\x00\x00\x00;";
+    let (status, body) = post_file(app, path, "x.bin", gif).await;
+    assert_eq!(status, 201, "{body}");
+    assert_eq!(body["file"]["name"], "그림.gif");
+    assert_eq!(body["file"]["mime"], "image/gif");
+    assert_eq!(body["block"]["t"], "file");
+    assert_eq!(body["block"]["as"], "thumb");
+    let id = body["file"]["id"].as_str().unwrap().to_string();
+    let info = ok(app, auth, "pages_file", json!({ "file": id })).await;
+    assert_eq!(info["mime"], "image/gif");
+    let (status, _) = post_file(app, path, "x.bin", gif).await;
+    assert_eq!(status, 404);
+    let (status, _) = post_file(app, "/api/mcp/upload/nope", "x.bin", gif).await;
+    assert_eq!(status, 404);
+
+    // 빈 파일은 받지 않고 주소도 쓰지 않은 것이 된다
+    let got = ok(app, auth, "pages_upload", json!({})).await;
+    let url = got["url"].as_str().unwrap();
+    let path = url[url.find("/api/").unwrap()..].to_string();
+    let (status, _) = post_file(app, &path, "empty.txt", b"").await;
+    assert_eq!(status, 400);
 }
 
 async fn page_tools(

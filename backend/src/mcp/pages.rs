@@ -47,7 +47,7 @@ impl From<DbError> for Fail {
 
 pub type Out = Result<Value, Fail>;
 
-fn fail(why: impl Into<String>) -> Fail {
+pub fn fail(why: impl Into<String>) -> Fail {
     Fail::Tool(why.into(), None)
 }
 
@@ -159,7 +159,7 @@ fn refused(out: Outcome) -> Fail {
             Some(json!({ "pages": pages })),
         ),
         Outcome::Refused(Refused::NoFile(files)) => Fail::Tool(
-            "없는 파일을 가리켜요. 파일 id 는 문서에 이미 있는 것만 써요".into(),
+            "없는 파일을 가리켜요. 파일 id 는 문서에 이미 있는 것이나 pages_import, pages_upload 로 올린 것만 써요".into(),
             Some(json!({ "files": files })),
         ),
         Outcome::Refused(Refused::Bad(why)) => {
