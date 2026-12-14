@@ -70,14 +70,14 @@ donote 는 페이지로 된 문서 앱이다. 페이지는 블럭의 목록이�
 ## 표
 
 ```
-cols: [{"id":"c_name","t":"content","name":"내용"},{"id":"c_kind","t":"kind","name":"구분","kinds":[{"id":"k_1","name":"조명","color":1},{"id":"k_2","name":"목재","color":2}]},{"id":"c_when","t":"datetime","name":"일시","alias":"받는 날"},{"id":"c_done","t":"check","name":"상태"},{"id":"c_cost","t":"money","name":"금액"}]
+cols: [{"id":"c_name","t":"content","name":"내용"},{"id":"c_kind","t":"kind","name":"구분","kinds":[{"id":"k_1","name":"조명","color":1},{"id":"k_2","name":"목재","color":2}]},{"id":"c_when","t":"datetime","name":"일시","alias":"받는 날"},{"id":"c_done","t":"check","name":"상태"},{"id":"c_cost","t":"money","name":"숫자","alias":"금액"}]
 row:  {"id":"r_1","c_name":["레일 조명 4구\n전구색으로"],"c_kind":"k_1","c_when":"2026-12-03T10:00","c_done":true,"c_cost":184000}
 ```
 
-- 열 종류와 자동 이름: `content` 내용, `money` 금액, `check` 상태, `datetime` 일시, `kind` 구분. `name` 은 자동 이름이고 같은 종류가 또 있으면 `일시2`, `일시3` 처럼 2부터 센다. 화면에 보일 다른 이름은 `alias` 에 적는다.
+- 열 종류와 자동 이름: `content` 내용, `money` 숫자, `check` 상태, `datetime` 일시, `kind` 구분. `name` 은 자동 이름이고 같은 종류가 또 있으면 `일시2`, `일시3` 처럼 2부터 센다. 화면에 보일 다른 이름(금액, 수량처럼)은 `alias` 에 적는다. 예전에 만든 `money` 열의 자동 이름 `금액`, `금액2` 는 그대로 둔다.
 - 값: `content` 는 글 조각의 목록, `money` 는 정수(원), `check` 는 true, `datetime` 은 `2026-12-03` 또는 `2026-12-03T10:00`, `kind` 는 그 열의 구분 id. 빈 칸과 꺼진 상태는 키를 빼거나 null 이다.
 - 구분에 없는 값이 필요하면 `col_set` 으로 그 열의 `kinds` 에 먼저 더한다. `color` 는 1~12 이고 되도록 겹치지 않게 고른다.
-- 이미 있는 열의 종류와 자동 이름은 바꾸지 않는다. 합계 행을 만들지 않는다(금액 합계는 앱이 보인다).
+- 이미 있는 열의 종류와 자동 이름은 바꾸지 않는다. 합계 행을 만들지 않는다(숫자 열의 합계는 앱이 보인다).
 - 일정이나 날짜가 있는 목록은 일시 열을 둔다. 표 블럭의 `view` 는 `table` 이나 `calendar` 이고 `calendar` 는 일시 열이 있을 때만 쓴다. 보기는 표 블럭을 `set` 으로 바꾼다.
 - 정렬과 필터는 없다. 순서를 바꿔 달라면 `row_move` 로 행을 옮긴다.
 
@@ -87,7 +87,7 @@ row:  {"id":"r_1","c_name":["레일 조명 4구\n전구색으로"],"c_kind":"k_1
 - `{"op":"row_insert","table":"t_..","row":{"c_..":..},"after":"r_.."}`: 행을 넣는다. `after` 를 적지 않으면 끝, null 이면 맨 앞이다.
 - `{"op":"row_remove","table":"t_..","id":"r_..","was":{지금 행}}`
 - `{"op":"row_move","table":"t_..","id":"r_..","after":"r_.."}`
-- `{"op":"col_insert","table":"t_..","col":{"id":"c_..","t":"money","name":"금액"},"after":"c_..","cells":{"r_..":..}}`: 열을 넣는다. `after` 는 꼭 적고 null 이면 맨 앞이다.
+- `{"op":"col_insert","table":"t_..","col":{"id":"c_..","t":"money","name":"숫자"},"after":"c_..","cells":{"r_..":..}}`: 열을 넣는다. `after` 는 꼭 적고 null 이면 맨 앞이다.
 - `{"op":"col_set","table":"t_..","col":{바뀐 열 전체},"was":{지금 열}}`: 별칭과 구분 목록을 바꾼다. 목록에서 뺀 구분을 쓰던 칸은 비워진다.
 - `{"op":"col_remove","table":"t_..","id":"c_..","was":{지금 열},"cells":{"r_..":지금 값}}`: 열을 지운다. `cells` 에는 그 열에 값이 있는 모든 행의 지금 값을 적는다.
 - `{"op":"col_move","table":"t_..","id":"c_..","after":"c_.."}`

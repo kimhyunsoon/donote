@@ -9,12 +9,14 @@ use super::{Body, Object, Parsed, item_id, read_lines, to_lines, unknown_keys, v
 
 /// 열 종류와 자동 이름
 pub const TYPES: [(&str, &str); 5] = [
-    ("money", "금액"),
+    ("money", "숫자"),
     ("content", "내용"),
     ("check", "상태"),
     ("datetime", "일시"),
     ("kind", "구분"),
 ];
+/// 숫자 열의 예전 자동 이름. 이미 있는 열은 이 이름을 지킨다
+const OLD_MONEY: &str = "금액";
 pub const COLORS: i64 = 12;
 const MAX_NAME: usize = 100;
 
@@ -133,7 +135,8 @@ fn column(v: &Value, at: &str, errors: &mut Vec<String>) -> Option<Object> {
         errors.push(format!("{at}: t 는 {} 중 하나여야 해요", names.join(", ")));
         return None;
     };
-    let name = line(m.get("name"), MAX_NAME).filter(|n| is_auto_name(n, base));
+    let name = line(m.get("name"), MAX_NAME)
+        .filter(|n| is_auto_name(n, base) || (*t == "money" && is_auto_name(n, OLD_MONEY)));
     if name.is_none() {
         errors.push(format!(
             "{at}: name 은 {base}, {base}2, {base}3 모양이어야 해요. 다른 이름은 alias 에 적어 주세요"

@@ -324,7 +324,7 @@
     if (editing) void resume(to);
   }
 
-  // 금액
+  // 숫자
 
   const MAX = Number.MAX_SAFE_INTEGER;
 
@@ -373,7 +373,7 @@
     else if (plain && !e.shiftKey && e.key === ' ') edit();
     else if (plain && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) editor.setCell(at, undefined);
     else if (plain && col.t === 'money' && /^[\d-]$/.test(e.key)) {
-      // 누른 글자는 금액 칸에 들어간다
+      // 누른 글자는 숫자 칸에 들어간다
       edit(undefined, true);
       return void e.stopPropagation();
     } else return onkey?.(e);

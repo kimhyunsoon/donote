@@ -1,7 +1,7 @@
 const UI_ICONS = [
   'magnifying-glass', 'arrows-clockwise', 'text-t', 'text-h', 'text-h-one', 'text-h-two', 'text-h-three', 'check-square', 'list-bullets', 'list-numbers',
   'bell', 'bell-ringing', 'file', 'link', 'paperclip', 'image', 'user', 'at', 'gear', 'trash', 'table', 'calendar-blank', 'wifi-slash', 'file-pdf',
-  'arrow-up', 'arrow-down', 'arrow-square-out', 'arrow-u-up-left', 'currency-krw', 'text-align-left', 'tag', 'sliders-horizontal', 'funnel',
+  'arrow-up', 'arrow-down', 'arrow-square-out', 'arrow-u-up-left', 'hash', 'text-align-left', 'tag', 'sliders-horizontal', 'funnel',
   'sort-ascending', 'sort-descending', 'download-simple', 'eye', 'columns-plus-right', 'sign-out', 'plugs', 'rows', 'swatches',
   'x', 'plus', 'caret-left', 'caret-right', 'caret-down', 'check', 'dots-three',
   'sidebar-simple', 'note-pencil', 'arrows-out-line-horizontal', 'arrows-in-line-horizontal', 'arrow-bend-up-right', 'pencil-simple', 'smiley', 'user-circle',

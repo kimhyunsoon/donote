@@ -7,7 +7,7 @@ import { pages } from './pages.svelte';
 export interface Preview extends PageName {
   at: string | null;
   blocks: Block[];
-  /** 앞의 몇 행과 금액 열의 합계 */
+  /** 앞의 몇 행과 숫자 열의 합계 */
   tables: Record<string, (Omit<Table, 'rev'> & { sums: Record<string, number> }) | null>;
 }
 

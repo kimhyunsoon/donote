@@ -473,6 +473,22 @@ async fn cols(c: &Client) {
             .await;
     }
 
+    // 숫자 열의 자동 이름은 숫자이고, 예전 이름 금액도 받는다
+    let number = json!({ "id": "c_n1", "t": "money", "name": "숫자" });
+    c.ok(add(json!(null), number.clone(), json!({}))).await;
+    c.refused(
+        400,
+        "invalid_request",
+        add(
+            json!(null),
+            json!({ "id": "c_n2", "t": "content", "name": "숫자2" }),
+            json!({}),
+        ),
+    )
+    .await;
+    c.ok(json!([{ "op": "col_remove", "id": "c_n1", "was": number, "cells": {} }]))
+        .await;
+
     // 별칭
     let set =
         |was: &Value, col: Value| json!([{ "op": "col_set", "was": was.clone(), "col": col }]);
