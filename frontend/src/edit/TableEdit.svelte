@@ -4,7 +4,7 @@
   import { COLUMN_TYPES } from '../lib/columns';
   import type { MenuItem } from '../lib/menu';
   import { labelOf, own, type Row, type TableBlock } from '../lib/page';
-  import { chosen, filterCols, filteredCells, frozenRows, isFiltered, shownRows } from '../lib/table-view';
+  import { filterCols, filterCount, filteredCells, frozenRows, isFiltered, rangeLabel, rangeOf, shownRows } from '../lib/table-view';
   import type { Editor } from '../stores/editor.svelte';
   import { viewport } from '../stores/viewport.svelte';
   import { tableLooks } from '../stores/table-looks.svelte';
@@ -39,7 +39,7 @@
   const id = $derived(block.table);
   const table = $derived(own(editor.tables, id));
   const look = $derived(tableLooks.get(id));
-  const filters = $derived(JSON.stringify(look.filters));
+  const filters = $derived(JSON.stringify([look.filters, look.ranges]));
   const live = $derived(table ? shownRows(table, look, editor.page, pinned.filters === filters ? pinned.rows : undefined) : []);
   const rows = $derived<Row[]>(table && frozen ? frozenRows(table, frozen.order, frozen.known) : live);
   const dated = $derived(table?.cols.some((c) => c.t === 'datetime') ?? false);
@@ -85,11 +85,12 @@
 
   const cols = $derived(table ? filterCols(table) : []);
   /** 고른 필터 값의 수 */
-  const used = $derived(cols.reduce((n, c) => n + chosen(c, look).length, 0));
+  const used = $derived(cols.reduce((n, c) => n + filterCount(c, look), 0));
   const filterItems = $derived<MenuItem[]>(
     cols.map((c) => {
-      const n = chosen(c, look).length;
-      return { id: c.id, label: labelOf(c), icon: COLUMN_TYPES[c.t].icon, end: n > 0 ? `${n}개` : undefined };
+      const n = filterCount(c, look);
+      const range = rangeOf(c, look);
+      return { id: c.id, label: labelOf(c), icon: COLUMN_TYPES[c.t].icon, end: range ? rangeLabel(c, range) : n > 0 ? `${n}개` : undefined };
     }),
   );
 </script>
@@ -131,7 +132,7 @@
     {@const col = table.cols.find((c) => open?.what === 'filter' && c.id === open.col)}
     {#if col}
       {#key col.id}
-        <Popover label="{labelOf(col)} 필터" {anchor} width={260} onclose={() => (open = null)}><FilterMenu table={id} {col} {look} onclose={() => (open = null)} /></Popover>
+        <Popover label="{labelOf(col)} 필터" {anchor} width={col.t === 'datetime' ? 320 : 260} onclose={() => (open = null)}><FilterMenu table={id} {col} {look} onclose={() => (open = null)} /></Popover>
       {/key}
     {/if}
   {:else if open?.what === 'filters' && anchor}

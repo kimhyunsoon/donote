@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { MenuItem } from '../lib/menu';
   import { labelOf, type Column } from '../lib/page';
-  import { choicesOf, chosen, type TableLook } from '../lib/table-view';
+  import { choicesOf, chosen, isRangeCol, type TableLook } from '../lib/table-view';
   import { tableLooks } from '../stores/table-looks.svelte';
   import Menu from '../ui/Menu.svelte';
+  import RangeMenu from './RangeMenu.svelte';
 
   interface Props {
     table: string;
@@ -28,4 +29,8 @@
   }
 </script>
 
-<Menu label="{labelOf(col)} 필터" focus {items} onpick={pick} {onclose} />
+{#if isRangeCol(col)}
+  <RangeMenu {table} {col} {look} {onclose} />
+{:else}
+  <Menu label="{labelOf(col)} 필터" focus {items} onpick={pick} {onclose} />
+{/if}

@@ -1,5 +1,5 @@
 import { load, save } from '../lib/storage';
-import { PLAIN, type TableLook } from '../lib/table-view';
+import { PLAIN, type Range, type TableLook } from '../lib/table-view';
 
 const KEY = 'tables';
 
@@ -15,9 +15,15 @@ class TableLooks {
   set(table: string, change: Partial<TableLook>): void {
     const next = { ...this.get(table), ...change };
     const { [table]: _, ...rest } = this.#all;
-    const plain = next.sort === null && next.date === null && Object.values(next.filters).every((f) => f.length === 0);
+    const plain = next.sort === null && next.date === null && Object.values(next.filters).every((f) => f.length === 0) && Object.keys(next.ranges).length === 0;
     this.#all = plain ? rest : { ...rest, [table]: next };
     save(KEY, this.#all);
+  }
+
+  /** 열의 범위 조건. null 이면 지운다 */
+  setRange(table: string, col: string, range: Range | null): void {
+    const { [col]: _, ...rest } = this.get(table).ranges;
+    this.set(table, { ranges: range ? { ...rest, [col]: range } : rest });
   }
 
   toggle(table: string, col: string, choice: string): void {

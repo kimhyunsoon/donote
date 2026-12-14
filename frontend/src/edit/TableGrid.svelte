@@ -6,7 +6,7 @@
   import { fade, flip, settledTop } from '../lib/motion';
   import { labelOf, money, own, sumOf, type CellValue, type Column, type Row, type Table } from '../lib/page';
   import { cellKey } from '../lib/table';
-  import { chosen, isFiltered, type TableLook } from '../lib/table-view';
+  import { filterCount, isFiltered, type TableLook } from '../lib/table-view';
   import { confirm } from '../stores/confirm.svelte';
   import { lit } from '../stores/lit.svelte';
   import type { Editor } from '../stores/editor.svelte';
@@ -452,7 +452,7 @@
               onclick={(e) => onheadclick(c, e)}
             >
               <span class="name"
-                >{labelOf(c)}{#if look.sort?.col === c.id}<Icon name={look.sort.dir === 'asc' ? 'sort-ascending' : 'sort-descending'} size={15} />{/if}{#if chosen(c, look).length > 0 && COLUMN_TYPES[c.t].filter}<Icon name="funnel" size={15} />{/if}</span
+                >{labelOf(c)}{#if look.sort?.col === c.id}<Icon name={look.sort.dir === 'asc' ? 'sort-ascending' : 'sort-descending'} size={15} />{/if}{#if filterCount(c, look) > 0}<Icon name="funnel" size={15} />{/if}</span
               >
             </th>
           {/each}
@@ -558,7 +558,7 @@
           />
         </Popover>
       {:else if what === 'filter'}
-        <Popover label="{labelOf(c)} 필터" anchor={el} width={260} onclose={() => closeCol(c.id)}><FilterMenu table={id} col={c} {look} onclose={() => closeCol(c.id)} /></Popover>
+        <Popover label="{labelOf(c)} 필터" anchor={el} width={c.t === 'datetime' ? 320 : 260} onclose={() => closeCol(c.id)}><FilterMenu table={id} col={c} {look} onclose={() => closeCol(c.id)} /></Popover>
       {:else if what === 'kinds'}
         <Popover label="구분 목록" anchor={el} width={320} onclose={() => closeCol(c.id)}><KindList {editor} table={id} col={c.id} /></Popover>
       {:else}
