@@ -45,6 +45,21 @@ pub fn safe_integer(v: &Value) -> Option<i64> {
     v.as_i64().filter(|n| (-MAX..=MAX).contains(n))
 }
 
+/// 숫자 열의 소수 자리 수 상한
+pub const DECIMALS: i32 = 6;
+
+/// 숫자 열의 값. 화면의 수(JS Number)와 어긋나지 않는 정수이거나 소수 6자리까지의 수
+pub fn number(v: &Value) -> bool {
+    if safe_integer(v).is_some() {
+        return true;
+    }
+    let Some(n) = v.as_f64().filter(|n| n.is_finite()) else {
+        return false;
+    };
+    let scaled = n * 10f64.powi(DECIMALS);
+    n.abs() < 1e15 && (scaled - scaled.round()).abs() < 1e-6
+}
+
 /// 오류 문장에 넣을 값. 길면 자른다
 pub fn show(v: &Value) -> String {
     let s = v.to_string();

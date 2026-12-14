@@ -247,6 +247,12 @@ async fn cells(c: &Client) {
             .await;
     }
 
+    // 숫자 칸은 소수 6자리까지 받는다
+    c.ok(json!([cell("r_3", "c_cost", json!(-90000), json!(0.125))]))
+        .await;
+    c.ok(json!([cell("r_3", "c_cost", json!(0.125), json!(-90000))]))
+        .await;
+
     // 보던 값이 아니면 거절한다
     c.ok(json!([cell("r_1", "c_cost", json!(184000), json!(200000))]))
         .await;
@@ -282,7 +288,8 @@ async fn wrong_cells(c: &Client) {
     reset();
     for (col, v) in [
         ("c_cost", json!("1000")),
-        ("c_cost", json!(1.5)),
+        ("c_cost", json!(1.2345678)),
+        ("c_cost", json!(1e16)),
         ("c_cost", json!(9_007_199_254_740_992i64)),
         ("c_cost", json!(true)),
         ("c_done", json!("true")),

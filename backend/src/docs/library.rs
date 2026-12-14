@@ -501,10 +501,7 @@ impl Snapshot {
                         .iter()
                         .filter(|c| type_of(c) == "money")
                         .filter_map(id_of)
-                        .map(|c| {
-                            let cells = t.rows.iter().filter_map(|r| r.get(c)?.as_i64());
-                            (c.to_string(), json!(cells.sum::<i64>()))
-                        })
+                        .map(|c| (c.to_string(), sum(t.rows.iter().filter_map(|r| r.get(c)))))
                         .collect();
                     json!({ "cols": t.cols, "rows": rows, "sums": sums })
                 });
@@ -668,6 +665,17 @@ struct Hit<'a> {
     plain: Vec<char>,
     /// 본문에서 찾은 자리
     at: Option<usize>,
+}
+
+/// 숫자 칸의 합. 모두 정수면 정수로, 소수가 있으면 소수 자리를 다듬어 더한다
+fn sum<'a>(cells: impl Iterator<Item = &'a Value>) -> Value {
+    let cells: Vec<&Value> = cells.filter(|v| v.is_number()).collect();
+    if cells.iter().all(|v| v.is_i64()) {
+        return json!(cells.iter().filter_map(|v| v.as_i64()).sum::<i64>());
+    }
+    let scale = 10f64.powi(super::values::DECIMALS);
+    let n: f64 = cells.iter().filter_map(|v| v.as_f64()).sum();
+    json!((n * scale).round() / scale)
 }
 
 /// 날짜와 상태는 화면에 다른 글자로 보인다

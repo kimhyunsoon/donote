@@ -5,7 +5,7 @@
   import { type StoredFile } from '../lib/files';
   import { incoming, sortOut, type Incoming } from '../lib/incoming';
   import { filterItems, type MenuItem } from '../lib/menu';
-  import { kindOf, kindsIn, labelOf, money, piecesOf, type CellValue, type Column, type PageName, type Piece } from '../lib/page';
+  import { kindOf, kindsIn, labelOf, money, numberOf, piecesOf, type CellValue, type Column, type PageName, type Piece } from '../lib/page';
   import { clean, follow, lengthOf, slice, splice, textOf } from '../lib/pieces';
   import type { CellAt } from '../lib/table';
   import { plainCell } from '../lib/table-view';
@@ -326,25 +326,18 @@
 
   // 숫자
 
-  const MAX = Number.MAX_SAFE_INTEGER;
-
-  function amountOf(text: string): number | undefined {
-    const bare = text.replace(/[,\s원₩]/g, '');
-    const n = /^-?\d+$/.test(bare) ? Number(bare) : NaN;
-    return Number.isNaN(n) || Math.abs(n) > MAX ? undefined : n;
-  }
-
   function oninput(): void {
-    draft = draft.replace(/[^\d,-]/g, '').replace(/(?!^)-/g, '');
-    const n = amountOf(draft);
-    if (n !== undefined || draft === '' || draft === '-') editor.setCell(at, n, true);
+    // 빼기는 맨 앞에, 소수점은 하나만 둔다
+    draft = draft.replace(/[^\d,.-]/g, '').replace(/(?!^)-/g, '').replace(/^([^.]*\.)(.*)$/, (_, a: string, b: string) => a + b.replaceAll('.', ''));
+    const n = numberOf(draft);
+    if (n !== undefined || ['', '-', '.', '-.'].includes(draft)) editor.setCell(at, n, true);
   }
 
   // 되돌리거나 다른 곳에서 바뀐 값
   $effect(() => {
     const now = value;
     untrack(() => {
-      if (editing && col.t === 'money' && amountOf(draft) !== now) draft = typeof now === 'number' ? String(now) : '';
+      if (editing && col.t === 'money' && numberOf(draft) !== now) draft = typeof now === 'number' ? String(now) : '';
     });
   });
 
@@ -372,7 +365,7 @@
     if (plain && !e.shiftKey && (e.key === 'Enter' || e.key === 'F2')) edit();
     else if (plain && !e.shiftKey && e.key === ' ') edit();
     else if (plain && !e.shiftKey && (e.key === 'Backspace' || e.key === 'Delete')) editor.setCell(at, undefined);
-    else if (plain && col.t === 'money' && /^[\d-]$/.test(e.key)) {
+    else if (plain && col.t === 'money' && /^[\d.-]$/.test(e.key)) {
       // 누른 글자는 숫자 칸에 들어간다
       edit(undefined, true);
       return void e.stopPropagation();
@@ -417,7 +410,7 @@
       if (col.t === 'content') addFiles(got, lengthOf(pieces));
       else toast.show('파일은 내용 칸에 넣을 수 있어요.');
     } else if (col.t === 'content' && text !== '') editor.setCell(at, [text]);
-    else if (col.t === 'money' && amountOf(text) !== undefined) editor.setCell(at, amountOf(text));
+    else if (col.t === 'money' && numberOf(text) !== undefined) editor.setCell(at, numberOf(text));
   }
 
   function takes(e: DragEvent): boolean {
@@ -492,7 +485,7 @@
       oncompose={(on) => (on ? editor.hold(block, at) : editor.release(block))}
     />
   {:else if editing}
-    <input class="num" size="1" inputmode="numeric" aria-label={label} bind:this={input} bind:value={draft} {oninput} onkeydown={oninputkey} onblur={left} />
+    <input class="num" size="1" inputmode="decimal" aria-label={label} bind:this={input} bind:value={draft} {oninput} onkeydown={oninputkey} onblur={left} />
   {:else}
     <CellView page={editor.page} {col} {value} />
   {/if}

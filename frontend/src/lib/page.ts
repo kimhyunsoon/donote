@@ -134,15 +134,31 @@ export function kindsIn(t: Table | undefined): Kind[] {
   return (t?.cols ?? []).flatMap((c) => c.kinds ?? []);
 }
 
+/** 숫자 열의 소수 자리 수 상한. 서버와 같다 */
+export const DECIMALS = 6;
+
 export function money(n: number): string {
-  return n.toLocaleString('ko-KR');
+  return n.toLocaleString('ko-KR', { maximumFractionDigits: DECIMALS });
+}
+
+/** 숫자 칸에 넣은 글자의 수. 쉼표와 단위는 빼고 읽는다. 넣을 수 없으면 undefined */
+export function numberOf(text: string): number | undefined {
+  const bare = text.replace(/[,\s원₩]/g, '');
+  const m = /^-?(\d*)(?:\.(\d*))?$/.exec(bare);
+  if (!m || !/\d/.test(bare) || (m[2]?.length ?? 0) > DECIMALS) return undefined;
+  const n = Number(bare.endsWith('.') ? bare.slice(0, -1) : bare);
+  if (!Number.isFinite(n)) return undefined;
+  if (Number.isInteger(n)) return Math.abs(n) > Number.MAX_SAFE_INTEGER ? undefined : n;
+  return Math.abs(n) < 1e15 ? n : undefined;
 }
 
 export function sumOf(rows: readonly Row[], c: Column): number {
-  return rows.reduce((sum, r) => {
+  const sum = rows.reduce((sum, r) => {
     const v = own(r, c.id);
     return typeof v === 'number' ? sum + v : sum;
   }, 0);
+  // 소수를 더하며 생긴 끝자리 오차를 지운다
+  return Number.isInteger(sum) ? sum : Number(sum.toFixed(DECIMALS));
 }
 
 /** 같은 부모 아래의 페이지. 이 페이지도 들어 있다 */

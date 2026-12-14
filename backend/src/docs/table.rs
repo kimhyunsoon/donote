@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use super::content::{self, Ref};
-use super::values::{DATE_HELP, is_date, is_id, line, safe_integer, show};
+use super::values::{DATE_HELP, is_date, is_id, line, number, safe_integer, show};
 use super::{Body, Object, Parsed, item_id, read_lines, to_lines, unknown_keys, version};
 
 /// 열 종류와 자동 이름
@@ -179,8 +179,8 @@ fn cell(
             return (!list.is_empty()).then_some(Value::Array(list));
         }
         "money" => (
-            safe_integer(v).is_some(),
-            "따옴표 없는 정수여야 해요".to_string(),
+            number(v),
+            "따옴표 없는 수여야 해요(소수는 6자리까지)".to_string(),
         ),
         "check" => match v {
             Value::Bool(false) => return None,
