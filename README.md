@@ -1,73 +1,64 @@
 <h1 align="center">두노트</h1>
 
 <p align="center">
-  내 서버에 깔아 쓰는 개인용 블럭 문서.<br>
-  AI 는 MCP 로 붙고, 일하며 배운 것은 Pensieve 에 남긴다.
+  직접 설치해서 쓰는 개인용 블럭 문서 앱
 </p>
 
 ---
 
 <p align="center"><img src="assets/readme/edit.gif" alt="블럭 편집"></p>
 
-두노트는 서비스가 아니라 프로그램이다. 각자 자기 서버에 깔아 쓴다. 회원가입은 없고, 계정은 운영자가 만든다. 문서는 그 서버의 git 저장소와 SQLite 에만 있다.
+두노트는 내 서버에 설치해서 쓰는 문서 앱입니다. 회원가입 없이 운영자가 만든 계정으로만 쓸 수 있고, 모든 문서는 내 서버에만 저장됩니다.
 
-- **문서는 git 의 파일이다.** 기록이 커밋으로 남고, 원하면 매일 원격 저장소로 백업한다.
-- **화면은 웹 하나다.** 서버에 배포하면 모든 기기가 함께 바뀐다.
-- **AI 는 밖에서 붙는다.** 서버는 언어 모델을 부르지 않는다. 쓰던 AI 를 키로 붙인다.
-- **알림은 보고 있는 기기로 간다.** PC 앱을 보고 있으면 휴대폰은 조용하다.
+- 문서는 git 저장소의 파일로 저장되어 고친 기록이 모두 남습니다.
+- 브라우저, 아이폰, 안드로이드, 윈도우, 리눅스에서 같은 화면으로 쓸 수 있습니다.
+- Claude 같은 AI 를 MCP 로 연결해 문서를 읽고 고치게 할 수 있습니다.
+- 멘션과 리마인더는 지금 쓰고 있는 기기로 알려 줍니다.
 
 ## Pensieve
 
-AI 에게 같은 설명을 자꾸 하게 된다. 커밋 규칙, 금요일 배포 금지, 지난달에 찾은 버그 원인. 대화나 저장소가 바뀌면 다시 말해야 한다.
+AI 와 일하다 보면 같은 설명을 여러 번 하게 됩니다. 커밋 메시지 규칙이나 지난번에 찾은 버그 원인 같은 것들입니다. 대화나 저장소가 바뀌면 처음부터 다시 알려 줘야 합니다.
 
-Pensieve 는 이 기억을 계정에 둔다. 어느 AI, 어느 저장소에서든 같은 기억을 읽고 쓴다.
+Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입니다. claude.ai 에서도, Claude Code 에서도, 어느 저장소에서 일하든 같은 기억을 씁니다.
 
-- **AI 가 읽고 쓴다.** 일을 시작하면 규칙과 사례를 먼저 읽는다. 정한 것과 해결한 것은 바로 남긴다.
-- **프로젝트를 알아본다.** 작업 폴더에 맞는 규칙만 골라 준다.
-- **종류가 있다.** 규칙, 사례, 경보, 프로젝트, 기술, 할 일 후보. 보안 경보는 같은 기술을 쓰는 다른 프로젝트까지 짚는다.
-- **근거와 기한이 있다.** 사용자가 확인한 것과 AI 가 추론한 것을 나눈다. 기한이 지난 규칙은 쓰기 전에 다시 묻는다.
-- **이력이 남는다.** 누가, 언제, 왜 바꿨는지 남는다. 사람은 열람만 한다.
-- **비밀값은 막는다.** 비밀번호와 키 모양의 글은 서버가 거절한다.
+- AI 가 작업 전에 관련 규칙과 지난 사례를 찾아 읽습니다.
+- 사용자가 정한 것과 해결한 문제는 AI 가 그때그때 기록합니다.
+- 작업 폴더를 알려 주면 그 프로젝트에 맞는 내용만 골라 줍니다.
+- 기억마다 출처, 근거, 검토 기한, 바뀐 이력이 남습니다.
+- 사람은 화면에서 읽기만 하고, 고칠 것은 AI 에게 말하면 됩니다.
 
 ## 기능
 
-- **블럭**: 텍스트, 제목, 체크박스, 리스트, 토글, 코드, 리마인더, 하위 페이지, 파일
-- **표**: 내용, 숫자, 상태, 일시, 구분 열. 표, 목록, 캘린더 보기. 정렬과 필터
-- **함께 쓰기**: 계정끼리 같은 페이지를 고친다. 동시에 고쳐도 덮어쓰지 않는다
-- **알림**: 멘션과 리마인더를 푸시로 받는다
-- **파일**: 이미지와 PDF 는 앱에서 연다. 20MB 까지
-- **공유**: 로그인 없이 읽는 주소를 페이지마다 켠다
-- **찾기**: 이름, 본문, 표, 파일 이름
+- **블럭 편집**: 제목, 체크박스, 리스트, 토글, 코드, 리마인더, 하위 페이지, 파일
+- **표**: 숫자, 상태, 일시, 구분 열과 표, 목록, 캘린더 보기
+- **함께 쓰기**: 다른 사람이 고친 내용이 바로 보이고, 동시에 고쳐도 덮어쓰지 않습니다
+- **알림**: 멘션과 리마인더를 푸시 알림으로 받습니다
+- **공유**: 페이지마다 로그인 없이 볼 수 있는 링크를 만들 수 있습니다
+- **검색**: 페이지 이름, 본문, 표, 첨부 파일 이름으로 찾습니다
 
 ## 지원 기기
 
-| 기기 | 쓰는 법 | 알림 |
-|---|---|---|
-| 데스크톱 브라우저 | 접속, 크롬 계열은 앱 설치 | 웹 푸시 |
-| 아이폰, 아이패드 | 사파리 '홈 화면에 추가' | 웹 푸시 |
-| 안드로이드 | 크롬 '앱 설치' | 웹 푸시 |
-| 윈도우 | 데스크톱 앱 빌드 | 토스트, 작업 표시줄 숫자 |
-| 리눅스 | 데스크톱 앱 빌드 | 데스크톱 알림, 트레이 점 |
-
-PC 와 모바일은 배치가 다르다. 리눅스 앱은 Arch, Hyprland 에서 확인했다. macOS 는 브라우저로 쓴다.
+| 기기 | 설치 방법 |
+|---|---|
+| 데스크톱 브라우저 | 접속해서 바로 사용 |
+| 아이폰, 아이패드 | 사파리에서 '홈 화면에 추가' |
+| 안드로이드 | 크롬에서 '앱 설치' |
+| 윈도우, 리눅스 | 데스크톱 앱 빌드 |
 
 ## 설치
 
-필요한 것: 리눅스 서버, Docker, 도메인, TLS 를 맡을 리버스 프록시.
+리눅스 서버, Docker, 도메인, 그리고 HTTPS 를 맡을 리버스 프록시가 필요합니다.
 
-1. 저장소를 받는다.
-2. `deploy/docker-compose.yml` 의 경로를 내 서버에 맞춘다.
-   - 환경변수 파일: `/etc/donote/backend.env`
-   - 데이터 폴더: `/root/workspace/donote-data`
-3. 환경변수 파일을 만든다. `backend/.env.example` 을 본뜬다. 첫 계정은 `INITIAL_USERNAME`, `INITIAL_PASSWORD` 로 만든다.
-4. 프록시가 쓸 네트워크를 만들고 띄운다.
+1. 저장소를 내려받고 `deploy/docker-compose.yml` 의 환경변수 파일 경로와 데이터 폴더 경로를 서버에 맞게 고칩니다.
+2. `backend/.env.example` 을 참고해 환경변수 파일을 만듭니다. 첫 계정은 `INITIAL_USERNAME`, `INITIAL_PASSWORD` 로 만들어집니다.
+3. 네트워크를 만들고 컨테이너를 띄웁니다.
 
    ```sh
    docker network create gateway
    docker compose -f deploy/docker-compose.yml up -d --build
    ```
 
-5. 프록시를 `gateway` 네트워크에 붙인다. `/api` 는 backend, 나머지는 frontend 로 보낸다. Host 는 그대로 넘긴다. Caddy 라면 이렇다.
+4. 리버스 프록시를 `gateway` 네트워크에 연결하고, `/api` 는 backend 로, 나머지는 frontend 로 보냅니다. Caddy 를 쓴다면 다음과 같습니다.
 
    ```
    donote.example.com {
@@ -80,73 +71,49 @@ PC 와 모바일은 배치가 다르다. 리눅스 앱은 Arch, Hyprland 에서 
    }
    ```
 
-| 환경변수 | 뜻 | 기본값 |
-|---|---|---|
-| `INITIAL_USERNAME`, `INITIAL_PASSWORD` | 계정이 없을 때 만들 첫 계정 | 없음 |
-| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 웹 푸시. 셋 다 있어야 보낸다 | 없음 |
-| `BACKUP_URL` | 백업할 원격 git 저장소 | 없음(백업 안 함) |
-| `BACKUP_SSH_DIR` | 백업용 `id_ed25519` 와 `known_hosts` 폴더 | 없음 |
-| `COMMIT_SECONDS` | 편집이 멈춘 뒤 커밋까지(초) | 30 |
-| `MENTION_MS`, `PUSH_MS` | 멘션 알림과 푸시 전 대기(밀리초) | 5000, 4000 |
-| `SOCKET_SECONDS` | 화면 연결 확인 간격(초) | 30 |
+| 환경변수 | 설명 |
+|---|---|
+| `INITIAL_USERNAME`, `INITIAL_PASSWORD` | 처음 실행할 때 만들 계정 |
+| `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | 푸시 알림용 키. 없으면 푸시를 보내지 않습니다 |
+| `BACKUP_URL`, `BACKUP_SSH_DIR` | 문서를 매일 백업할 원격 git 저장소와 SSH 키 폴더 |
 
-백업은 매일 04시(한국 시간) 뒤 문서와 Pensieve 를 보낸다. DB 와 올린 파일은 백업하지 않으니 데이터 폴더를 따로 보관한다.
+백업에는 문서와 Pensieve 만 들어갑니다. DB 와 첨부 파일은 데이터 폴더를 따로 보관해 주세요.
 
 ## AI 연결 (MCP)
 
-주소는 `https://<내 도메인>/api/mcp`, 인증은 계정별 키다.
+설정의 'MCP 연결' 에서 키를 만들고, 페이지와 Pensieve 에 줄 권한을 고릅니다. 키는 만들 때 한 번만 보입니다.
 
-1. 설정의 'MCP 연결' 에서 키를 만든다. 페이지와 Pensieve 권한을 고른다. 키는 한 번만 보인다.
-2. AI 에 등록한다.
+**claude.ai**: 커스텀 커넥터를 추가하고 URL 에 `https://<도메인>/api/mcp` 를, 인증 방식은 API 키로 두고 만든 키를 넣습니다. Team, Enterprise 요금제에서는 키가 조직 전체에 공유되니 개인 요금제 계정에서 추가하세요.
 
-**claude.ai**: 커스텀 커넥터를 추가한다. URL 에 위 주소, 로그인은 API 키. Team, Enterprise 요금제는 키를 조직이 함께 쓰니 개인 계정에서 더한다.
-
-**Claude Code**: 키를 `DONOTE_MCP_KEY` 에 두고 등록한다. `/mcp` 에서 확인한다.
+**Claude Code**: 키를 환경변수 `DONOTE_MCP_KEY` 에 넣고 다음처럼 등록합니다.
 
 ```sh
-claude mcp add --transport http donote https://<내 도메인>/api/mcp \
+claude mcp add --transport http donote https://<도메인>/api/mcp \
   --header 'Authorization: Bearer ${DONOTE_MCP_KEY}'
 ```
 
-키 범위 밖의 도구는 보이지 않는다.
-
 ## 데스크톱 앱
 
-데스크톱 앱은 내 서버를 여는 창이다. 빌드 전에 서버 주소를 내 도메인으로 바꾼다.
+데스크톱 앱은 내 서버 주소를 여는 창입니다. 빌드하기 전에 `desktop/tauri.conf.json` 과 `desktop/capabilities/remote.json` 의 서버 주소를 내 도메인으로 바꿔 주세요.
 
-- `desktop/tauri.conf.json`: 창의 `url`, updater 의 `endpoints` 와 `pubkey`
-- `desktop/capabilities/remote.json`: `remote.urls`
-
-**윈도우**: 리눅스에서 `cargo-xwin` 과 NSIS 로 교차 빌드한다. `desktop/build-windows.sh` 로 설치 파일을 만들고 `desktop/release.sh` 로 서버에 올린다. 깔린 앱이 새 판을 받는다.
-
-**리눅스**
-
-- 패키지: `webkit2gtk-4.1`, `libayatana-appindicator`, `librsvg`, `tauri-cli`
-- 설치: `desktop/build-linux.sh`. 켜 둔 앱은 다시 켜야 바뀐다
-- 제거: `desktop/build-linux.sh --uninstall`(앱 데이터는 남는다)
-- 로그인 시 실행: 시작 앱에 `~/.local/bin/donote --hidden` 을 넣는다
+- **윈도우**: 리눅스에서 `desktop/build-windows.sh` 로 설치 파일을 만듭니다. `desktop/release.sh` 로 서버에 올리면 설치된 앱이 알아서 업데이트합니다.
+- **리눅스**: `webkit2gtk-4.1`, `libayatana-appindicator`, `librsvg`, `tauri-cli` 를 설치한 뒤 `desktop/build-linux.sh` 를 실행합니다.
 
 ## 개발
 
-Rust(stable), Node.js, pnpm 10 이 필요하다.
+Rust, Node.js, pnpm 10 이 필요합니다.
 
 ```sh
-./dev.sh          # backend(:4446)와 frontend(:4447), http://localhost:4447
-```
-
-```sh
-cd backend && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
-cd frontend && pnpm build     # svelte-check 포함
+./dev.sh    # http://localhost:4447
 ```
 
 | 폴더 | 내용 |
 |---|---|
-| `backend/` | Rust(axum). API, 문서 저장과 검사, 알림, 백업, MCP, Pensieve |
-| `frontend/` | Svelte 5. 화면(PC 와 모바일), 편집기, 서비스 워커 |
-| `desktop/` | Tauri 2. 트레이, 알림, 윈도우 자동 업데이트 |
-| `deploy/` | docker compose, 배포 스크립트 |
-| `assets/` | 아이콘 원본, README 이미지 |
+| `backend/` | Rust(axum) 서버. API, 문서 저장, 알림, MCP, Pensieve |
+| `frontend/` | Svelte 5 화면과 편집기 |
+| `desktop/` | Tauri 2 데스크톱 앱 |
+| `deploy/` | docker compose 와 배포 스크립트 |
 
 ## 라이선스
 
-[MIT](LICENSE). 함께 들어 있는 글꼴과 이모지 같은 외부 자료는 각자의 라이선스를 따른다(`frontend/public/licenses/`).
+[MIT](LICENSE). 함께 들어 있는 글꼴, 아이콘, 이모지는 각각의 라이선스를 따릅니다(`frontend/public/licenses/`).
