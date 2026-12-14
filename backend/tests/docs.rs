@@ -484,11 +484,11 @@ fn bad_documents_are_rejected() {
             "id c_name 가 두 번",
         ),
         (col(r#""t":"money""#, r#""t":"number""#), "t 는 money"),
-        (col(r#""name":"금액""#, r#""name":"가격""#), "name 은 금액"),
-        (col(r#""name":"금액""#, r#""name":"금액1""#), "name 은 금액"),
+        (col(r#""name":"금액""#, r#""name":"가격""#), "name 은 숫자"),
+        (col(r#""name":"금액""#, r#""name":"금액1""#), "name 은 숫자"),
         (
             col(r#""name":"금액""#, r#""name":"금액02""#),
-            "name 은 금액",
+            "name 은 숫자",
         ),
         (
             col(
@@ -536,9 +536,9 @@ fn bad_documents_are_rejected() {
             cell(r#""c_cost":184000"#, r#""c_none":1"#),
             "정의에 없는 키 c_none",
         ),
-        (cell("184000", "\"184000\""), "정수여야"),
-        (cell("184000", "1.5"), "정수여야"),
-        (cell("184000", "9007199254740993"), "정수여야"),
+        (cell("184000", "\"184000\""), "수여야"),
+        (cell("184000", "1.1234567"), "수여야"),
+        (cell("184000", "9007199254740993"), "수여야"),
         (
             cell(r#""c_done":true"#, r#""c_done":"true""#),
             "true 또는 false",
