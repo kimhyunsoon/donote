@@ -867,6 +867,19 @@ async fn cell_pages(c: &Client) {
     assert!(code < 300, "{code} {v}");
     assert_eq!(c.row("r_2").await["c_name"], json!(["상판 "]));
 
+    // page 블럭의 페이지를 칸으로 옮긴다. 같은 묶음에서 블럭을 지워도 페이지는 남는다
+    let (_, v) = c
+        .ops(json!([{ "op": "insert", "after": "b_x", "block": { "id": "b_kid", "t": "page", "page": "p_kid" }, "page": { "title": "옮길 것", "icon": null } }]))
+        .await;
+    let rev = v["revs"]["b_kid"].clone();
+    c.ok(json!([
+        cell("r_1", "c_name", json!(["레일 조명"]), json!([{ "child": "p_kid" }])),
+        { "op": "remove", "id": "b_kid", "rev": rev },
+    ]))
+    .await;
+    let (code, v) = c.call("GET", "/api/pages/p_kid", None).await;
+    assert_eq!((code, &v["parent"]), (200, &json!("p_buy")), "{v}");
+
     // 행을 지우면 그 칸의 페이지도 지워진다
     let mut op = cell(
         "r_2",

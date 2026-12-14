@@ -213,6 +213,18 @@ impl<'a> Draft<'a> {
         Ok(())
     }
 
+    /// 이 페이지에 놓인 표의 칸이 그 페이지를 가졌는지
+    fn in_cell(&self, page: &str, child: &str) -> bool {
+        self.page(page).is_some_and(|p| {
+            p.blocks.iter().filter_map(owned).any(|(t, id)| {
+                t == "table"
+                    && self
+                        .table(id)
+                        .is_some_and(|t| t.children().iter().any(|c| c == child))
+            })
+        })
+    }
+
     /// 표 칸이 가진 페이지면 칸에서 뺀다
     fn release(&mut self, id: &str) -> Result<()> {
         let Some(up) = self.page(id).and_then(|p| p.parent.clone()) else {
@@ -538,6 +550,8 @@ impl<'a> Draft<'a> {
             return Err(self.changed(page, &[id]));
         }
         match owned(now).map(|(t, to)| (t.to_string(), to.to_string())) {
+            // 같은 페이지의 표 칸이 이 페이지를 가졌으면 블럭만 뺀다
+            Some((t, child)) if t == "page" && self.in_cell(page, &child) => {}
             Some((t, child)) if t == "page" => self.drop_pages(&child)?,
             Some((_, table)) => {
                 self.tables_gone.insert(table);
