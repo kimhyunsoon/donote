@@ -1,22 +1,41 @@
 <p align="center">
-  <img src="assets/logo-mark.svg" width="96" alt="두노트">
+  <img src="assets/donote-mark.svg" width="88" alt="두노트">
 </p>
 
 <h1 align="center">두노트</h1>
 
 <p align="center">
-  함께 쓰는 블럭 문서. AI 는 MCP 로 붙는다.<br>
+  함께 쓰는 블럭 문서, 그리고 AI 가 함께 쓰는 기억.<br>
   브라우저, 아이폰, 안드로이드, 윈도우, 리눅스.
 </p>
 
 ---
 
-페이지와 표에 메모, 할 일, 일정을 모은다. 여러 사람이 함께 고치고, 멘션과 리마인더는 지금 쓰는 기기로 온다.
+<p align="center"><img src="assets/readme/pc-home.webp" alt="두노트 PC 화면"></p>
+
+페이지와 표에 메모, 할 일, 일정을 모은다. 여러 사람이 함께 고치고, 멘션과 리마인더는 지금 쓰는 기기로 온다. Claude 같은 AI 는 MCP 로 붙어 페이지를 읽고 고치며, 계정마다 있는 기억 저장소 Pensieve 에 일하며 배운 것을 쌓는다.
 
 - **문서는 git 의 파일이다.** 고친 기록이 커밋으로 남고 매일 원격 저장소로 백업된다.
 - **화면은 웹 하나다.** 데스크톱 앱은 서버를 여는 창이라 배포하면 모든 기기가 함께 바뀐다.
 - **AI 는 밖에서 붙는다.** 서버는 언어 모델을 부르지 않는다. 쓰던 AI 가 키로 붙고, 키마다 권한을 고른다.
 - **알림은 보고 있는 기기로 간다.** 데스크톱 앱을 보고 있으면 휴대폰 푸시를 보내지 않는다.
+
+## Pensieve, AI 가 함께 쓰는 기억
+
+AI 와 일하면 매번 같은 설명을 반복하게 된다. 커밋 메시지 규칙, 금요일에는 배포하지 않는다는 약속, 지난달에 반나절 걸려 찾은 버그의 원인. 대화가 바뀌고, 저장소가 바뀌고, claude.ai 에서 Claude Code 로 옮기면 기억은 사라진다.
+
+Pensieve 는 그 기억을 계정에 둔다. 어느 AI 로 붙든, 어느 저장소에서 일하든 같은 기억을 읽고 쓴다.
+
+<p align="center"><img src="assets/readme/pc-pensieve.webp" alt="Pensieve 기억 목록"></p>
+
+- **AI 가 읽고 쓴다.** 작업을 시작하면 AI 가 규칙과 지난 사례를 먼저 읽는다. 사용자가 정한 것과 시간 들여 해결한 것은 그 자리에서 남긴다. 사람은 AI 에게 말하기만 한다
+- **작업 폴더를 알아본다.** 시작할 때 작업 폴더를 알려 주면 그 프로젝트의 규칙, 경보, 사례만 골라 준다
+- **종류가 있다.** 규칙(반드시, 기본), 사례(해결, 방법, 결정), 경보, 프로젝트, 기술, 할 일 후보. 한 프로젝트에서 찾은 보안 문제는 경보로 남아 같은 기술을 쓰는 다른 프로젝트까지 짚는다
+- **근거와 기한이 있다.** 사용자가 확인한 것과 AI 가 추론한 것을 나눠 적는다. 기억마다 검토 기한이 있어 낡은 규칙은 쓰기 전에 아직 맞는지 묻는다
+- **이력이 남는다.** 모든 쓰기에 어느 키가, 언제, 왜 바꿨는지가 남는다. 사람은 화면에서 열람만 하고, 틀린 기억은 AI 에게 말해 고친다
+- **절차는 기억 안의 규칙으로.** 무엇을 남기고 언제 찾을지는 Pensieve 안의 규칙으로 두어 코드를 고치지 않고 바꾼다. 비밀번호와 키 모양의 글은 서버가 거절한다
+
+<p align="center"><img src="assets/readme/pc-memory.webp" alt="Pensieve 기억 하나와 관계"></p>
 
 ## 기능
 
@@ -27,9 +46,25 @@
 - **파일**: 이미지와 PDF 는 앱 안에서 연다. 하나에 20MB 까지
 - **공유**: 페이지마다 로그인 없이 읽는 주소를 켜고 끈다
 - **찾기**: 페이지 이름, 본문, 표, 파일 이름
-- **Pensieve**: 계정마다 있는 AI 의 기억 저장소. AI 가 규칙과 지난 사례를 읽고 쓰며, 사람은 열람만 한다
+
+<table>
+  <tr>
+    <td><img src="assets/readme/pc-table.webp" alt="표"></td>
+    <td><img src="assets/readme/pc-calendar.webp" alt="캘린더 보기"></td>
+  </tr>
+  <tr>
+    <td align="center">표, 합계와 구분</td>
+    <td align="center">일시 열을 캘린더로</td>
+  </tr>
+</table>
+
+<p align="center"><img src="assets/readme/pc-dark.webp" alt="다크 테마, LaTeX 수식과 코드"></p>
 
 ## 지원 플랫폼
+
+<p align="center"><img src="assets/readme/mobile.webp" alt="모바일 화면"></p>
+
+PC 와 모바일은 배치가 다르다. 모바일은 아래 막대와 시트로, PC 는 사이드바와 키보드로 움직인다.
 
 | 플랫폼 | 설치 | 알림 | 업데이트 |
 |---|---|---|---|
@@ -49,6 +84,14 @@
 2. AI 에 등록한다.
 
 **claude.ai**: 플러그인 화면에서 커스텀 커넥터를 추가한다. 서버 URL 에 위 주소, 로그인 방식은 API 키. Team, Enterprise 요금제에서는 조직 전원이 그 키를 함께 쓰게 되므로 개인 요금제 계정에서 더한다.
+
+<table>
+  <tr>
+    <td><img src="frontend/src/assets/mcp/claude-menu.webp" alt="커스텀 커넥터 추가"></td>
+    <td><img src="frontend/src/assets/mcp/claude-url.webp" alt="서버 주소 넣기"></td>
+    <td><img src="frontend/src/assets/mcp/claude-key.webp" alt="키 넣기"></td>
+  </tr>
+</table>
 
 **Claude Code**: 키를 `DONOTE_MCP_KEY` 에 두고 등록한 뒤 `/mcp` 에서 확인한다.
 
