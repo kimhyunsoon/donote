@@ -1,6 +1,6 @@
 import type { Block } from './page';
 
-// Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람만 하고, 서버의 코드 값을 한글로 보인다
+// Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람과 전체 기억 제안의 승인, 반려, 철회만 하고, 서버의 코드 값을 한글로 보인다
 
 /** 연결한 AI 에게 Pensieve 처음 설정을 부탁하는 첫 문장 */
 export const SETUP_ASK = 'Pensieve 처음 설정을 도와줘';
@@ -78,12 +78,16 @@ export function relLabel(rel: string, dir: 'out' | 'in'): string {
   return dir === 'out' ? pair[0] : pair[1];
 }
 
+/** all 은 모든 계정이 함께 읽는 전체 기억, personal 은 이 계정만의 기억 */
+export type Layer = 'all' | 'personal';
+
 export interface MemoryName {
   id: string;
   kind: string;
   title: string;
   status: MemoryStatus;
   subtype?: string;
+  layer?: Layer;
 }
 
 export interface MemorySummary extends MemoryName {
@@ -94,6 +98,8 @@ export interface MemorySummary extends MemoryName {
   updated_at: string;
   security?: boolean;
   snippet?: string;
+  /** 이 계정에서 끈 전체 기억 */
+  off?: boolean;
 }
 
 export interface Source {
@@ -121,6 +127,9 @@ export interface Memory extends Omit<MemorySummary, 'subtype' | 'security' | 'sn
   memories: Record<string, MemoryName>;
   links?: MemoryLink[];
   superseded_by?: string;
+  /** 이 계정이 주인이라 AI 가 바로 고칠 수 있다 */
+  mine: boolean;
+  off?: boolean;
 }
 
 export interface HistoryLine {
@@ -135,8 +144,72 @@ export interface HistoryLine {
 
 export interface MemoryList {
   results: MemorySummary[];
+  /** 이 계정에서 끈 전체 기억. 보관에서만 온다 */
+  off: MemorySummary[];
   counts: Record<MemoryKind, number>;
   overdue: number;
   /** 내린 것과 대체된 것까지 센 기억 */
   stored: number;
+}
+
+export type ProposalAction = 'create' | 'update' | 'off';
+export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
+
+export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', off: '끄기' };
+export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려됨', withdrawn: '철회됨' };
+
+/** 제안이 바꾸는 칸의 이름 */
+const FIELD_LABEL: Record<string, string> = {
+  title: '제목',
+  kind: '종류',
+  body: '본문',
+  areas: '영역',
+  keys: '찾기 낱말',
+  sources: '출처',
+  basis: '근거',
+  security: '보안',
+  props: '속성',
+  review_due: '검토 기한',
+  links: '관계',
+};
+export const fieldLabel = (k: string): string => FIELD_LABEL[k] ?? k;
+
+export interface ProposalSummary {
+  id: string;
+  action: ProposalAction;
+  status: ProposalStatus;
+  /** 제안한 계정의 이름 */
+  by: string | null;
+  title: string;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface ProposalList {
+  proposals: ProposalSummary[];
+  /** 이 계정이 전체 기억의 주인이다 */
+  owner: boolean;
+  pending: number;
+}
+
+export interface ProposalField {
+  key: string;
+  /** 지금 글. 덧붙이기면 없다 */
+  now: string | null;
+  proposed: string | null;
+}
+
+export interface Proposal extends Omit<ProposalSummary, 'title'> {
+  reason: string | null;
+  decided_note: string | null;
+  result_id: string | null;
+  /** 고치기와 끄기의 대상 */
+  entry: (MemoryName & { rev: number; text: string }) | null;
+  base_rev: number | null;
+  now_rev: number | null;
+  /** 제안한 뒤 대상이 바뀌었다 */
+  moved: boolean;
+  fields: ProposalField[];
+  can_decide: boolean;
+  can_withdraw: boolean;
 }

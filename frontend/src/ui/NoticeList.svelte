@@ -1,7 +1,7 @@
 <script lang="ts" module>
   export interface PageNotice {
     id: number;
-    type: 'mention' | 'remind';
+    type: 'mention' | 'remind' | 'pensieve';
     /** 부른 사람. 리마인더에는 없다 */
     by: string | null;
     title: string;
@@ -74,9 +74,9 @@
   <div class="list" role="presentation" bind:this={root} {onkeydown}>
     {#each shown as n (n.id)}
       <button type="button" class:unread={!n.read} data-notice={n.id} onclick={() => onopen(n)}>
-        <Icon name={n.type === 'mention' ? 'at' : 'bell-ringing'} />
+        <Icon name={n.type === 'mention' ? 'at' : n.type === 'pensieve' ? 'brain' : 'bell-ringing'} />
         <span class="body">
-          <span class="text">{n.text || (n.type === 'remind' ? '리마인더' : '멘션')}</span>
+          <span class="text">{n.text || (n.type === 'remind' ? '리마인더' : n.type === 'pensieve' ? n.title : '멘션')}</span>
           <span class="meta num">{n.by ? `${n.by}, ` : ''}{n.title || '제목 없음'}<span class="when">{dateLabel(n.at)}</span></span>
         </span>
         <span class="dot" class:gone={n.read} role="img" aria-label={n.read ? '읽음' : '읽지 않음'}></span>

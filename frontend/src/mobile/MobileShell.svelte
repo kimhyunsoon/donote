@@ -25,6 +25,7 @@
   import Popover from '../ui/Popover.svelte';
   import MemoryView from '../shell/pensieve/MemoryView.svelte';
   import PensieveList from '../shell/pensieve/PensieveList.svelte';
+  import ProposalView from '../shell/pensieve/ProposalView.svelte';
   import SettingsSheet from './SettingsSheet.svelte';
   import Sheet from './Sheet.svelte';
   import { sheets } from './sheets.svelte';
@@ -159,8 +160,10 @@
     <div class="col" class:wide>
       {#if view.name === 'page'}
         <PageView />
-      {:else if view.name === 'pensieve'}
-        <PensieveList onsettings={() => ((linkFirst = true), pick('settings'))} />
+      {:else if view.name === 'pensieve' || view.name === 'proposals'}
+        <PensieveList proposals={view.name === 'proposals'} onsettings={() => ((linkFirst = true), pick('settings'))} />
+      {:else if view.name === 'proposal'}
+        {#key view.id}<ProposalView id={view.id} />{/key}
       {:else if view.name === 'memory'}
         {#key view.id}<MemoryView id={view.id} />{/key}
       {:else}

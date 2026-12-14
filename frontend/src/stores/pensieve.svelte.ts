@@ -1,5 +1,5 @@
 import { ApiError, api } from '../lib/api';
-import { KINDS, type HistoryLine, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary } from '../lib/pensieve';
+import { KINDS, type HistoryLine, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
 
 type State = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
 
@@ -24,7 +24,18 @@ class Pensieve {
   /** 기한 지난 것만 */
   due = $state(false);
   list = $state.raw<MemorySummary[]>([]);
+  /** 이 계정에서 끈 전체 기억. 보관에서만 채운다 */
+  off = $state.raw<MemorySummary[]>([]);
   listState = $state<State>('idle');
+
+  proposals = $state.raw<ProposalSummary[]>([]);
+  /** 기다리는 제안 수. 주인은 모든 계정의 것, 다른 계정은 자기 것 */
+  pending = $state(0);
+  /** 이 계정이 전체 기억의 주인이다 */
+  owner = $state(false);
+  proposalsState = $state<State>('idle');
+  proposal = $state.raw<Proposal | null>(null);
+  proposalState = $state<State>('idle');
 
   entry = $state.raw<Memory | null>(null);
   entryState = $state<State>('idle');
@@ -34,6 +45,10 @@ class Pensieve {
 
   #listSeq = 0;
   #entrySeq = 0;
+  #proposalsSeq = 0;
+  #proposalSeq = 0;
+  /** 마지막으로 연 제안 */
+  #openedProposal: string | null = null;
   /** 마지막으로 연 기억 */
   #opened: string | null = null;
   #typing: ReturnType<typeof setTimeout> | undefined;
@@ -69,6 +84,7 @@ class Pensieve {
       // 먼저 떠난 요청이 늦게 오면 버린다
       if (seq !== this.#listSeq) return;
       this.list = got.results;
+      this.off = got.off;
       this.counts = got.counts;
       this.overdue = got.overdue;
       this.stored = got.stored;
@@ -134,6 +150,71 @@ class Pensieve {
     }
   }
 
+  async loadProposals(): Promise<void> {
+    const seq = ++this.#proposalsSeq;
+    if (this.proposalsState !== 'ready') this.proposalsState = 'loading';
+    try {
+      const got = await api<ProposalList>('/api/pensieve/proposals');
+      if (seq !== this.#proposalsSeq) return;
+      this.proposals = got.proposals;
+      this.pending = got.pending;
+      this.owner = got.owner;
+      this.proposalsState = 'ready';
+    } catch {
+      if (seq !== this.#proposalsSeq) return;
+      this.proposalsState = 'error';
+    }
+  }
+
+  async openProposal(id: string): Promise<void> {
+    this.#openedProposal = id;
+    const seq = ++this.#proposalSeq;
+    if (this.proposal?.id !== id) {
+      this.proposal = null;
+      this.proposalState = 'loading';
+    }
+    try {
+      const got = await api<Proposal>(`/api/pensieve/proposals/${id}`);
+      if (seq !== this.#proposalSeq) return;
+      this.proposal = got;
+      this.proposalState = 'ready';
+    } catch (e) {
+      if (seq !== this.#proposalSeq) return;
+      this.proposalState = e instanceof ApiError && e.status === 404 ? 'missing' : 'error';
+    }
+  }
+
+  leaveProposal(id: string): void {
+    if (this.#openedProposal !== id) return;
+    this.#openedProposal = null;
+    this.#proposalSeq += 1;
+    this.proposal = null;
+    this.proposalState = 'idle';
+  }
+
+  /**
+   * 제안을 정한다. 성공하면 null, 실패하면 서버의 까닭(changed, conflict 등).
+   * 어느 쪽이든 제안과 목록을 다시 읽는다
+   */
+  async decide(id: string, what: 'approve' | 'reject' | 'withdraw', body: Record<string, unknown> = {}): Promise<string | null> {
+    let fail: string | null = null;
+    try {
+      await api(`/api/pensieve/proposals/${id}/${what}`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      fail = e.code || 'error';
+    }
+    await Promise.all([this.openProposal(id), this.loadProposals()]);
+    return fail;
+  }
+
+  /** 제안 알림이 왔다. 보고 있는 제안과 목록을 다시 읽는다 */
+  proposalsChanged(): void {
+    if (this.proposalsState !== 'idle') void this.loadProposals();
+    const open = this.#openedProposal;
+    if (open) void this.openProposal(open);
+  }
+
   /** 외부 AI 가 기억을 바꿨다. 보고 있는 것만 다시 읽는다 */
   changed(ids: readonly string[]): void {
     if (this.known || this.listState !== 'idle') void this.load();
@@ -149,7 +230,14 @@ class Pensieve {
     this.stored = 0;
     this.known = false;
     this.list = [];
+    this.off = [];
     this.listState = 'idle';
+    this.#proposalsSeq += 1;
+    this.proposals = [];
+    this.pending = 0;
+    this.owner = false;
+    this.proposalsState = 'idle';
+    if (this.#openedProposal) this.leaveProposal(this.#openedProposal);
   }
 }
 

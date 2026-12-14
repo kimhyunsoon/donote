@@ -13,7 +13,7 @@
   import { pages } from '../stores/pages.svelte';
   import { push } from '../stores/push.svelte';
   import { prefs } from '../stores/prefs.svelte';
-  import { router } from '../stores/route.svelte';
+  import { inPensieve, router } from '../stores/route.svelte';
   import UploadCard from '../shell/UploadCard.svelte';
   import DownloadCards from '../shell/DownloadCards.svelte';
   import Breadcrumb from '../ui/Breadcrumb.svelte';
@@ -21,6 +21,7 @@
   import NoticeList from '../ui/NoticeList.svelte';
   import MemoryView from '../shell/pensieve/MemoryView.svelte';
   import PensieveList from '../shell/pensieve/PensieveList.svelte';
+  import ProposalView from '../shell/pensieve/ProposalView.svelte';
   import SidePanel from './SidePanel.svelte';
 
   let panel = $state<'search' | 'notices' | null>(null);
@@ -102,15 +103,17 @@
       {#if shown}<PageMenu id={view.id} float />{/if}
     {:else}
       <span class="grow"></span>
-      {#if view.name !== 'pensieve' && view.name !== 'memory'}<HomeViewPick />{/if}
+      {#if !inPensieve(view)}<HomeViewPick />{/if}
     {/if}
   </header>
 
   <main class="col {view.name}" class:wide>
     {#if view.name === 'page'}
       <PageView />
-    {:else if view.name === 'pensieve'}
-      <PensieveList onsettings={() => ((linkFirst = true), (settings = true))} />
+    {:else if view.name === 'pensieve' || view.name === 'proposals'}
+      <PensieveList proposals={view.name === 'proposals'} onsettings={() => ((linkFirst = true), (settings = true))} />
+    {:else if view.name === 'proposal'}
+      {#key view.id}<ProposalView id={view.id} />{/key}
     {:else if view.name === 'memory'}
       {#key view.id}<MemoryView id={view.id} />{/key}
     {:else}

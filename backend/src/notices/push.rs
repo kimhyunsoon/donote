@@ -116,8 +116,9 @@ pub fn send_due(ms: i64) -> Result<()> {
     }
     let now = pending::current().ok();
     for r in rows {
-        // 그사이 글을 마저 썼을 수 있다
-        let found = now.as_ref().and_then(|s| {
+        // 그사이 글을 마저 썼을 수 있다. Pensieve 알림은 페이지 자리가 없다
+        let pensieve = db::text(&r, "type") == Some(super::PENSIEVE);
+        let found = now.as_ref().filter(|_| !pensieve).and_then(|s| {
             let names = super::spots::Names::load().ok()?;
             super::spots::find(s, &names, db::text(&r, "place")?)
         });
@@ -147,6 +148,7 @@ fn int(r: &Row, k: &str) -> i64 {
 struct Payload {
     id: i64,
     remind: bool,
+    pensieve: bool,
     by: Option<String>,
     title: String,
     line: String,
@@ -155,6 +157,10 @@ struct Payload {
 
 impl Payload {
     fn text(&self) -> String {
+        if self.pensieve {
+            return json!({ "id": self.id, "title": self.title, "body": self.line, "unread": self.unread })
+                .to_string();
+        }
         let head = match (&self.by, self.remind) {
             (_, true) => "리마인더".to_string(),
             (Some(name), _) => format!("{name} 님의 멘션"),
@@ -183,6 +189,7 @@ fn payload(c: &rusqlite::Connection, r: &Row) -> Result<Payload> {
     Ok(Payload {
         id: int(r, "notice_id"),
         remind: text("type") == "remind",
+        pensieve: text("type") == super::PENSIEVE,
         by,
         title: text("title"),
         line: text("text"),

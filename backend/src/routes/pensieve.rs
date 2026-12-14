@@ -1,4 +1,5 @@
-//! 화면에서 Pensieve 를 열람한다. 세션 주인의 기억만 보이고 쓰기는 없다
+//! 화면에서 Pensieve 를 열람한다. 세션 주인의 기억과 전체 기억이 보인다. 기억의 글은 고치지 않고,
+//! 전체 기억 제안의 승인과 반려(주인), 철회(제안한 계정)만 한다
 use serde_json::{Value, json};
 
 use crate::blocking::blocking;
@@ -77,10 +78,102 @@ async fn at(req: Req) -> HResult {
     run(move |c| store::screen_at(c, user, &id, rev, today())).await
 }
 
+async fn proposals(req: Req) -> HResult {
+    let user = user(&req);
+    run(move |c| store::screen_proposals(c, user).map(Some)).await
+}
+
+async fn proposal(req: Req) -> HResult {
+    let user = user(&req);
+    let pid = req.param("pid").to_string();
+    run(move |c| store::screen_proposal(c, user, &pid, today())).await
+}
+
+/// 제안을 정한다. 끝난 제안이나 권한 밖은 `conflict`, 제안 뒤 기억이 바뀌었으면 `changed`
+async fn decide(
+    f: impl FnOnce(&rusqlite::Connection) -> store::Result<Value> + Send + 'static,
+) -> Result<Result<Value, &'static str>, AppError> {
+    blocking(move || {
+        Ok(match f(&db::conn()) {
+            Ok(v) => Ok(Ok(v)),
+            Err(Error::Db(e)) => Err(e.to_string()),
+            Err(Error::Changed(..)) => Ok(Err("changed")),
+            Err(Error::Bad(_)) => Ok(Err("conflict")),
+        })
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)
+}
+
+fn decided(got: Result<Value, &'static str>) -> Reply {
+    match got {
+        Ok(v) => Reply::ok(v),
+        Err(code) => Reply::error(409, code),
+    }
+}
+
+async fn approve(req: Req) -> HResult {
+    let user = user(&req);
+    let pid = req.param("pid").to_string();
+    let rev = req.field_opt("rev").and_then(|v| v.as_i64());
+    let got = decide(move |c| store::approve(c, user, &pid, rev, today())).await?;
+    // 주인의 다른 화면이 바뀐 전체 기억을 다시 읽는다
+    if let Ok(v) = &got
+        && let Some(id) = v["id"].as_str()
+    {
+        crate::socket::pensieve(user, &[id.to_string()]);
+    }
+    Ok(decided(got))
+}
+
+async fn reject(req: Req) -> HResult {
+    let user = user(&req);
+    let pid = req.param("pid").to_string();
+    let note = match req.field_opt("note") {
+        Some(Value::String(n)) if !n.trim().is_empty() => n,
+        _ => return Ok(Reply::error(400, "invalid_note")),
+    };
+    Ok(decided(
+        decide(move |c| store::reject(c, user, &pid, &note)).await?,
+    ))
+}
+
+async fn withdraw(req: Req) -> HResult {
+    let user = user(&req);
+    let pid = req.param("pid").to_string();
+    Ok(decided(
+        decide(move |c| store::withdraw(c, user, &pid)).await?,
+    ))
+}
+
 pub fn register(r: &mut Routes) {
     let auth = Some(require_auth as _);
     r.add("GET", "", "/api/pensieve", auth, list);
     r.add("GET", "/api/pensieve", "/:id", auth, one);
     r.add("GET", "/api/pensieve", "/:id/history", auth, history);
     r.add("GET", "/api/pensieve", "/:id/history/:rev", auth, at);
+    r.add("GET", "/api/pensieve", "/proposals", auth, proposals);
+    r.add("GET", "/api/pensieve", "/proposals/:pid", auth, proposal);
+    r.add(
+        "POST",
+        "/api/pensieve",
+        "/proposals/:pid/approve",
+        auth,
+        approve,
+    );
+    r.add(
+        "POST",
+        "/api/pensieve",
+        "/proposals/:pid/reject",
+        auth,
+        reject,
+    );
+    r.add(
+        "POST",
+        "/api/pensieve",
+        "/proposals/:pid/withdraw",
+        auth,
+        withdraw,
+    );
 }

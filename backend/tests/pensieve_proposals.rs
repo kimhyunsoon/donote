@@ -1,0 +1,349 @@
+//! 화면의 Pensieve 제안: 목록과 하나 보기, 승인, 반려, 철회, 알림, 끈 전체 기억의 보관 보기
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, header};
+use donote_backend::core::app::App;
+use donote_backend::core::{db, password};
+use donote_backend::pensieve::store::{self, Who};
+use donote_backend::pensieve::today;
+use donote_backend::{bootstrap, params, server};
+use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
+
+async fn http(
+    app: &Arc<App>,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut b = Request::builder().method(method).uri(path);
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    let body = match body {
+        Some(v) => {
+            b = b.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx)
+        .oneshot(b.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = res.status().as_u16();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn login(app: &Arc<App>, username: &str) -> String {
+    let body = json!({ "username": username, "password": "secret-pw" }).to_string();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 200);
+    let v = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    v.split(';').next().unwrap().to_string()
+}
+
+fn user(name: &str) -> i64 {
+    let c = db::conn();
+    db::run(
+        &c,
+        "INSERT INTO users (username, password_hash, name) VALUES (?, ?, ?)",
+        params![name, password::hash_sync("secret-pw"), name],
+    )
+    .unwrap();
+    db::get(&c, "SELECT id FROM users WHERE username = ?", params![name])
+        .unwrap()
+        .and_then(|r| db::int(&r, "id"))
+        .unwrap()
+}
+
+fn who(user: i64) -> Who {
+    Who { user, key: None }
+}
+
+/// store 를 부르고 성공한 값을 돌려준다
+fn ok(r: store::Result<Value>) -> Value {
+    match r {
+        Ok(v) => v,
+        Err(store::Error::Bad(m)) => panic!("{m}"),
+        Err(store::Error::Changed(m, _)) => panic!("{m}"),
+        Err(store::Error::Db(e)) => panic!("{e}"),
+    }
+}
+
+fn write(user: i64, args: Value) -> Value {
+    ok(store::write(&db::conn(), who(user), &args, today()))
+}
+
+fn rule(title: &str) -> Value {
+    json!({
+        "kind": "rule", "subtype": "default", "title": title,
+        "body": [{ "t": "text", "c": [format!("{title} 본문")] }],
+        "areas": ["tools"], "keys": ["제안화면", "proposal", "시험"],
+        "sources": [{ "kind": "conversation" }], "basis": "user",
+        "props": { "layer": "all" },
+    })
+}
+
+async fn get(app: &Arc<App>, cookie: &str, path: &str) -> (u16, Value) {
+    http(app, "GET", path, &[("cookie", cookie)], None).await
+}
+
+async fn post(app: &Arc<App>, cookie: &str, path: &str, body: Value) -> (u16, Value) {
+    http(app, "POST", path, &[("cookie", cookie)], Some(body)).await
+}
+
+/// 가장 최근 알림
+async fn last_notice(app: &Arc<App>, cookie: &str) -> Value {
+    let (status, v) = get(app, cookie, "/api/notices").await;
+    assert_eq!(status, 200);
+    v["notices"][0].clone()
+}
+
+// DB 연결이 프로세스에 하나라 이 파일의 시험은 함수 하나로 이어서 본다
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pensieve_proposals() {
+    let dir = std::env::temp_dir().join(format!("donote-pv-proposals-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // SAFETY: 다른 스레드가 환경변수를 읽기 전이다 (이 파일의 시험은 이것뿐)
+    unsafe {
+        std::env::set_var("DATA_DIR", dir.join("data"));
+        std::env::set_var("INITIAL_USERNAME", "boss");
+        std::env::set_var("INITIAL_PASSWORD", "secret-pw");
+        std::env::set_var("PENSIEVE_ALL_OWNER", "boss");
+    }
+    let app = Arc::new(bootstrap::app().await.unwrap());
+    let boss_id = db::get(
+        &db::conn(),
+        "SELECT id FROM users WHERE username = 'boss'",
+        params![],
+    )
+    .unwrap()
+    .and_then(|r| db::int(&r, "id"))
+    .unwrap();
+    let alice_id = user("alice");
+    user("bob");
+    let boss = login(&app, "boss").await;
+    let alice = login(&app, "alice").await;
+    let bob = login(&app, "bob").await;
+
+    // 덧붙이기 제안: 주인에게 알림이 가고 그 주소는 제안 화면이다
+    let p1 = write(alice_id, rule("제안화면 덧붙이기"))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let n = last_notice(&app, &boss).await;
+    assert_eq!(n["type"], "pensieve");
+    assert_eq!(n["title"], "Pensieve 제안");
+    assert_eq!(n["by"], "alice");
+    assert_eq!(n["text"], "덧붙이기: 제안화면 덧붙이기");
+    assert_eq!(n["open"], format!("#/pensieve/proposals/{p1}"));
+    assert!(n["page"].is_null() && n["spot"].is_null());
+    let (status, one) = get(&app, &boss, &format!("/api/notices/{}", n["id"])).await;
+    assert_eq!(status, 200);
+    assert_eq!(one["notice"]["open"], n["open"]);
+
+    // 목록: 주인은 기다리는 것 모두, 제안한 계정은 자기 것, 남은 아무것도
+    let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
+    assert_eq!(v["owner"], true);
+    assert_eq!(v["pending"], 1);
+    assert_eq!(v["proposals"][0]["id"], p1.as_str());
+    assert_eq!(v["proposals"][0]["title"], "제안화면 덧붙이기");
+    assert_eq!(v["proposals"][0]["by"], "alice");
+    let (_, v) = get(&app, &alice, "/api/pensieve/proposals").await;
+    assert_eq!(v["owner"], false);
+    assert_eq!(v["proposals"].as_array().unwrap().len(), 1);
+    let (_, v) = get(&app, &bob, "/api/pensieve/proposals").await;
+    assert_eq!(v["proposals"], json!([]));
+    let path = format!("/api/pensieve/proposals/{p1}");
+    assert_eq!(get(&app, &bob, &path).await.0, 404);
+
+    // 하나 보기: 주인은 정할 수 있고, 제안한 계정은 거둘 수 있다
+    let (_, v) = get(&app, &boss, &path).await;
+    assert_eq!(v["action"], "create");
+    assert_eq!(v["can_decide"], true);
+    assert_eq!(v["can_withdraw"], false);
+    assert!(v["entry"].is_null());
+    let title = v["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["key"] == "title")
+        .unwrap();
+    assert!(title["now"].is_null());
+    assert_eq!(title["proposed"], "제안화면 덧붙이기");
+    assert!(v["fields"].to_string().contains("제안화면 덧붙이기 본문"));
+    assert!(!v["fields"].to_string().contains("layer"), "{v}");
+    let (_, v) = get(&app, &alice, &path).await;
+    assert_eq!(v["can_decide"], false);
+    assert_eq!(v["can_withdraw"], true);
+
+    // 제안한 계정은 승인하지 못하고, 사유 없는 반려는 받지 않는다
+    let (status, v) = post(&app, &alice, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(
+        (status, v["error"].as_str()),
+        (409, Some("conflict")),
+        "{v}"
+    );
+    let (status, _) = post(
+        &app,
+        &boss,
+        &format!("{path}/reject"),
+        json!({ "note": " " }),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    // 승인: 전체 기억이 생기고 제안한 계정에 알림이 간다
+    let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(status, 200, "{v}");
+    let made = v["id"].as_str().unwrap().to_string();
+    let n = last_notice(&app, &alice).await;
+    assert_eq!(n["title"], "Pensieve 제안 승인");
+    assert_eq!(n["by"], "boss");
+    assert_eq!(n["text"], "덧붙이기: 제안화면 덧붙이기");
+    let (status, _) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(status, 409, "끝난 제안은 다시 정하지 않는다");
+    let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
+    assert_eq!(v["pending"], 0);
+    let (_, v) = get(&app, &alice, &path).await;
+    assert_eq!(v["status"], "approved");
+    assert_eq!(v["result_id"], made.as_str());
+    assert_eq!(v["can_withdraw"], false);
+
+    // 다른 계정의 하나 보기: 전체 기억이고 이 계정의 것이 아니다
+    let (_, v) = get(&app, &alice, &format!("/api/pensieve/{made}")).await;
+    assert_eq!(v["layer"], "all");
+    assert_eq!(v["mine"], false);
+    let (_, v) = get(&app, &boss, &format!("/api/pensieve/{made}")).await;
+    assert_eq!(v["mine"], true);
+
+    // 고치기 제안 뒤 주인이 먼저 고치면, 지금 rev 를 받아야 승인된다
+    let p2 = write(
+        alice_id,
+        json!({ "id": made, "rev": 1, "title": "제안화면 고친 제목", "reason": "다듬기" }),
+    )["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    write(
+        boss_id,
+        json!({ "id": made, "rev": 1, "keys": ["제안화면", "proposal", "먼저"] }),
+    );
+    let path = format!("/api/pensieve/proposals/{p2}");
+    let (_, v) = get(&app, &boss, &path).await;
+    assert_eq!(v["action"], "update");
+    assert_eq!(v["moved"], true);
+    assert_eq!(
+        (v["base_rev"].as_i64(), v["now_rev"].as_i64()),
+        (Some(1), Some(2))
+    );
+    assert_eq!(v["entry"]["id"], made.as_str());
+    assert_eq!(v["fields"][0]["key"], "title");
+    assert_eq!(v["fields"][0]["now"], "제안화면 덧붙이기");
+    assert_eq!(v["fields"][0]["proposed"], "제안화면 고친 제목");
+    assert_eq!(v["reason"], "다듬기");
+    let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!((status, v["error"].as_str()), (409, Some("changed")), "{v}");
+    let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({ "rev": 2 })).await;
+    assert_eq!(status, 200, "{v}");
+    let (_, v) = get(&app, &boss, &format!("/api/pensieve/{made}")).await;
+    assert_eq!(v["title"], "제안화면 고친 제목");
+
+    // 반려: 사유가 제안한 계정의 알림에 간다
+    let p3 = write(alice_id, rule("제안화면 반려될 것"))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/api/pensieve/proposals/{p3}");
+    let (status, _) = post(
+        &app,
+        &boss,
+        &format!("{path}/reject"),
+        json!({ "note": "이미 있어요" }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let n = last_notice(&app, &alice).await;
+    assert_eq!(n["title"], "Pensieve 제안 반려");
+    assert_eq!(
+        n["text"],
+        "덧붙이기: 제안화면 반려될 것 (사유: 이미 있어요)"
+    );
+    let (_, v) = get(&app, &alice, &path).await;
+    assert_eq!(v["status"], "rejected");
+    assert_eq!(v["decided_note"], "이미 있어요");
+
+    // 철회: 제안한 계정만, 알림 없이 주인 목록에서 빠진다
+    let p4 = write(alice_id, rule("제안화면 거둘 것"))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/api/pensieve/proposals/{p4}");
+    let (status, _) = post(&app, &boss, &format!("{path}/withdraw"), json!({})).await;
+    assert_eq!(status, 409);
+    let before = last_notice(&app, &boss).await["id"].clone();
+    let (status, v) = post(&app, &alice, &format!("{path}/withdraw"), json!({})).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(last_notice(&app, &boss).await["id"], before);
+    let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
+    assert_eq!(v["pending"], 0);
+
+    // 끄기: 승인되면 그 계정의 보관에 꺼짐으로 보이고, 열어 볼 수 있다
+    let off = ok(store::retire(
+        &db::conn(),
+        who(alice_id),
+        &json!({ "id": made, "reason": "이 계정에는 맞지 않음" }),
+        today(),
+    ))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let path = format!("/api/pensieve/proposals/{off}");
+    let (_, v) = get(&app, &boss, &path).await;
+    assert_eq!(v["action"], "off");
+    assert_eq!(v["fields"], json!([]));
+    assert_eq!(v["entry"]["title"], "제안화면 고친 제목");
+    assert!(v["entry"]["text"].as_str().unwrap().contains("본문"));
+    let (status, _) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(status, 200);
+    let (_, v) = get(&app, &alice, "/api/pensieve").await;
+    assert!(!v.to_string().contains(&made), "꺼진 것은 목록에 없다");
+    assert_eq!(v["off"], json!([]));
+    let (_, v) = get(&app, &alice, "/api/pensieve?retired=1").await;
+    assert_eq!(v["off"][0]["id"], made.as_str());
+    assert_eq!(v["off"][0]["off"], true);
+    let (_, v) = get(&app, &alice, "/api/pensieve?retired=1&q=없는낱말").await;
+    assert_eq!(v["off"], json!([]));
+    let (status, v) = get(&app, &alice, &format!("/api/pensieve/{made}")).await;
+    assert_eq!(status, 200);
+    assert_eq!(v["off"], true);
+    assert_eq!(
+        get(&app, &alice, &format!("/api/pensieve/{made}/history"))
+            .await
+            .0,
+        200
+    );
+    assert_eq!(
+        get(&app, &bob, &format!("/api/pensieve/{made}")).await.1["off"],
+        Value::Null
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -2,32 +2,45 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
-  import { href } from '../../stores/route.svelte';
+  import { href, router } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
 
-  let { onsettings }: { onsettings: () => void } = $props();
+  /** proposals 면 제안 탭을 보인다 */
+  let { onsettings, proposals = false }: { onsettings: () => void; proposals?: boolean } = $props();
 
-  type Tab = MemoryKind | 'all' | 'retired';
-  const TABS: { value: Tab; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })), { value: 'retired', label: '보관' }];
+  type Tab = MemoryKind | 'all' | 'retired' | 'proposals';
+  const TABS: { value: Tab; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })), { value: 'retired', label: '보관' }, { value: 'proposals', label: '제안' }];
 
-  const tab = $derived<Tab>(pensieve.retired && !pensieve.due ? 'retired' : (pensieve.kind ?? 'all'));
+  const tab = $derived<Tab>(proposals ? 'proposals' : pensieve.retired && !pensieve.due ? 'retired' : (pensieve.kind ?? 'all'));
 
   function count(t: Tab): number {
     if (t === 'all') return pensieve.total;
     if (t === 'retired') return pensieve.shelved;
+    if (t === 'proposals') return pensieve.pending;
     return pensieve.counts[t];
   }
 
   function pick(t: Tab): void {
+    if (t === 'proposals') {
+      router.go({ name: 'proposals' });
+      return;
+    }
+    if (proposals) router.go({ name: 'pensieve' });
     if (t === 'retired') pensieve.filter({ kind: null, retired: true, due: false });
     else pensieve.filter({ kind: t === 'all' ? null : t, retired: false });
   }
 
-  onMount(() => void pensieve.load());
+  onMount(() => {
+    void pensieve.load();
+    void pensieve.loadProposals();
+  });
+
+  /** 보관 탭에서는 이 계정에서 끈 전체 기억을 앞에 둔다 */
+  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.off, ...pensieve.list] : pensieve.list);
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.stored === 0);
@@ -50,7 +63,7 @@
       <Button onclick={onsettings}>설정 열기</Button>
     </div>
   {:else}
-    <label class="pill">
+    <label class="pill" class:hide={proposals}>
       <Icon name="magnifying-glass" size={16} />
       <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
     </label>
@@ -61,28 +74,55 @@
       {/each}
     </div>
 
-    {#if pensieve.due}
+    {#if proposals}
+      {#if pensieve.proposalsState === 'error'}
+        <div class="note" in:fade>
+          <p>제안을 불러오지 못했어요.</p>
+          <Button onclick={() => void pensieve.loadProposals()}>다시 시도</Button>
+        </div>
+      {:else if pensieve.proposalsState === 'ready' && pensieve.proposals.length === 0}
+        <p class="note" in:fade>{pensieve.owner ? '기다리는 제안이 없어요.' : '아직 올린 제안이 없어요.'}</p>
+      {:else}
+        <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 전체 기억에 올린 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체 기억에 올린 제안이에요. 주인 계정이 승인하면 반영돼요.'}</p>
+        <ul class="list">
+          {#each pensieve.proposals as p (p.id)}
+            <li>
+              <a href={href({ name: 'proposal', id: p.id })}>
+                <span class="title">{p.title}</span>
+                <span class="meta">
+                  <span class="kind g4">{PROPOSAL_ACTION_LABEL[p.action]}</span>
+                  <span class="st {p.status}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
+                  {#if p.by}<span class="sub">{p.by}</span>{/if}
+                  <span class="sub num when">{dateLabel(p.created_at)}</span>
+                </span>
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {:else if pensieve.due}
       <div class="row"><button type="button" class="chip" onclick={() => pensieve.filter({ due: false })}>기한 지난 것만<Icon name="x" size={14} /></button></div>
     {:else if pensieve.overdue > 0 && tab !== 'retired'}
       <div class="row"><button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button></div>
     {/if}
 
-    {#if pensieve.listState === 'error'}
+    {#if proposals}{:else if pensieve.listState === 'error'}
       <div class="note" in:fade>
         <p>기억을 불러오지 못했어요.</p>
         <Button onclick={() => void pensieve.load()}>다시 시도</Button>
       </div>
-    {:else if pensieve.listState === 'ready' && pensieve.list.length === 0}
+    {:else if pensieve.listState === 'ready' && shown.length === 0}
       <p class="note" in:fade>조건에 맞는 기억이 없어요.</p>
     {:else}
       <ul class="list">
-        {#each pensieve.list as m (m.id)}
+        {#each shown as m (m.id)}
           <li>
-            <a href={href({ name: 'memory', id: m.id })} class:gone={m.status === 'retired' || m.status === 'superseded'}>
+            <a href={href({ name: 'memory', id: m.id })} class:gone={m.off || m.status === 'retired' || m.status === 'superseded'}>
               <span class="title">{m.title}</span>
               <span class="meta">
                 <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
-                {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
+                {#if m.layer === 'all'}<span class="st all" title="모든 계정이 함께 읽는 기억">전체</span>{/if}
+                {#if m.off}<span class="st">꺼짐</span>{:else if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
                 {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
                 {#if m.security}<span class="st sec">보안</span>{/if}
                 <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
@@ -122,6 +162,11 @@
   .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
   .st.overdue { border-color: currentColor; color: var(--danger); }
+  .st.all { border-color: var(--acc); color: var(--acc); }
+  .st.pending { border-color: currentColor; color: var(--acc); }
+  .st.rejected { color: var(--danger); }
+  .hide { display: none; }
+  .hint { margin-top: 12px; }
   .when { margin-left: auto; }
   .snippet { font-size: var(--fs-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .ask { width: min(360px, 100%); }

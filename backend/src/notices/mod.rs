@@ -1,4 +1,4 @@
-//! 멘션과 리마인더 알림. 문서에서 찾아 DB 에 적고, 열린 화면에는 소켓으로, 나머지 기기에는 푸시로 알린다
+//! 멘션, 리마인더, Pensieve 제안 알림. 문서에서 찾아 DB 에 적고, 열린 화면에는 소켓으로, 나머지 기기에는 푸시로 알린다
 pub mod mentions;
 pub mod push;
 pub mod reminders;
@@ -42,38 +42,87 @@ pub struct New<'a> {
     pub at: &'a str,
 }
 
+/// Pensieve 제안 알림의 종류. place 와 page 에는 화면이 열 주소(`#/pensieve/proposals/p_..`)를 적는다
+pub const PENSIEVE: &str = "pensieve";
+
 /// 알림 하나와 그 사용자의 기기에 보낼 푸시를 적는다
 fn add(c: &Connection, n: &New) -> Result<i64> {
+    let row = Shown {
+        page: &n.found.page,
+        title: &n.found.title,
+        text: &n.found.text,
+    };
+    insert(c, n.user, n.kind, n.by, n.place, &row, n.at)
+}
+
+/// 알림에 적는 페이지, 제목, 글
+struct Shown<'a> {
+    page: &'a str,
+    title: &'a str,
+    text: &'a str,
+}
+
+fn insert(
+    c: &Connection,
+    user: i64,
+    kind: &str,
+    by: Option<i64>,
+    place: &str,
+    r: &Shown,
+    at: &str,
+) -> Result<i64> {
     let sql = "INSERT INTO notices (user_id, type, by_user, place, page, title, text, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
     let id = db::run(
         c,
         sql,
-        params![
-            n.user,
-            n.kind,
-            n.by,
-            n.place,
-            n.found.page.as_str(),
-            n.found.title.as_str(),
-            n.found.text.as_str(),
-            n.at
-        ],
+        params![user, kind, by, place, r.page, r.title, r.text, at],
     )?
     .last_insert_rowid;
     if CONFIG.vapid.is_some() {
         let sql = "INSERT INTO pushes (notice_id, subscription_id, due) SELECT ?, id, ? FROM push_subscriptions WHERE user_id = ?";
         let due = now_ms() + CONFIG.push_ms as i64;
-        db::run(c, sql, params![id, due, n.user])?;
+        db::run(c, sql, params![id, due, user])?;
     }
     let sql = "DELETE FROM notices WHERE user_id = ? AND id NOT IN (SELECT id FROM notices WHERE user_id = ? ORDER BY id DESC LIMIT ?)";
-    db::run(c, sql, params![n.user, n.user, KEPT])?;
+    db::run(c, sql, params![user, user, KEPT])?;
     Ok(id)
+}
+
+/// Pensieve 제안 알림을 적는다. 열린 화면에는 부른 쪽이 쓰기를 마친 뒤 `socket::notice` 로 알린다
+pub fn pensieve(
+    c: &Connection,
+    user: i64,
+    by: Option<i64>,
+    open: &str,
+    title: &str,
+    text: &str,
+) -> Result<i64> {
+    let row = Shown {
+        page: open,
+        title,
+        text,
+    };
+    insert(c, user, PENSIEVE, by, open, &row, &now_text())
 }
 
 /// 화면에 줄 모양. 자리가 아직 있으면 지금의 페이지와 글을 보인다
 fn view(now: &Snapshot, names: &spots::Names, r: &Row) -> Value {
     let text = |k: &str| db::text(r, k).unwrap_or("").to_string();
     let place = text("place");
+    if r["type"] == PENSIEVE {
+        return json!({
+            "id": r["id"],
+            "type": r["type"],
+            "by": r["by_name"],
+            "page": null,
+            "title": text("title"),
+            "spot": null,
+            "text": text("text"),
+            "at": r["at"],
+            "read": !r["read_at"].is_null(),
+            "open": place,
+        });
+    }
     let found = spots::find(now, names, &place);
     // 글은 지웠어도 자리는 있을 수 있다
     let shown = found.as_ref().map(|f| f.text.clone());

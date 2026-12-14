@@ -189,6 +189,8 @@ pub const PROPOSAL_PENDING: &str = "pending";
 pub const PROPOSAL_APPROVED: &str = "approved";
 pub const PROPOSAL_REJECTED: &str = "rejected";
 pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
+/// 제안 알림 줄의 글자 수
+const NOTICE_LINE: usize = 200;
 
 /// 전체 계층의 주인
 fn layer_owner(c: &Connection) -> Result<Option<i64>> {
@@ -819,7 +821,56 @@ fn new_proposal(
             now()
         ],
     )?;
+    if let Some(owner) = layer_owner(c)? {
+        let p = proposal_row(c, &pid)?.ok_or_else(|| no_proposal(&pid))?;
+        let line = proposal_line(c, &p)?;
+        let n = tell(c, owner, who.user, &pid, "Pensieve 제안", &line)?;
+        crate::socket::notice(owner, n);
+    }
     Ok(pid)
+}
+
+/// 제안 하나의 화면 주소. 알림을 누르면 이 주소로 간다
+pub fn proposal_open(pid: &str) -> String {
+    format!("#/pensieve/proposals/{pid}")
+}
+
+fn action_label(action: &str) -> &'static str {
+    match action {
+        "create" => "덧붙이기",
+        "update" => "고치기",
+        _ => "끄기",
+    }
+}
+
+/// 제안 알림의 줄. `덧붙이기: 제목`
+fn proposal_line(c: &Connection, p: &Row) -> Result<String> {
+    let payload = parsed(p, "payload");
+    let title = match payload["title"].as_str() {
+        Some(t) => t.to_string(),
+        None => entry_title(c, s(p, "entry_id"))?,
+    };
+    Ok(format!("{}: {title}", action_label(s(p, "action"))))
+}
+
+fn entry_title(c: &Connection, id: &str) -> Result<String> {
+    Ok(
+        db::get(c, "SELECT title FROM pv_entries WHERE id = ?", params![id])?
+            .and_then(|r| db::text(&r, "title").map(String::from))
+            .unwrap_or_default(),
+    )
+}
+
+/// 제안 알림을 적고 알림 id 를 돌려준다
+fn tell(c: &Connection, to: i64, by: i64, pid: &str, head: &str, line: &str) -> Result<i64> {
+    Ok(crate::notices::pensieve(
+        c,
+        to,
+        Some(by),
+        &proposal_open(pid),
+        head,
+        &cut(line, NOTICE_LINE),
+    )?)
 }
 
 fn username(c: &Connection, user: i64) -> Result<String> {
@@ -948,20 +999,30 @@ pub fn approve(
         "UPDATE pv_proposals SET status = ?, decided_at = ?, result_id = ? WHERE id = ?",
         params![PROPOSAL_APPROVED, now(), result.clone(), pid],
     )?;
+    let line = proposal_line(&tx, &p)?;
+    let n = tell(&tx, by, user, pid, "Pensieve 제안 승인", &line)?;
     tx.commit()?;
+    crate::socket::notice(by, n);
     Ok(json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result }))
 }
 
 /// 주인이 제안을 반려한다. 사유는 제안한 계정에 간다
 pub fn reject(c: &Connection, user: i64, pid: &str, note: &str) -> Result<Value> {
-    pending_for(c, user, pid, true)?;
+    let p = pending_for(c, user, pid, true)?;
     let note = fields::reason(Some(&json!(note)), true)
-        .map_err(|e| bad(e.replace("reason", "반려 사유")))?;
+        .map_err(|e| bad(e.replace("reason", "반려 사유")))?
+        .unwrap_or_default();
+    let by = db::int(&p, "user_id").unwrap_or(0);
+    let tx = c.unchecked_transaction()?;
     db::run(
-        c,
+        &tx,
         "UPDATE pv_proposals SET status = ?, decided_at = ?, decided_note = ? WHERE id = ?",
-        params![PROPOSAL_REJECTED, now(), note, pid],
+        params![PROPOSAL_REJECTED, now(), &note, pid],
     )?;
+    let line = format!("{} (사유: {note})", proposal_line(&tx, &p)?);
+    let n = tell(&tx, by, user, pid, "Pensieve 제안 반려", &line)?;
+    tx.commit()?;
+    crate::socket::notice(by, n);
     Ok(json!({ "proposal": pid, "status": PROPOSAL_REJECTED }))
 }
 
@@ -974,6 +1035,284 @@ pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
         params![PROPOSAL_WITHDRAWN, now(), pid],
     )?;
     Ok(json!({ "proposal": pid, "status": PROPOSAL_WITHDRAWN }))
+}
+
+/// 화면에 보이는 제안 수
+const PROPOSALS_SHOWN: i64 = 100;
+
+/// 화면의 제안 목록. 주인은 기다리는 제안 모두, 다른 계정은 자기 제안(끝난 것까지). 새것부터
+pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
+    let owner = layer_owner(c)? == Some(user);
+    let base =
+        "SELECT p.*, u.name AS by_name FROM pv_proposals p LEFT JOIN users u ON u.id = p.user_id";
+    let rows = if owner {
+        db::all(
+            c,
+            &format!("{base} WHERE p.status = ? ORDER BY p.created_at DESC, p.id LIMIT ?"),
+            params![PROPOSAL_PENDING, PROPOSALS_SHOWN],
+        )?
+    } else {
+        db::all(
+            c,
+            &format!("{base} WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id LIMIT ?"),
+            params![user, PROPOSALS_SHOWN],
+        )?
+    };
+    let mut list = vec![];
+    for p in &rows {
+        let payload = parsed(p, "payload");
+        let title = match payload["title"].as_str() {
+            Some(t) => t.to_string(),
+            None => entry_title(c, s(p, "entry_id"))?,
+        };
+        list.push(json!({
+            "id": s(p, "id"),
+            "action": s(p, "action"),
+            "status": s(p, "status"),
+            "by": p.get("by_name"),
+            "title": title,
+            "created_at": s(p, "created_at"),
+            "decided_at": p.get("decided_at"),
+        }));
+    }
+    let pending = list
+        .iter()
+        .filter(|p| p["status"] == PROPOSAL_PENDING)
+        .count();
+    Ok(json!({ "proposals": list, "owner": owner, "pending": pending }))
+}
+
+fn joined(v: &Value) -> Option<String> {
+    v.as_array().map(|a| {
+        a.iter()
+            .map(|x| x.as_str().map_or_else(|| x.to_string(), String::from))
+            .collect::<Vec<_>>()
+            .join(", ")
+    })
+}
+
+fn kind_text(kind: &str, sub: &str) -> String {
+    if sub.is_empty() {
+        kind.to_string()
+    } else {
+        format!("{kind} {sub}")
+    }
+}
+
+fn props_text(v: &Value) -> Option<String> {
+    let mut v = v.clone();
+    if let Some(m) = v.as_object_mut() {
+        m.remove("layer");
+        if m.is_empty() {
+            return None;
+        }
+    }
+    (!v.is_null()).then(|| v.to_string())
+}
+
+fn sources_text(v: &Value) -> Option<String> {
+    v.as_array().map(|a| {
+        a.iter()
+            .map(|x| {
+                [&x["kind"], &x["ref"], &x["note"]]
+                    .iter()
+                    .filter_map(|y| y.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    })
+}
+
+/// 제안이 바꾸는 칸마다 지금 글과 제안 글. 고치기는 제안에 적은 칸만 싣는다
+fn proposal_fields(payload: &Value, row: Option<&Row>) -> Vec<Value> {
+    let now = |f: &dyn Fn(&Row) -> Option<String>| row.and_then(f);
+    let has = |k: &str| payload.get(k).is_some_and(|v| !v.is_null());
+    let mut out = vec![];
+    let mut push = |key: &str, now: Option<String>, then: Option<String>| {
+        out.push(json!({ "key": key, "now": now, "proposed": then }));
+    };
+    if has("title") {
+        push(
+            "title",
+            now(&|r| Some(s(r, "title").to_string())),
+            payload["title"].as_str().map(String::from),
+        );
+    }
+    if has("kind") || has("subtype") {
+        let cur = row.map(|r| (s(r, "kind").to_string(), subtype(r).to_string()));
+        let kind = payload["kind"]
+            .as_str()
+            .map(String::from)
+            .or_else(|| cur.as_ref().map(|c| c.0.clone()))
+            .unwrap_or_default();
+        let sub = match payload.get("subtype") {
+            Some(Value::String(x)) => x.clone(),
+            Some(Value::Null) => String::new(),
+            _ => cur.as_ref().map(|c| c.1.clone()).unwrap_or_default(),
+        };
+        push(
+            "kind",
+            cur.map(|c| kind_text(&c.0, &c.1)),
+            Some(kind_text(&kind, &sub)),
+        );
+    }
+    if has("body") {
+        let then = body::parse(&payload["body"])
+            .ok()
+            .map(|b| body::plain(&b.blocks));
+        push(
+            "body",
+            now(&|r| Some(body::plain(&body::load(db::text(r, "body"))))),
+            then,
+        );
+    }
+    if has("areas") {
+        push(
+            "areas",
+            now(&|r| joined(&parsed(r, "areas"))),
+            joined(&payload["areas"]),
+        );
+    }
+    if has("keys") || has("add_keys") {
+        let cur = now(&|r| joined(&parsed(r, "keys")));
+        let then = if has("keys") {
+            joined(&payload["keys"])
+        } else {
+            let mut all: Vec<Value> = row
+                .map(|r| parsed(r, "keys").as_array().cloned().unwrap_or_default())
+                .unwrap_or_default();
+            all.extend(payload["add_keys"].as_array().cloned().unwrap_or_default());
+            joined(&Value::Array(all))
+        };
+        push("keys", cur, then);
+    }
+    if has("sources") || has("add_sources") {
+        let cur = now(&|r| sources_text(&parsed(r, "sources")));
+        let then = if has("sources") {
+            sources_text(&payload["sources"])
+        } else {
+            let mut all: Vec<Value> = row
+                .map(|r| parsed(r, "sources").as_array().cloned().unwrap_or_default())
+                .unwrap_or_default();
+            all.extend(
+                payload["add_sources"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            sources_text(&Value::Array(all))
+        };
+        push("sources", cur, then);
+    }
+    if has("basis") {
+        push(
+            "basis",
+            now(&|r| Some(s(r, "basis").to_string())),
+            payload["basis"].as_str().map(String::from),
+        );
+    }
+    if has("security") {
+        let yes = |b: bool| if b { "예" } else { "아니오" }.to_string();
+        push(
+            "security",
+            now(&|r| Some(yes(db::int(r, "security").unwrap_or(0) != 0))),
+            payload["security"].as_bool().map(yes),
+        );
+    }
+    if let Some(then) = payload.get("props").and_then(props_text) {
+        push(
+            "props",
+            now(&|r| props_text(&parsed(r, "props"))),
+            Some(then),
+        );
+    }
+    if has("review_due") {
+        push(
+            "review_due",
+            now(&|r| Some(s(r, "review_due").to_string())),
+            payload["review_due"].as_str().map(String::from),
+        );
+    }
+    if let Some(list) = payload["links"].as_array().filter(|l| !l.is_empty()) {
+        let lines = list
+            .iter()
+            .map(|l| {
+                let end = |k: &str| l[k].as_str().unwrap_or("이 기억").to_string();
+                format!(
+                    "{} {} -> {}",
+                    l["rel"].as_str().unwrap_or(""),
+                    end("from"),
+                    end("to")
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        push("links", None, Some(lines));
+    }
+    out
+}
+
+/// 화면의 제안 하나. 계층 주인과 제안한 계정만 본다
+pub fn screen_proposal(
+    c: &Connection,
+    user: i64,
+    pid: &str,
+    today: NaiveDate,
+) -> Result<Option<Value>> {
+    let Some(p) = db::get(
+        c,
+        "SELECT p.*, u.name AS by_name FROM pv_proposals p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ?",
+        params![pid],
+    )?
+    else {
+        return Ok(None);
+    };
+    let owner = s(&p, "layer") == LAYER_ALL && layer_owner(c)? == Some(user);
+    let mine = db::int(&p, "user_id") == Some(user);
+    if !owner && !mine {
+        return Ok(None);
+    }
+    let pending = s(&p, "status") == PROPOSAL_PENDING;
+    let action = s(&p, "action");
+    let row = db::get(
+        c,
+        &format!("SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE e.id = ?2"),
+        params![user, s(&p, "entry_id")],
+    )?;
+    let payload = parsed(&p, "payload");
+    let fields = if action == "off" {
+        vec![]
+    } else {
+        proposal_fields(&payload, row.as_ref())
+    };
+    let entry = row.as_ref().map(|r| {
+        let mut v = brief(r, today);
+        v["rev"] = json!(rev_of(r));
+        v["text"] = json!(body::plain(&body::load(db::text(r, "body"))));
+        v
+    });
+    let base_rev = db::int(&p, "base_rev");
+    let now_rev = row.as_ref().map(rev_of);
+    Ok(Some(json!({
+        "id": s(&p, "id"),
+        "action": action,
+        "status": s(&p, "status"),
+        "by": p.get("by_name"),
+        "reason": p.get("reason"),
+        "created_at": s(&p, "created_at"),
+        "decided_at": p.get("decided_at"),
+        "decided_note": p.get("decided_note"),
+        "result_id": p.get("result_id"),
+        "entry": entry,
+        "base_rev": base_rev,
+        "now_rev": now_rev,
+        "moved": pending && action == "update" && base_rev != now_rev,
+        "fields": fields,
+        "can_decide": owner && pending,
+        "can_withdraw": mine && pending,
+    })))
 }
 
 /// 새 규칙과 비슷한 것 가운데 적용 프로젝트가 다른 basis user 규칙이 있는지
@@ -1979,7 +2318,31 @@ pub fn screen_list(
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
     let rows = entries_of_user(c, user)?;
-    let stored = rows.len();
+    let off_rows = db::all(
+        c,
+        &format!(
+            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id \
+             WHERE o.user_id = ?1 AND e.layer = '{LAYER_ALL}' ORDER BY e.title, e.id"
+        ),
+        params![user],
+    )?;
+    let stored = rows.len() + off_rows.len();
+    // 끈 전체 기억은 보관에서만 보인다
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let off: Vec<Value> = off_rows
+        .iter()
+        .filter(|_| which == "retired")
+        .filter(|r| kind.is_none_or(|k| s(r, "kind") == k))
+        .filter(|r| {
+            let title = s(r, "title").to_lowercase();
+            words.iter().all(|w| title.contains(w.as_str()))
+        })
+        .map(|r| {
+            let mut v = summary(r, today);
+            v["off"] = json!(true);
+            v
+        })
+        .collect();
     for row in rows {
         let st = status(&row, today);
         if st != VALID && st != super::OVERDUE {
@@ -1992,7 +2355,29 @@ pub fn screen_list(
             overdue += 1;
         }
     }
-    Ok(json!({ "results": results, "counts": counts, "overdue": overdue, "stored": stored }))
+    Ok(json!({
+        "results": results,
+        "off": off,
+        "counts": counts,
+        "overdue": overdue,
+        "stored": stored,
+    }))
+}
+
+/// 화면이 여는 기억: 보이는 기억과, 이 계정이 끈 전체 기억(꺼짐으로 보인다)
+fn screen_row(c: &Connection, user: i64, id: &str) -> Result<Option<(Row, bool)>> {
+    if let Some(r) = entry_row(c, user, id)? {
+        return Ok(Some((r, false)));
+    }
+    Ok(db::get(
+        c,
+        &format!(
+            "SELECT e.*, ?2 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id AND o.user_id = ?2 \
+             WHERE e.id = ?1 AND e.layer = '{LAYER_ALL}'"
+        ),
+        params![id, user],
+    )?
+    .map(|r| (r, true)))
 }
 
 /// 화면이 그리는 본문. 토글과 목록의 키로 블럭 id 를 남긴다
@@ -2022,7 +2407,7 @@ pub fn screen_entry(
     id: &str,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some(row) = entry_row(c, user, id)? else {
+    let Some((row, off)) = screen_row(c, user, id)? else {
         return Ok(None);
     };
     let mut v = view(c, user, &row, today)?;
@@ -2030,6 +2415,10 @@ pub fn screen_entry(
         m.remove("history");
     }
     screen_body(c, user, &mut v, &row, today)?;
+    v["mine"] = json!(owner_of(&row) == user);
+    if off {
+        v["off"] = json!(true);
+    }
     Ok(Some(v))
 }
 
@@ -2038,7 +2427,7 @@ const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
 
 /// 화면의 이력 전체. 최근 것이 먼저다
 pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
-    let Some(row) = entry_row(c, user, id)? else {
+    let Some((row, _)) = screen_row(c, user, id)? else {
         return Ok(None);
     };
     let rows = db::all(
@@ -2100,7 +2489,7 @@ pub fn screen_at(
     rev: i64,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some(row) = entry_row(c, user, id)? else {
+    let Some((row, _)) = screen_row(c, user, id)? else {
         return Ok(None);
     };
     let then = if rev == rev_of(&row) {

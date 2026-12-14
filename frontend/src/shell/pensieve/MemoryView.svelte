@@ -70,8 +70,14 @@
       {:else if m.status === 'overdue'}
         <p class="banner warn">검토 기한이 지났어요. AI 가 근거로 쓰기 전에 아직 맞는지 사용자에게 물어요.</p>
       {/if}
+      {#if m.off}
+        <p class="banner">이 계정에서 끈 전체 기억이에요. 이 계정의 AI 는 읽지 않아요.</p>
+      {:else if m.layer === 'all' && !m.mine}
+        <p class="banner">모든 계정이 함께 읽는 전체 기억이에요. 바꾸려면 AI 가 제안을 올리고 주인 계정이 승인해야 해요.</p>
+      {/if}
 
       <dl class="facts">
+        {#if m.layer === 'all'}<dt>계층</dt><dd>전체</dd>{/if}
         <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
         {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}

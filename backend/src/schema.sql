@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS pending (
 CREATE TABLE IF NOT EXISTS notices (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id    INTEGER NOT NULL REFERENCES users(id),
-  type       TEXT NOT NULL,               -- mention, remind
+  type       TEXT NOT NULL,               -- mention, remind, pensieve(place 와 page 에 화면 주소 #/pensieve/proposals/p_..)
   by_user    INTEGER,                     -- 부른 사용자. 리마인더거나 모르면 NULL
   place      TEXT NOT NULL,
   page       TEXT NOT NULL,               -- 알린 때의 페이지

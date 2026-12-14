@@ -98,7 +98,11 @@ class Socket {
     const got = JSON.parse(text) as Partial<Notice> & { notice?: number; users?: true; pensieve?: string[] };
     if (got.pensieve !== undefined) pensieve.changed(got.pensieve);
     else if (got.page !== undefined) sync.notice(got as Notice);
-    else if (got.notice !== undefined) void notices.load(true);
+    else if (got.notice !== undefined) {
+      void notices.load(true);
+      // 제안 알림이면 제안의 상태가 바뀌었다
+      pensieve.proposalsChanged();
+    }
     else if (got.users) {
       // 이름은 문서 밖에 있어 바뀌어도 페이지의 rev 가 같다
       void this.#ask();

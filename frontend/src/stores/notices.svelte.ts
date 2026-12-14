@@ -2,14 +2,16 @@ import { ApiError, api } from '../lib/api';
 import { desktop, desktopMain } from '../lib/desktop';
 import { load as loadStored, save as saveStored } from '../lib/storage';
 import { push } from './push.svelte';
+import { router } from './route.svelte';
 import { session } from './session.svelte';
 import { spots, type Spot } from './spot.svelte';
 import { toast } from './toast.svelte';
 
 export interface Notice {
   id: number;
-  type: 'mention' | 'remind';
-  /** 부른 사람. 리마인더에는 없다 */
+  /** pensieve 는 전체 기억 제안의 알림이다 */
+  type: 'mention' | 'remind' | 'pensieve';
+  /** 부른 사람. 리마인더에는 없다. 제안 알림은 제안하거나 정한 계정 */
   by: string | null;
   /** 지워진 페이지면 null */
   page: string | null;
@@ -19,16 +21,22 @@ export interface Notice {
   text: string;
   at: string;
   read: boolean;
+  /** 제안 알림이 여는 화면 주소 */
+  open?: string;
 }
 
 const SHOWN = 9000;
 
 export function textOf(n: Notice): string {
   if (n.text !== '') return n.text;
-  return n.type === 'remind' ? '리마인더' : '멘션';
+  return n.type === 'remind' ? '리마인더' : n.type === 'pensieve' ? n.title : '멘션';
 }
 
-const whoOf = (n: Notice): string => (n.type === 'remind' ? '리마인더' : `${n.by ?? ''} 님의 멘션`.trim());
+function whoOf(n: Notice): string {
+  if (n.type === 'remind') return '리마인더';
+  if (n.type === 'pensieve') return n.title;
+  return `${n.by ?? ''} 님의 멘션`.trim();
+}
 
 /** 데스크톱 앱이 마지막으로 앱에 넘긴 알림. 앱을 끈 동안 온 것을 켤 때 알리려고 남긴다 */
 const toldKey = (): string => `donote.desktop.told.${session.id}`;
@@ -125,7 +133,8 @@ class Notices {
 
   #go(n: Notice): void {
     void this.read(n.id);
-    if (n.page === null) toast.show('알림이 온 페이지가 지워졌어요.');
+    if (n.open) router.open(n.open);
+    else if (n.page === null) toast.show('알림이 온 페이지가 지워졌어요.');
     else {
       spots.go(n.page, n.spot);
       if (n.spot === null) toast.show('알림이 온 블럭이 지워졌어요.');

@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { href, router } from '../../stores/route.svelte';
+  import { href, inPensieve, router } from '../../stores/route.svelte';
   import Icon from '../../ui/Icon.svelte';
 
-  const here = $derived(router.current.name === 'pensieve' || router.current.name === 'memory');
+  const here = $derived(inPensieve(router.current));
 </script>
 
 <a class="go" class:here href={href({ name: 'pensieve' })} aria-current={here ? 'page' : undefined}>
