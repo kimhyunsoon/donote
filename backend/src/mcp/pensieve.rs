@@ -229,12 +229,6 @@ pub fn projects(key: &Key, args: &Value) -> Out {
     reading(key, "pensieve_projects", args, &[], store::projects)
 }
 
-pub fn impact(key: &Key, args: &Value) -> Out {
-    reading(key, "pensieve_impact", args, &["id"], |c, who, today| {
-        store::impact(c, who, args, today)
-    })
-}
-
 pub fn due(key: &Key, args: &Value) -> Out {
     reading(
         key,

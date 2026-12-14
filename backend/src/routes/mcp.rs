@@ -387,23 +387,8 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_projects",
                 "프로젝트 목록",
-                "유효한 project 기억마다 쓰는 기술(uses, has_pattern), 따르는 규칙(follows, applies_to), 할 일(applies_to, found_in, affects).",
+                "유효한 project 기억마다 props(paths, repo, stack 등), 따르는 규칙(follows, applies_to), 할 일(applies_to, found_in, affects).",
                 json!({}),
-                true,
-            )
-        },
-    },
-    Tool {
-        name: "pensieve_impact",
-        scope: Scope::PensieveRead,
-        writes: false,
-        run: pensieve::impact,
-        spec: || {
-            spec(
-                "pensieve_impact",
-                "영향 범위",
-                "할 일(chore)이 matches 로 가리키는 기술을 가진 프로젝트를 찾는다. rank 1 은 같은 패턴을 has_pattern 으로 확인한 곳, 2 는 같은 기술을 uses 하는 곳. found_in 과 affects(fixed) 도 함께 보인다. tech id 를 주면 그 기술을 쓰는 프로젝트와 가리키는 할 일.",
-                json!({ "id": { "type": "string", "description": "chore 나 tech 기억 id", "x-required": true } }),
                 true,
             )
         },

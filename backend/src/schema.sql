@@ -146,7 +146,7 @@ CREATE INDEX IF NOT EXISTS mcp_log_at ON mcp_log (at);
 CREATE TABLE IF NOT EXISTS pv_entries (
   id          TEXT PRIMARY KEY,           -- m_ + 영숫자
   user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind        TEXT NOT NULL,              -- rule, case, project, tech, chore
+  kind        TEXT NOT NULL,              -- rule, case, project, chore
   subtype     TEXT,
   title       TEXT NOT NULL,
   body        TEXT NOT NULL DEFAULT '[]', -- JSON [페이지 블럭]

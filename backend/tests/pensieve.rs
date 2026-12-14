@@ -54,9 +54,6 @@ fn secret_shapes() {
 #[test]
 fn link_rules() {
     let ok = [
-        ("uses", ("project", ""), ("tech", "stack")),
-        ("has_pattern", ("project", ""), ("tech", "pattern")),
-        ("matches", ("chore", ""), ("tech", "pattern")),
         ("found_in", ("chore", ""), ("project", "")),
         ("affects", ("chore", ""), ("project", "")),
         ("follows", ("project", ""), ("rule", "must")),
@@ -70,11 +67,12 @@ fn link_rules() {
         assert!(allowed(rel, a, b).is_ok(), "{rel}");
     }
     let bad = [
-        ("uses", ("tech", "stack"), ("project", "")),
-        ("has_pattern", ("project", ""), ("tech", "stack")),
+        ("follows", ("rule", "must"), ("project", "")),
+        ("applies_to", ("project", ""), ("rule", "must")),
         ("supersedes", ("rule", "must"), ("case", "fix")),
         ("related", ("project", ""), ("rule", "must")),
-        ("owns", ("project", ""), ("tech", "stack")),
+        ("uses", ("project", ""), ("case", "howto")),
+        ("matches", ("chore", ""), ("case", "fix")),
     ];
     for (rel, a, b) in bad {
         assert!(allowed(rel, a, b).is_err(), "{rel}");
@@ -567,7 +565,6 @@ async fn pensieve_tools() {
             "pensieve_search",
             "pensieve_get",
             "pensieve_projects",
-            "pensieve_impact",
             "pensieve_due",
             "pensieve_usage",
             "pensieve_cursor"
@@ -687,18 +684,25 @@ async fn pensieve_tools() {
     let id_of = |v: Result<Value, Value>| v.unwrap()["id"].as_str().unwrap().to_string();
     let dogroo = id_of(tool(&app, w, "pensieve_write", project("dogroo", json!({}))).await);
     let docook = id_of(tool(&app, w, "pensieve_write", project("docook", json!({}))).await);
-    let tech = |title: &str, sub: &str| json!({ "kind": "tech", "subtype": sub, "title": title, "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "ai" });
-    let axum = id_of(tool(&app, w, "pensieve_write", tech("Rust axum 0.8", "stack")).await);
-    let pattern = id_of(
+    let follow = |title: &str| json!({ "kind": "rule", "subtype": "default", "title": title, "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "ai", "body": body::of_text("프로젝트가 따르는 규칙") });
+    let axum = id_of(
         tool(
             &app,
             w,
             "pensieve_write",
-            tech("미들웨어 뒤 처리기 확인 빠짐", "pattern"),
+            follow("처리기는 Routes 층에 둔다"),
         )
         .await,
     );
-    let svelte = id_of(tool(&app, w, "pensieve_write", tech("Svelte 5", "stack")).await);
+    let svelte = id_of(
+        tool(
+            &app,
+            w,
+            "pensieve_write",
+            follow("화면에 인라인 style 을 쓰지 않는다"),
+        )
+        .await,
+    );
 
     // 관계는 허용 조합만, 쓰는 기억이 빈 쪽이다
     let made = tool(
@@ -706,21 +710,20 @@ async fn pensieve_tools() {
         w,
         "pensieve_write",
         json!({ "id": donote, "rev": 1, "links": [
-            { "rel": "uses", "to": axum },
-            { "rel": "uses", "to": svelte },
-            { "rel": "has_pattern", "to": pattern }
+            { "rel": "follows", "to": axum },
+            { "rel": "follows", "to": svelte }
         ] }),
     )
     .await
     .unwrap();
-    assert_eq!(made["links_added"], 3);
+    assert_eq!(made["links_added"], 2);
     assert_eq!(made["rev"], 1, "관계만 더하면 rev 는 그대로다");
     let e = err(
         tool(
             &app,
             w,
             "pensieve_link",
-            json!({ "add": [{ "rel": "uses", "from": dogroo, "to": axum }, { "rel": "has_pattern", "from": dogroo, "to": axum }] }),
+            json!({ "add": [{ "rel": "follows", "from": dogroo, "to": axum }, { "rel": "applies_to", "from": dogroo, "to": axum }] }),
         )
         .await,
     );
@@ -736,7 +739,7 @@ async fn pensieve_tools() {
         &app,
         w,
         "pensieve_link",
-        json!({ "add": [{ "rel": "uses", "from": dogroo, "to": axum }] }),
+        json!({ "add": [{ "rel": "follows", "from": dogroo, "to": axum }] }),
     )
     .await
     .unwrap();
@@ -883,14 +886,12 @@ async fn pensieve_tools() {
         "손으로 쓴 안의 규칙이 있으면 넣지 않는다: {e}"
     );
 
-    // 할 일과 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
+    // 할 일: 발견된 곳과 영향 받는 곳
     let risk = json!({
         "kind": "chore", "title": "미들웨어 예외 뒤 처리기 확인 빠짐",
         "areas": ["dev", "ops"], "keys": ks(), "sources": conv(), "basis": "user", "security": true,
         "body": body::of_text("donote 에서 찾음"),
         "links": [
-            { "rel": "matches", "to": pattern },
-            { "rel": "matches", "to": axum },
             { "rel": "found_in", "to": donote },
             { "rel": "affects", "to": dogroo, "props": { "fixed": true } }
         ]
@@ -919,42 +920,18 @@ async fn pensieve_tools() {
         props.is_empty(),
         "기억의 props 가 관계 props 로 보이면 안 된다: {props:?}"
     );
-    let hit = tool(&app, r, "pensieve_impact", json!({ "id": risk }))
-        .await
-        .unwrap();
-    let ranks: Vec<(String, Value)> = hit["projects"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| (p["id"].as_str().unwrap().to_string(), p["rank"].clone()))
-        .collect();
-    assert_eq!(
-        ranks,
-        [(donote.clone(), json!(1)), (dogroo.clone(), json!(2))]
-    );
-    let first = &hit["projects"][0];
-    assert_eq!(first["found_in"], true);
-    assert!(
-        first["reasons"][0]
-            .as_str()
-            .unwrap()
-            .starts_with("같은 패턴")
-    );
-    assert_eq!(hit["projects"][1]["affects"], json!({ "fixed": true }));
-    let hit = tool(&app, r, "pensieve_impact", json!({ "id": axum }))
-        .await
-        .unwrap();
-    assert_eq!(hit["projects"].as_array().unwrap().len(), 2);
-    assert_eq!(hit["chores"][0]["id"], risk);
-    let e = err(tool(&app, r, "pensieve_impact", json!({ "id": rule })).await);
-    assert!(e.contains("chore 나 tech"), "{e}");
-
     let list = tool(&app, r, "pensieve_projects", json!({})).await.unwrap();
     let p = &list["projects"][2];
     assert_eq!(p["id"], donote);
-    assert_eq!(p["techs"].as_array().unwrap().len(), 3);
-    assert_eq!(p["rules"][0]["id"], rule);
-    assert_eq!(p["rules"][0]["rels"], json!(["applies_to"]));
+    assert!(p.get("techs").is_none());
+    let applied = p["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == rule)
+        .unwrap();
+    assert_eq!(applied["rels"], json!(["applies_to"]));
+    assert_eq!(p["rules"].as_array().unwrap().len(), 3);
     assert_eq!(p["chores"][0]["id"], risk);
     assert_eq!(list["projects"][1]["id"], dogroo);
     assert_eq!(list["projects"][1]["chores"][0]["fixed"], true);
@@ -964,7 +941,7 @@ async fn pensieve_tools() {
         &app,
         w,
         "pensieve_link",
-        json!({ "close": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+        json!({ "close": [{ "rel": "follows", "from": donote, "to": svelte }] }),
     )
     .await
     .unwrap();
@@ -972,7 +949,7 @@ async fn pensieve_tools() {
         &app,
         w,
         "pensieve_link",
-        json!({ "close": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+        json!({ "close": [{ "rel": "follows", "from": donote, "to": svelte }] }),
     )
     .await);
     assert!(e.contains("열린 관계가 아니에요"), "{e}");
@@ -980,7 +957,7 @@ async fn pensieve_tools() {
         &app,
         w,
         "pensieve_link",
-        json!({ "add": [{ "rel": "uses", "from": donote, "to": svelte }] }),
+        json!({ "add": [{ "rel": "follows", "from": donote, "to": svelte }] }),
     )
     .await
     .unwrap();
@@ -1749,7 +1726,6 @@ async fn pensieve_tools() {
         .unwrap();
     assert_eq!(due["results"], json!([]));
     for (name, args) in [
-        ("pensieve_impact", json!({ "id": risk })),
         (
             "pensieve_write",
             json!({ "id": donote, "rev": 1, "title": "남이 고침" }),
@@ -1768,7 +1744,7 @@ async fn pensieve_tools() {
         ),
         (
             "pensieve_link",
-            json!({ "close": [{ "rel": "uses", "from": donote, "to": axum }] }),
+            json!({ "close": [{ "rel": "follows", "from": donote, "to": axum }] }),
         ),
     ] {
         let e = err(tool(&app, tw, name, args).await);
@@ -1794,7 +1770,7 @@ async fn pensieve_tools() {
         &app,
         tw,
         "pensieve_link",
-        json!({ "add": [{ "rel": "uses", "from": their_project, "to": axum }] }),
+        json!({ "add": [{ "rel": "follows", "from": their_project, "to": axum }] }),
     )
     .await);
     assert!(e.contains("기억이 없어요"), "{e}");

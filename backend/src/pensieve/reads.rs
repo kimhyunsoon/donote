@@ -217,11 +217,6 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                     *opened.entry(id).or_default() += 1;
                 }
             }
-            "pensieve_impact" => {
-                for id in ids {
-                    *found.entry(id).or_default() += 1;
-                }
-            }
             _ => {}
         }
     }

@@ -362,7 +362,7 @@ fn check_kind(kind: &str, sub: Option<&str>, body_empty: bool) -> Result<()> {
         }
         _ => {}
     }
-    if body_empty && !matches!(kind, "project" | "tech") {
+    if body_empty && kind != "project" {
         return Err(bad(format!(
             "{kind} 는 body 가 필요해요. 무엇을, 왜, 어떻게를 블럭으로 적어 주세요"
         )));
@@ -1318,7 +1318,7 @@ fn merge(list: &mut Vec<Value>, mut b: Value, rel: &str) {
     list.push(b);
 }
 
-/// 프로젝트와 그 기술, 따르는 규칙, 할 일
+/// 프로젝트와 그 따르는 규칙, 할 일
 pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     let rows = entries_of_user(c, who.user)?;
     let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
@@ -1331,7 +1331,6 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     list.sort_by_key(|r| s(r, "title").to_lowercase());
     for p in list {
         let id = s(p, "id");
-        let mut techs = vec![];
         let mut rules = vec![];
         let mut chores = vec![];
         for l in &links {
@@ -1348,7 +1347,6 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
             let mut b = brief(o, today);
             let rel = l.rel.as_str();
             match (rel, out_dir) {
-                ("uses" | "has_pattern", true) => merge(&mut techs, b, rel),
                 ("applies_to" | "found_in" | "affects", false) if s(o, "kind") == "chore" => {
                     if let Some(f) = l.props.get("fixed") {
                         b["fixed"] = f.clone();
@@ -1364,121 +1362,11 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
             "title": s(p, "title"),
             "status": status(p, today),
             "props": parsed(p, "props"),
-            "techs": techs,
             "rules": rules,
             "chores": chores,
         }));
     }
     Ok(json!({ "projects": out }))
-}
-
-/// 영향 범위에서 찾은 프로젝트 하나
-#[derive(Default)]
-struct Reach {
-    /// (순위, 이유). 1 같은 패턴, 2 같은 기술
-    reasons: Vec<(u8, String)>,
-    found_in: bool,
-    affects: Option<Value>,
-}
-
-/// 할 일이나 기술이 닿는 프로젝트. 같은 패턴을 가진 곳이 먼저, 같은 기술을 쓰는 곳이 다음이다
-pub fn impact(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
-    let id = id_arg(args, "id")?;
-    let row = need(c, who.user, id)?;
-    let kind = s(&row, "kind");
-    if kind != "chore" && kind != "tech" {
-        return Err(bad(format!(
-            "pensieve_impact 는 chore 나 tech 의 id 로 불러 주세요({id} 는 {kind})"
-        )));
-    }
-    let rows = entries_of_user(c, who.user)?;
-    let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
-    let links = links_of_user(c, who.user)?;
-    let live = |x: &str| by_id.get(x).copied().filter(|r| current(r));
-    let techs: Vec<&Row> = if kind == "chore" {
-        links
-            .iter()
-            .filter(|l| l.src == id && l.rel == "matches")
-            .filter_map(|l| live(&l.dst))
-            .collect()
-    } else {
-        vec![&row]
-    };
-    let mut found: BTreeMap<String, Reach> = BTreeMap::new();
-    for t in &techs {
-        let tid = s(t, "id");
-        for l in links.iter().filter(|l| l.dst == tid) {
-            let rank = match l.rel.as_str() {
-                "has_pattern" => 1,
-                "uses" => 2,
-                _ => continue,
-            };
-            if live(&l.src).is_none_or(|p| s(p, "kind") != "project") {
-                continue;
-            }
-            let e = found.entry(l.src.clone()).or_default();
-            let why = if rank == 1 {
-                "같은 패턴"
-            } else {
-                "같은 기술"
-            };
-            e.reasons.push((rank, format!("{why}: {}", s(t, "title"))));
-        }
-    }
-    if kind == "chore" {
-        for l in links.iter().filter(|l| l.src == id) {
-            if live(&l.dst).is_none() {
-                continue;
-            }
-            match l.rel.as_str() {
-                "found_in" => found.entry(l.dst.clone()).or_default().found_in = true,
-                "affects" => {
-                    let fixed = l.props.get("fixed").cloned().unwrap_or(Value::Null);
-                    found.entry(l.dst.clone()).or_default().affects =
-                        Some(json!({ "fixed": fixed }));
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut projects: Vec<(u8, String, Value)> = found
-        .into_iter()
-        .filter_map(|(pid, mut r)| {
-            let p = live(&pid)?;
-            r.reasons.sort();
-            let rank = r.reasons.first().map(|x| x.0);
-            let v = json!({
-                "id": pid,
-                "title": s(p, "title"),
-                "rank": rank,
-                "reasons": r.reasons.into_iter().map(|x| x.1).collect::<Vec<_>>(),
-                "found_in": r.found_in,
-                "affects": r.affects,
-            });
-            Some((rank.unwrap_or(9), s(p, "title").to_lowercase(), v))
-        })
-        .collect();
-    projects.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
-    let mut out = json!({
-        "of": brief(&row, today),
-        "techs": techs.iter().map(|t| brief(t, today)).collect::<Vec<_>>(),
-        "projects": projects.into_iter().map(|p| p.2).collect::<Vec<_>>(),
-    });
-    if kind == "tech" {
-        let chores: Vec<Value> = links
-            .iter()
-            .filter(|l| l.dst == id && l.rel == "matches")
-            .filter_map(|l| live(&l.src))
-            .map(|a| brief(a, today))
-            .collect();
-        out["chores"] = json!(chores);
-    }
-    if techs.is_empty() {
-        out["hint"] = json!(
-            "할 일이 matches 로 가리키는 기술이 없어 찾을 경로가 없어요. pensieve_link 로 패턴(tech pattern)이나 기술을 이어 주세요"
-        );
-    }
-    Ok(out)
 }
 
 /// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억

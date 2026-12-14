@@ -310,7 +310,7 @@ async fn mcp_connects() {
         .iter()
         .map(|t| t["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 15);
+    assert_eq!(names.len(), 14);
     assert!(
         names.iter().all(|n| n.starts_with("pensieve_")),
         "{names:?}"

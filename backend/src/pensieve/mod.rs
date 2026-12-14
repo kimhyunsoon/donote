@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 
 use crate::core::dates::TZ;
 
-pub const KINDS: [&str; 5] = ["rule", "case", "project", "tech", "chore"];
+pub const KINDS: [&str; 4] = ["rule", "case", "project", "chore"];
 pub const AREAS: [&str; 5] = ["dev", "ops", "tools", "work", "life"];
 pub const SOURCES: [&str; 6] = ["conversation", "slack", "page", "web", "repo", "user"];
 pub const BASES: [&str; 2] = ["user", "ai"];
@@ -28,7 +28,6 @@ pub fn subtypes(kind: &str) -> &'static [&'static str] {
     match kind {
         "rule" => &["must", "default"],
         "case" => &["fix", "howto", "decision"],
-        "tech" => &["stack", "login", "secret", "integration", "pattern"],
         _ => &[],
     }
 }
@@ -76,19 +75,7 @@ pub fn shown_status(status: &str, review_due: &str, today: NaiveDate) -> &'stati
 }
 
 /// 관계 이름과 뜻. 안내와 오류 문장에 쓴다
-pub const RELS: [(&str, &str); 10] = [
-    (
-        "uses",
-        "project -> tech. 프로젝트가 쓰는 스택, 로그인, 비밀 관리, 외부 연동",
-    ),
-    (
-        "has_pattern",
-        "project -> tech(pattern). 프로젝트에서 확인된 위험 패턴",
-    ),
-    (
-        "matches",
-        "chore -> tech. 할 일이 해당하는 위험 패턴이나 기술",
-    ),
+pub const RELS: [(&str, &str); 7] = [
     ("found_in", "chore -> project. 문제가 처음 발견된 곳"),
     (
         "affects",
@@ -112,9 +99,6 @@ pub fn allowed(rel: &str, src: (&str, &str), dst: (&str, &str)) -> Result<(), St
     let (sk, ss) = src;
     let (dk, ds) = dst;
     let ok = match rel {
-        "uses" => sk == "project" && dk == "tech",
-        "has_pattern" => sk == "project" && dk == "tech" && ds == "pattern",
-        "matches" => sk == "chore" && dk == "tech",
         "found_in" | "affects" => sk == "chore" && dk == "project",
         "follows" => sk == "project" && dk == "rule",
         "applies_to" => matches!(sk, "rule" | "case" | "chore") && dk == "project",

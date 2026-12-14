@@ -5,19 +5,18 @@ import type { Block } from './page';
 /** 연결한 AI 에게 Pensieve 처음 설정을 부탁하는 첫 문장 */
 export const SETUP_ASK = 'Pensieve 처음 설정을 도와줘';
 
-export const KINDS = ['rule', 'case', 'project', 'tech', 'chore'] as const;
+export const KINDS = ['rule', 'case', 'project', 'chore'] as const;
 export type MemoryKind = (typeof KINDS)[number];
 
 export const KIND_LABEL: Record<MemoryKind, string> = {
   rule: '규칙',
   case: '사례',
   project: '프로젝트',
-  tech: '기술',
   chore: '할 일',
 };
 
 /** 종류마다 태그 색 */
-export const KIND_COLOR: Record<MemoryKind, number> = { rule: 4, case: 6, project: 8, tech: 10, chore: 12 };
+export const KIND_COLOR: Record<MemoryKind, number> = { rule: 4, case: 6, project: 8, chore: 12 };
 
 const SUBTYPE_LABEL: Record<string, string> = {
   must: '반드시',
@@ -25,11 +24,6 @@ const SUBTYPE_LABEL: Record<string, string> = {
   fix: '문제 해결',
   howto: '방법',
   decision: '결정',
-  stack: '스택',
-  login: '로그인',
-  secret: '비밀 관리',
-  integration: '외부 연동',
-  pattern: '패턴',
 };
 
 const AREA_LABEL: Record<string, string> = { dev: '개발', ops: '운영', tools: '도구', work: '업무', life: '생활' };
@@ -53,9 +47,6 @@ const ACTION_LABEL: Record<string, string> = {
 
 /** 관계 이름. 앞은 이 기억에서 나가는 쪽, 뒤는 들어오는 쪽에서 본 이름 */
 const REL_LABEL: Record<string, [string, string]> = {
-  uses: ['쓰는 기술', '쓰는 프로젝트'],
-  has_pattern: ['확인된 위험 패턴', '이 패턴이 있는 프로젝트'],
-  matches: ['해당하는 기술과 패턴', '해당하는 할 일'],
   found_in: ['처음 발견된 프로젝트', '여기서 발견된 할 일'],
   affects: ['영향 받는 프로젝트', '영향을 준 할 일'],
   follows: ['따르는 규칙', '따르는 프로젝트'],

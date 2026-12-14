@@ -47,6 +47,14 @@ pub fn migrate() -> Result<()> {
          UPDATE pv_history SET before = json_set(before, '$.kind', 'chore', '$.subtype', NULL) \
          WHERE json_valid(before) AND json_extract(before, '$.kind') = 'alert'",
     )?;
+    // 옛 종류 tech 는 case howto 로 두고, tech 에만 걸리던 관계는 지운다. 이력의 옛 줄도 같은 종류로 맞춘다
+    db::exec(
+        &c,
+        "UPDATE pv_entries SET kind = 'case', subtype = 'howto' WHERE kind = 'tech'; \
+         DELETE FROM pv_links WHERE rel IN ('uses', 'has_pattern', 'matches'); \
+         UPDATE pv_history SET before = json_set(before, '$.kind', 'case', '$.subtype', 'howto') \
+         WHERE json_valid(before) AND json_extract(before, '$.kind') = 'tech'",
+    )?;
     // 쓰지 않는 표. 가리키는 쪽부터 지운다
     db::exec(
         &c,
