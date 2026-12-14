@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel } from '../../lib/pensieve';
+  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel, fieldText } from '../../lib/pensieve';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href } from '../../stores/route.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -18,6 +18,13 @@
   });
 
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
+  const heading = $derived.by(() => {
+    const title = p?.entry?.title ?? p?.fields.find((f) => f.key === 'title')?.proposed;
+    return typeof title === 'string' && title !== '' ? title : '제목 없음';
+  });
+
+  /** 반려 사유의 글자 수 상한. 서버의 이유 칸과 같다 */
+  const REASON_MAX = 1000;
 
   /** 반려 사유를 쓰는 중 */
   let rejecting = $state(false);
@@ -59,7 +66,7 @@
 
   {#if p}
     <article in:fade>
-      <h1 class="disp">{PROPOSAL_ACTION_LABEL[p.action]}: {p.entry?.title ?? p.fields.find((f) => f.key === 'title')?.proposed ?? '제목 없음'}</h1>
+      <h1 class="disp">{PROPOSAL_ACTION_LABEL[p.action]}: {heading}</h1>
       <p class="meta">
         <span class="st {p.status}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
         {#if p.by}<span>{p.by}</span>{/if}
@@ -96,9 +103,9 @@
               <h2 class="sub">{fieldLabel(f.key)}</h2>
               <div class="pair" class:one={p.action === 'create'}>
                 {#if p.action !== 'create'}
-                  <div class="side now"><span class="tag">지금</span><p class="text">{f.now ?? '없음'}</p></div>
+                  <div class="side now"><span class="tag">지금</span><p class="text">{fieldText(f.key, f.now)}</p></div>
                 {/if}
-                <div class="side then"><span class="tag">제안</span><p class="text">{f.proposed ?? '없음'}</p></div>
+                <div class="side then"><span class="tag">제안</span><p class="text">{fieldText(f.key, f.proposed)}</p></div>
               </div>
             </section>
           {/each}
@@ -109,7 +116,7 @@
         {#if rejecting}
           <div class="reject" in:fade>
             <label class="sub small" for="reject-note">반려 사유</label>
-            <textarea id="reject-note" rows="3" bind:value={note} placeholder="제안한 계정에 알림으로 가요"></textarea>
+            <textarea id="reject-note" rows="3" maxlength={REASON_MAX} bind:value={note} placeholder="제안한 계정에 알림으로 가요"></textarea>
             <div class="acts">
               <Button variant="ghost" onclick={() => (rejecting = false)}>취소</Button>
               <Button variant="danger" disabled={busy || note.trim() === ''} onclick={reject}>반려</Button>

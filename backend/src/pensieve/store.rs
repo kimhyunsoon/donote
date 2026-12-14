@@ -1082,62 +1082,43 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     Ok(json!({ "proposals": list, "owner": owner, "pending": pending }))
 }
 
-fn joined(v: &Value) -> Option<String> {
-    v.as_array().map(|a| {
-        a.iter()
-            .map(|x| x.as_str().map_or_else(|| x.to_string(), String::from))
-            .collect::<Vec<_>>()
-            .join(", ")
-    })
-}
-
-fn kind_text(kind: &str, sub: &str) -> String {
-    if sub.is_empty() {
-        kind.to_string()
-    } else {
-        format!("{kind} {sub}")
+fn listed(v: &Value) -> Value {
+    match v {
+        Value::Array(_) => v.clone(),
+        _ => Value::Null,
     }
 }
 
-fn props_text(v: &Value) -> Option<String> {
+fn props_of(v: &Value) -> Value {
     let mut v = v.clone();
     if let Some(m) = v.as_object_mut() {
         m.remove("layer");
         if m.is_empty() {
-            return None;
+            return Value::Null;
         }
     }
-    (!v.is_null()).then(|| v.to_string())
+    v
 }
 
-fn sources_text(v: &Value) -> Option<String> {
-    v.as_array().map(|a| {
-        a.iter()
-            .map(|x| {
-                [&x["kind"], &x["ref"], &x["note"]]
-                    .iter()
-                    .filter_map(|y| y.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
-    })
-}
-
-/// 제안이 바꾸는 칸마다 지금 글과 제안 글. 고치기는 제안에 적은 칸만 싣는다
-fn proposal_fields(payload: &Value, row: Option<&Row>) -> Vec<Value> {
-    let now = |f: &dyn Fn(&Row) -> Option<String>| row.and_then(f);
+/// 제안이 바꾸는 칸마다 지금 값과 제안 값. 화면이 한글로 보이도록 값은 구조 그대로 둔다.
+/// 고치기는 제안에 적은 칸만 싣는다
+fn proposal_fields(
+    c: &Connection,
+    user: i64,
+    payload: &Value,
+    row: Option<&Row>,
+) -> Result<Vec<Value>> {
+    let now = |f: &dyn Fn(&Row) -> Value| row.map_or(Value::Null, f);
     let has = |k: &str| payload.get(k).is_some_and(|v| !v.is_null());
     let mut out = vec![];
-    let mut push = |key: &str, now: Option<String>, then: Option<String>| {
+    let mut push = |key: &str, now: Value, then: Value| {
         out.push(json!({ "key": key, "now": now, "proposed": then }));
     };
     if has("title") {
         push(
             "title",
-            now(&|r| Some(s(r, "title").to_string())),
-            payload["title"].as_str().map(String::from),
+            now(&|r| json!(s(r, "title"))),
+            payload["title"].clone(),
         );
     }
     if has("kind") || has("subtype") {
@@ -1148,110 +1129,106 @@ fn proposal_fields(payload: &Value, row: Option<&Row>) -> Vec<Value> {
             .or_else(|| cur.as_ref().map(|c| c.0.clone()))
             .unwrap_or_default();
         let sub = match payload.get("subtype") {
-            Some(Value::String(x)) => x.clone(),
-            Some(Value::Null) => String::new(),
-            _ => cur.as_ref().map(|c| c.1.clone()).unwrap_or_default(),
+            Some(Value::String(x)) => Some(x.clone()),
+            Some(Value::Null) => None,
+            _ => cur.as_ref().map(|c| c.1.clone()).filter(|x| !x.is_empty()),
         };
         push(
             "kind",
-            cur.map(|c| kind_text(&c.0, &c.1)),
-            Some(kind_text(&kind, &sub)),
+            cur.map_or(
+                Value::Null,
+                |c| json!({ "kind": c.0, "subtype": Some(c.1).filter(|x| !x.is_empty()) }),
+            ),
+            json!({ "kind": kind, "subtype": sub }),
         );
     }
     if has("body") {
         let then = body::parse(&payload["body"])
             .ok()
-            .map(|b| body::plain(&b.blocks));
+            .map_or(Value::Null, |b| json!(body::plain(&b.blocks)));
         push(
             "body",
-            now(&|r| Some(body::plain(&body::load(db::text(r, "body"))))),
+            now(&|r| json!(body::plain(&body::load(db::text(r, "body"))))),
             then,
         );
     }
     if has("areas") {
         push(
             "areas",
-            now(&|r| joined(&parsed(r, "areas"))),
-            joined(&payload["areas"]),
+            now(&|r| parsed(r, "areas")),
+            listed(&payload["areas"]),
         );
     }
     if has("keys") || has("add_keys") {
-        let cur = now(&|r| joined(&parsed(r, "keys")));
+        let cur = now(&|r| parsed(r, "keys"));
         let then = if has("keys") {
-            joined(&payload["keys"])
+            listed(&payload["keys"])
         } else {
-            let mut all: Vec<Value> = row
-                .map(|r| parsed(r, "keys").as_array().cloned().unwrap_or_default())
-                .unwrap_or_default();
+            let mut all = cur.as_array().cloned().unwrap_or_default();
             all.extend(payload["add_keys"].as_array().cloned().unwrap_or_default());
-            joined(&Value::Array(all))
+            Value::Array(all)
         };
         push("keys", cur, then);
     }
     if has("sources") || has("add_sources") {
-        let cur = now(&|r| sources_text(&parsed(r, "sources")));
+        let cur = now(&|r| parsed(r, "sources"));
         let then = if has("sources") {
-            sources_text(&payload["sources"])
+            listed(&payload["sources"])
         } else {
-            let mut all: Vec<Value> = row
-                .map(|r| parsed(r, "sources").as_array().cloned().unwrap_or_default())
-                .unwrap_or_default();
+            let mut all = cur.as_array().cloned().unwrap_or_default();
             all.extend(
                 payload["add_sources"]
                     .as_array()
                     .cloned()
                     .unwrap_or_default(),
             );
-            sources_text(&Value::Array(all))
+            Value::Array(all)
         };
         push("sources", cur, then);
     }
     if has("basis") {
         push(
             "basis",
-            now(&|r| Some(s(r, "basis").to_string())),
-            payload["basis"].as_str().map(String::from),
+            now(&|r| json!(s(r, "basis"))),
+            payload["basis"].clone(),
         );
     }
     if has("security") {
-        let yes = |b: bool| if b { "예" } else { "아니오" }.to_string();
         push(
             "security",
-            now(&|r| Some(yes(db::int(r, "security").unwrap_or(0) != 0))),
-            payload["security"].as_bool().map(yes),
+            now(&|r| json!(db::int(r, "security").unwrap_or(0) != 0)),
+            payload["security"].clone(),
         );
     }
-    if let Some(then) = payload.get("props").and_then(props_text) {
-        push(
-            "props",
-            now(&|r| props_text(&parsed(r, "props"))),
-            Some(then),
-        );
+    if let Some(then) = payload.get("props").map(props_of).filter(|v| !v.is_null()) {
+        push("props", now(&|r| props_of(&parsed(r, "props"))), then);
     }
     if has("review_due") {
         push(
             "review_due",
-            now(&|r| Some(s(r, "review_due").to_string())),
-            payload["review_due"].as_str().map(String::from),
+            now(&|r| json!(s(r, "review_due"))),
+            payload["review_due"].clone(),
         );
     }
     if let Some(list) = payload["links"].as_array().filter(|l| !l.is_empty()) {
-        let lines = list
-            .iter()
-            .map(|l| {
-                let end = |k: &str| l[k].as_str().unwrap_or("이 기억").to_string();
-                format!(
-                    "{} {} -> {}",
-                    l["rel"].as_str().unwrap_or(""),
-                    end("from"),
-                    end("to")
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        push("links", None, Some(lines));
+        // 상대는 보이는 기억이면 제목으로 보인다. 비운 끝은 이 기억이다
+        let mut lines = vec![];
+        for l in list {
+            let end = |k: &str| -> Result<Value> {
+                Ok(match l[k].as_str() {
+                    None | Some("") => Value::Null,
+                    Some(id) => match entry_row(c, user, id)? {
+                        Some(r) => json!({ "id": id, "title": s(&r, "title") }),
+                        None => json!({ "id": id }),
+                    },
+                })
+            };
+            let (from, to) = (end("from")?, end("to")?);
+            lines.push(json!({ "rel": l["rel"], "from": from, "to": to }));
+        }
+        push("links", Value::Null, Value::Array(lines));
     }
-    out
+    Ok(out)
 }
 
 /// 화면의 제안 하나. 계층 주인과 제안한 계정만 본다
@@ -1285,7 +1262,7 @@ pub fn screen_proposal(
     let fields = if action == "off" {
         vec![]
     } else {
-        proposal_fields(&payload, row.as_ref())
+        proposal_fields(c, user, &payload, row.as_ref())?
     };
     let entry = row.as_ref().map(|r| {
         let mut v = brief(r, today);

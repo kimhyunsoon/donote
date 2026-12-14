@@ -191,6 +191,22 @@ async fn pensieve_proposals() {
     assert_eq!(title["proposed"], "제안화면 덧붙이기");
     assert!(v["fields"].to_string().contains("제안화면 덧붙이기 본문"));
     assert!(!v["fields"].to_string().contains("layer"), "{v}");
+    // 칸 값은 화면이 한글로 바꾸도록 구조 그대로 온다
+    let field = |key: &str| {
+        v["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["key"] == key)
+            .unwrap()["proposed"]
+            .clone()
+    };
+    assert_eq!(
+        field("kind"),
+        json!({ "kind": "rule", "subtype": "default" })
+    );
+    assert_eq!(field("areas"), json!(["tools"]));
+    assert_eq!(field("sources")[0]["kind"], "conversation");
     let (_, v) = get(&app, &alice, &path).await;
     assert_eq!(v["can_decide"], false);
     assert_eq!(v["can_withdraw"], true);
@@ -235,10 +251,15 @@ async fn pensieve_proposals() {
     let (_, v) = get(&app, &boss, &format!("/api/pensieve/{made}")).await;
     assert_eq!(v["mine"], true);
 
-    // 고치기 제안 뒤 주인이 먼저 고치면, 지금 rev 를 받아야 승인된다
+    // 고치기 제안 뒤 주인이 먼저 고치면, 지금 rev 를 받아야 승인된다. 관계의 상대는 제목으로 온다
+    let made_other = write(boss_id, rule("제안화면 이을 전체 기억"))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
     let p2 = write(
         alice_id,
-        json!({ "id": made, "rev": 1, "title": "제안화면 고친 제목", "reason": "다듬기" }),
+        json!({ "id": made, "rev": 1, "title": "제안화면 고친 제목", "reason": "다듬기",
+                "links": [{ "rel": "related", "to": made_other }] }),
     )["proposal"]
         .as_str()
         .unwrap()
@@ -260,6 +281,18 @@ async fn pensieve_proposals() {
     assert_eq!(v["fields"][0]["now"], "제안화면 덧붙이기");
     assert_eq!(v["fields"][0]["proposed"], "제안화면 고친 제목");
     assert_eq!(v["reason"], "다듬기");
+    let links = v["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["key"] == "links")
+        .unwrap();
+    assert!(links["now"].is_null());
+    assert!(links["proposed"][0]["from"].is_null());
+    assert_eq!(
+        links["proposed"][0]["to"]["title"],
+        "제안화면 이을 전체 기억"
+    );
     let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
     assert_eq!((status, v["error"].as_str()), (409, Some("changed")), "{v}");
     let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({ "rev": 2 })).await;

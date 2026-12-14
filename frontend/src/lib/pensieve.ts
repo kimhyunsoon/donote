@@ -1,3 +1,4 @@
+import { dateLabel } from './dates';
 import type { Block } from './page';
 
 // Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람과 전체 기억 제안의 승인, 반려, 철회만 하고, 서버의 코드 값을 한글로 보인다
@@ -194,9 +195,62 @@ export interface ProposalList {
 
 export interface ProposalField {
   key: string;
-  /** 지금 글. 덧붙이기면 없다 */
-  now: string | null;
-  proposed: string | null;
+  /** 지금 값. 덧붙이기면 없다. 모양은 칸마다 다르다 */
+  now: unknown;
+  proposed: unknown;
+}
+
+type LinkEnd = { id: string; title?: string } | null;
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+
+function endText(e: LinkEnd): string {
+  if (e === null) return '이 기억';
+  return e.title ?? '보이지 않는 기억';
+}
+
+/** 제안 칸의 값을 화면 글로 */
+export function fieldText(key: string, v: unknown): string {
+  if (v === null || v === undefined) return '없음';
+  switch (key) {
+    case 'kind': {
+      const k = v as { kind: string; subtype?: string | null };
+      return kindLabel(k.kind, k.subtype);
+    }
+    case 'areas':
+      return list(v).map((a) => areaLabel(str(a))).join(', ');
+    case 'keys':
+      return list(v).map((t) => `#${str(t)}`).join(' ');
+    case 'sources':
+      return list(v)
+        .map((x) => {
+          const src = x as Partial<Source>;
+          return [sourceLabel(src.kind ?? ''), src.ref, src.note, src.at ? dateLabel(src.at) : undefined].filter(Boolean).join(', ');
+        })
+        .join('\n');
+    case 'basis':
+      return v === 'ai' ? 'AI 추론(사용자가 확인하지 않음)' : '사용자가 말하거나 확인함';
+    case 'security':
+      return v === true ? '해당' : '해당 없음';
+    case 'review_due':
+      return dateLabel(str(v));
+    case 'props':
+      return Object.entries(v as Record<string, unknown>)
+        .map(([k, x]) => `${k}: ${str(x)}`)
+        .join('\n');
+    case 'links':
+      return list(v)
+        .map((x) => {
+          const l = x as { rel: string; from: LinkEnd; to: LinkEnd };
+          if (l.from === null) return `${relLabel(l.rel, 'out')}: ${endText(l.to)}`;
+          if (l.to === null) return `${relLabel(l.rel, 'in')}: ${endText(l.from)}`;
+          return `${endText(l.from)}, ${relLabel(l.rel, 'out')}: ${endText(l.to)}`;
+        })
+        .join('\n');
+    default:
+      return str(v);
+  }
 }
 
 export interface Proposal extends Omit<ProposalSummary, 'title'> {
