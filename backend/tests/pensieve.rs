@@ -534,6 +534,7 @@ async fn pensieve_tools() {
         std::env::set_var("DATA_DIR", dir.join("data"));
         std::env::set_var("INITIAL_USERNAME", "tester");
         std::env::set_var("INITIAL_PASSWORD", "secret-pw");
+        std::env::set_var("PENSIEVE_ALL_OWNER", "tester");
     }
     let app = Arc::new(bootstrap::app().await.unwrap());
     db::run(
@@ -549,6 +550,31 @@ async fn pensieve_tools() {
     let pages_only = make_key(&app, &mine, "페이지", json!(["pages:read"])).await;
     let tw = make_key(&app, &theirs, "남", json!(["pensieve:write"])).await;
     let (w, r, pages_only, tw) = (w.as_str(), r.as_str(), pages_only.as_str(), tw.as_str());
+
+    // 주인이 아닌 계정의 전체 기억 쓰기는 도구를 거쳐도 제안으로만 쌓인다
+    let v = tool(
+        &app,
+        tw,
+        "pensieve_write",
+        json!({
+            "kind": "rule", "subtype": "default", "title": "모두에게 제안하는 규칙",
+            "body": [{ "t": "text", "c": ["제안 본문"] }], "areas": ["tools"], "keys": ks(),
+            "sources": conv(), "basis": "user", "props": { "layer": "all" }
+        }),
+    )
+    .await
+    .unwrap();
+    assert!(v["proposal"].as_str().unwrap().starts_with("p_"), "{v}");
+    assert_eq!(v["status"], "pending");
+    assert!(v.get("id").is_none(), "{v}");
+    let n = db::get(
+        &db::conn(),
+        "SELECT COUNT(*) AS n FROM pv_entries WHERE title = '모두에게 제안하는 규칙'",
+        params![],
+    )
+    .unwrap()
+    .and_then(|r| db::int(&r, "n"));
+    assert_eq!(n, Some(0));
 
     // 읽기 키는 읽는 도구만 보고, 쓰는 도구는 불러도 없는 도구다
     let v = raw(&app, r, "tools/list", json!({})).await;
@@ -1827,6 +1853,7 @@ async fn pensieve_tools() {
             "u2/cursors.jsonl",
             "u2/entries.jsonl",
             "u2/history.jsonl",
+            "u2/proposals.jsonl",
             "u3/entries.jsonl",
             "u3/history.jsonl",
             "u3/setup.jsonl",

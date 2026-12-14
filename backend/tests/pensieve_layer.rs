@@ -1,4 +1,5 @@
-//! Pensieve 계층: 전체 기억은 모든 계정이 읽고, 끈 계정에서만 빠지고, 주인만 고친다
+//! Pensieve 계층: 전체 기억은 모든 계정이 읽고, 끈 계정에서만 빠지고, 주인만 바로 고치며
+//! 다른 계정의 쓰기는 제안으로 쌓여 주인이 승인하거나 반려한다
 use donote_backend::bootstrap;
 use donote_backend::core::{db, password};
 use donote_backend::params;
@@ -45,21 +46,25 @@ fn who(user: i64) -> Who {
     Who { user, key: None }
 }
 
+fn rule_args(title: &str, keys: Value) -> Value {
+    json!({
+        "kind": "rule",
+        "subtype": "default",
+        "title": title,
+        "body": [{ "t": "text", "c": [format!("{title} 본문")] }],
+        "areas": ["tools"],
+        "keys": keys,
+        "sources": [{ "kind": "conversation" }],
+        "basis": "user",
+    })
+}
+
 /// 규칙 하나를 쓰고 id 를 돌려준다
 fn rule(user: i64, title: &str, keys: Value) -> String {
     let v = ok(store::write(
         &db::conn(),
         who(user),
-        &json!({
-            "kind": "rule",
-            "subtype": "default",
-            "title": title,
-            "body": [{ "t": "text", "c": [format!("{title} 본문")] }],
-            "areas": ["tools"],
-            "keys": keys,
-            "sources": [{ "kind": "conversation" }],
-            "basis": "user",
-        }),
+        &rule_args(title, keys),
         today(),
     ));
     v["id"].as_str().unwrap().to_string()
@@ -239,58 +244,346 @@ async fn pensieve_layer() {
     assert!(global(b).contains(&all_global));
     assert!(house(a).contains(&all_house));
 
-    // 주인이 아닌 계정은 전체 기억을 고치지도 내리지도 못한다
-    let before = entry(&all_house);
-    let c = db::conn();
+    // 주인은 props.layer all 로 전체 기억을 바로 쓴다. 규칙은 1년 기한이고 props 에 layer 는 남지 않는다
+    let mut args = rule_args("계층시험 주인이 바로 쓴 전체 규칙", kw.clone());
+    args["props"] = json!({ "layer": "all" });
+    let v = ok(store::write(&db::conn(), who(boss), &args, today()));
+    let direct = v["id"].as_str().unwrap().to_string();
+    assert_eq!(v["review_due"], store_due(365));
+    let got = ok(store::get(
+        &db::conn(),
+        who(b),
+        &json!({ "id": direct }),
+        today(),
+    ));
+    assert_eq!(got["layer"], "all");
+    assert_eq!(got["props"], json!({}));
+    // 계층은 고쳐서 바꾸지 않는다
     let e = refused(store::write(
-        &c,
-        who(b),
-        &json!({ "id": all_house, "rev": 1, "title": "바꾼 제목" }),
+        &db::conn(),
+        who(boss),
+        &json!({ "id": direct, "rev": 1, "props": { "layer": "personal" } }),
         today(),
     ));
-    assert!(e.contains("기억이 없어요"), "{e}");
-    let e = refused(store::retire(
-        &c,
-        who(b),
-        &json!({ "id": all_house, "reason": "시험" }),
+    assert!(e.contains("layer 는 바꿀 수 없어요"), "{e}");
+    let e = refused(store::write(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": direct, "rev": 1, "props": { "layer": "team" } }),
         today(),
     ));
-    assert!(e.contains("기억이 없어요"), "{e}");
-    let e = refused(store::extend(
-        &c,
-        who(b),
-        &json!({ "id": all_house, "reason": "시험" }),
+    assert!(e.contains("props.layer"), "{e}");
+
+    // 다른 계정의 덧붙이기는 제안으로 쌓이고 기억은 생기지 않는다
+    let mut args = rule_args("계층시험 밥이 제안한 전체 규칙", kw.clone());
+    args["props"] = json!({ "layer": "all", "repo": "x" });
+    args["reason"] = json!("모두에게 맞는 규칙");
+    let v = ok(store::write(&db::conn(), who(b), &args, today()));
+    let p_create = v["proposal"].as_str().unwrap().to_string();
+    assert!(p_create.starts_with("p_"));
+    assert_eq!(v["status"], "pending");
+    assert_eq!(v["changed"], json!([]));
+    assert!(
+        v["note"].as_str().unwrap().contains("boss 계정이 승인하면"),
+        "{v}"
+    );
+    assert_eq!(
+        count("SELECT COUNT(*) AS n FROM pv_entries WHERE title LIKE '%밥이 제안한%'"),
+        0
+    );
+    assert_eq!(proposal(&p_create).0, "pending");
+    // 승인 때와 같은 검사를 받는다: 형식, 비밀값, 남의 개인 기억을 가리키는 관계
+    let mut bad_args = rule_args("계층시험 형식이 틀린 제안", json!(["하나"]));
+    bad_args["props"] = json!({ "layer": "all" });
+    let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
+    assert!(e.contains("keys"), "{e}");
+    let mut bad_args = rule_args("계층시험 비밀값 제안", kw.clone());
+    bad_args["props"] = json!({ "layer": "all" });
+    bad_args["body"] = json!([{ "t": "text", "c": ["ghp_abcdefghijklmnopqrstuvwxyz0123456789"] }]);
+    let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
+    assert!(e.contains("저장하지 않았어요") || e.contains("비밀"), "{e}");
+    let mut bad_args = rule_args("계층시험 개인을 가리키는 제안", kw.clone());
+    bad_args["props"] = json!({ "layer": "all" });
+    bad_args["links"] = json!([{ "rel": "related", "to": bob_own }]);
+    let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
+    assert!(e.contains("전체 기억만 가리킬 수 있어요"), "{e}");
+    // 주인의 개인 기억도, 없는 기억도 같은 문장으로 거절한다
+    for target in [boss_own.as_str(), "m_nothere"] {
+        bad_args["links"] = json!([{ "rel": "related", "to": target }]);
+        let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
+        assert_eq!(
+            e,
+            format!(
+                "{target} 는 전체 기억이 아니에요. 전체 기억은 모든 계정이 읽으므로 관계와 본문의 memory 는 전체 기억만 가리킬 수 있어요"
+            )
+        );
+    }
+    bad_args["links"] = json!([]);
+    bad_args["body"] = json!([{ "t": "text", "c": [{ "memory": boss_own }] }]);
+    let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
+    assert!(e.contains("전체 기억만 가리킬 수 있어요"), "{e}");
+    // 전체 기억을 가리키는 것은 된다
+    bad_args["body"] = json!([{ "t": "text", "c": [{ "memory": all_house }] }]);
+    bad_args["links"] = json!([{ "rel": "related", "to": all_house }]);
+    let v = ok(store::write(&db::conn(), who(b), &bad_args, today()));
+    ok(store::withdraw(
+        &db::conn(),
+        b,
+        v["proposal"].as_str().unwrap(),
+    ));
+    assert_eq!(
+        count("SELECT COUNT(*) AS n FROM pv_proposals WHERE status = 'pending'"),
+        1
+    );
+
+    // 승인하면 주인의 전체 기억으로 생기고 이력에 제안 id 와 제안한 계정이 남는다
+    let e = refused(store::approve(&db::conn(), b, &p_create, None, today()));
+    assert!(e.contains("제안이 없어요"), "{e}");
+    let v = ok(store::approve(&db::conn(), boss, &p_create, None, today()));
+    let made = v["id"].as_str().unwrap().to_string();
+    assert_eq!(proposal(&p_create), ("approved".into(), Some(made.clone())));
+    let got = ok(store::get(
+        &db::conn(),
+        who(a),
+        &json!({ "id": made }),
         today(),
     ));
-    assert!(e.contains("기억이 없어요"), "{e}");
-    let e = refused(store::link(
-        &c,
+    assert_eq!(got["layer"], "all");
+    assert_eq!(got["props"], json!({ "repo": "x" }));
+    let why = got["history"][0]["reason"].as_str().unwrap();
+    assert!(
+        why.contains(&p_create) && why.contains("bob") && why.contains("모두에게 맞는 규칙"),
+        "{why}"
+    );
+    let e = refused(store::approve(&db::conn(), boss, &p_create, None, today()));
+    assert!(e.contains("이미 끝난 제안"), "{e}");
+
+    // 고치기 제안: rev 는 제안 때 보고, 바뀐 것이 없으면 제안하지 않는다
+    let before = entry(&all_house);
+    let e = changed(store::write(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "rev": 9, "title": "바꾼 제목" }),
+        today(),
+    ));
+    assert!(e.contains("아무것도 제안하지 않았어요"), "{e}");
+    let v = ok(store::write(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "rev": 1, "title": before.2 }),
+        today(),
+    ));
+    assert!(v.get("proposal").is_none(), "{v}");
+    let v = ok(store::write(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "rev": 1, "title": "계층시험 밥이 고친 안의 규칙", "add_keys": ["밥"] }),
+        today(),
+    ));
+    let p_update = v["proposal"].as_str().unwrap().to_string();
+    assert_eq!(entry(&all_house), before);
+    // 그사이 주인이 고치면 승인은 지금 rev 를 받아야 한다
+    ok(store::write(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": all_house, "rev": 1, "title": "계층시험 주인이 고친 안의 규칙" }),
+        today(),
+    ));
+    let e = changed(store::approve(&db::conn(), boss, &p_update, None, today()));
+    assert!(e.contains("제안 때 rev 1, 지금 2"), "{e}");
+    assert_eq!(proposal(&p_update).0, "pending");
+    ok(store::approve(
+        &db::conn(),
+        boss,
+        &p_update,
+        Some(2),
+        today(),
+    ));
+    let now = entry(&all_house);
+    assert_eq!((now.0, now.2.as_str()), (3, "계층시험 밥이 고친 안의 규칙"));
+    let got = ok(store::get(
+        &db::conn(),
+        who(a),
+        &json!({ "id": all_house }),
+        today(),
+    ));
+    assert!(got["keys"].as_array().unwrap().contains(&json!("밥")));
+
+    // 반려는 주인만, 사유가 있어야 한다. 철회는 제안한 계정만
+    let v = ok(store::write(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "rev": 3, "title": "계층시험 반려될 제목" }),
+        today(),
+    ));
+    let p_reject = v["proposal"].as_str().unwrap().to_string();
+    let e = refused(store::reject(&db::conn(), a, &p_reject, "아님"));
+    assert!(e.contains("제안이 없어요"), "{e}");
+    let e = refused(store::reject(&db::conn(), boss, &p_reject, " "));
+    assert!(e.contains("반려 사유"), "{e}");
+    ok(store::reject(
+        &db::conn(),
+        boss,
+        &p_reject,
+        "전체에는 맞지 않아요",
+    ));
+    assert_eq!(proposal(&p_reject).0, "rejected");
+    let e = refused(store::approve(&db::conn(), boss, &p_reject, None, today()));
+    assert!(e.contains("이미 끝난 제안"), "{e}");
+    let v = ok(store::write(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "rev": 3, "title": "계층시험 거둘 제목" }),
+        today(),
+    ));
+    let p_withdraw = v["proposal"].as_str().unwrap().to_string();
+    let e = refused(store::withdraw(&db::conn(), a, &p_withdraw));
+    assert!(e.contains("제안이 없어요"), "{e}");
+    let e = refused(store::withdraw(&db::conn(), boss, &p_withdraw));
+    assert!(e.contains("제안이 없어요"), "{e}");
+    ok(store::withdraw(&db::conn(), b, &p_withdraw));
+    assert_eq!(proposal(&p_withdraw).0, "withdrawn");
+    assert_eq!(entry(&all_house).0, 3);
+
+    // 다른 계정의 내리기는 그 계정에서 끄기 제안이 된다. 같은 제안은 하나만 기다린다
+    let v = ok(store::retire(
+        &db::conn(),
+        who(b),
+        &json!({ "id": direct, "reason": "이 계정에는 맞지 않음", "superseded_by": bob_own }),
+        today(),
+    ));
+    let p_off = v["proposal"].as_str().unwrap().to_string();
+    assert_eq!(v["action"], "off");
+    assert!(
+        v["note"]
+            .as_str()
+            .unwrap()
+            .contains("대체 관계는 만들지 않았어요"),
+        "{v}"
+    );
+    let payload: Value = serde_json::from_str(
+        db::text(
+            &db::get(
+                &db::conn(),
+                "SELECT payload FROM pv_proposals WHERE id = ?",
+                params![&p_off],
+            )
+            .unwrap()
+            .unwrap(),
+            "payload",
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        payload,
+        json!({ "id": direct, "reason": "이 계정에는 맞지 않음" })
+    );
+    let v = ok(store::retire(
+        &db::conn(),
+        who(b),
+        &json!({ "id": direct, "reason": "다시" }),
+        today(),
+    ));
+    assert_eq!(v["proposal"], p_off.as_str());
+    assert!(v["note"].as_str().unwrap().contains("이미 기다리고"), "{v}");
+    assert!(can_get(b, &direct));
+    ok(store::approve(&db::conn(), boss, &p_off, None, today()));
+    assert!(!can_get(b, &direct));
+    assert!(can_get(a, &direct) && can_get(boss, &direct));
+    assert_eq!(entry(&direct).1, "valid");
+
+    // 관계: 개인에서 전체로는 누구나, 전체에서 나가는 것은 주인만. 기한과 지우기는 주인만
+    let v = ok(store::link(
+        &db::conn(),
         who(b),
         &json!({ "add": [{ "rel": "related", "from": bob_own, "to": all_house }] }),
         today(),
     ));
-    assert!(e.contains("기억이 없어요"), "{e}");
-    drop(c);
-    assert_eq!(entry(&all_house), before);
-    let c = db::conn();
-    let hist = db::get(
-        &c,
-        "SELECT COUNT(*) AS n FROM pv_history WHERE entry_id = ? OR user_id = ?",
-        params![&all_house, b],
+    assert_eq!(v["added"], 1);
+    let e = refused(store::link(
+        &db::conn(),
+        who(b),
+        &json!({ "add": [{ "rel": "related", "from": all_house, "to": bob_own }] }),
+        today(),
+    ));
+    assert!(e.contains("주인 계정만 관계의 from"), "{e}");
+    // 주인 쪽에서 보면 남의 개인 기억과 이은 관계는 보이지 않는다
+    let got = ok(store::get(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": all_house }),
+        today(),
+    ));
+    assert!(!got["links"].to_string().contains(&bob_own), "{got}");
+    let got = ok(store::get(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house }),
+        today(),
+    ));
+    assert!(got["links"].to_string().contains(&bob_own), "{got}");
+    ok(store::link(
+        &db::conn(),
+        who(b),
+        &json!({ "close": [{ "rel": "related", "from": bob_own, "to": all_house }] }),
+        today(),
+    ));
+    let e = refused(store::extend(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "reason": "시험" }),
+        today(),
+    ));
+    assert!(e.contains("주인 계정만 기한을"), "{e}");
+    let e = refused(store::forget(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_house, "reason": "시험" }),
+    ));
+    assert!(e.contains("주인 계정만 지울"), "{e}");
+
+    // 백업에 끈 목록과 제안이 제안한 계정 폴더로 나간다
+    let files = store::export(&db::conn()).ok().unwrap();
+    let dir_b = format!("u{b}");
+    assert!(files[&format!("{dir_b}/off.jsonl")].contains(&direct));
+    let props = &files[&format!("{dir_b}/proposals.jsonl")];
+    assert_eq!(props.lines().count(), 6, "{props}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn store_due(days: i64) -> String {
+    (today() + chrono::Duration::days(days))
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+fn count(sql: &str) -> i64 {
+    db::get(&db::conn(), sql, params![])
+        .unwrap()
+        .and_then(|r| db::int(&r, "n"))
+        .unwrap()
+}
+
+/// 제안의 상태와 승인으로 만든 기억
+fn proposal(pid: &str) -> (String, Option<String>) {
+    let r = db::get(
+        &db::conn(),
+        "SELECT status, result_id FROM pv_proposals WHERE id = ?",
+        params![pid],
     )
     .unwrap()
     .unwrap();
-    // 전체 기억을 만든 줄과 밥이 자기 규칙을 만든 줄뿐이다
-    assert_eq!(db::int(&hist, "n"), Some(2));
-    drop(c);
+    (
+        db::text(&r, "status").unwrap().to_string(),
+        db::text(&r, "result_id").map(String::from),
+    )
+}
 
-    // 주인은 그대로 고친다
-    ok(store::write(
-        &db::conn(),
-        who(boss),
-        &json!({ "id": all_house, "rev": 1, "title": "계층시험 전체 안의 규칙 고침" }),
-        today(),
-    ));
-    assert_eq!(entry(&all_house).0, 2);
-    let _ = std::fs::remove_dir_all(&dir);
+fn changed(r: store::Result<Value>) -> String {
+    match r {
+        Err(Error::Changed(m, _)) => m,
+        Ok(v) => panic!("성공하면 안 된다: {v}"),
+        Err(_) => panic!("바뀌었다는 거절이어야 한다"),
+    }
 }

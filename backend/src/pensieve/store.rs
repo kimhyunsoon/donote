@@ -1,5 +1,6 @@
-//! 기억, 관계, 이력, 읽은 지점의 저장과 질의. 읽기는 `visible` 로 그 계정의 개인 기억과
-//! 끄지 않은 전체 기억을 보고, 고치기는 그 계정이 주인인 기억만 한다.
+//! 기억, 관계, 이력, 읽은 지점, 전체 기억 제안의 저장과 질의. 읽기는 `visible` 로 그 계정의 개인 기억과
+//! 끄지 않은 전체 기억을 보고, 고치기는 그 계정이 주인인 기억만 한다. 주인이 아닌 계정의 전체 기억
+//! 쓰기와 내리기는 제안으로 쌓이고 주인이 승인해야 반영된다.
 //! 보이지 않거나 고칠 수 없는 id 는 없는 id 와 같은 문장으로 거절한다
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -172,6 +173,33 @@ fn layer(row: &Row) -> &str {
         "" => LAYER_PERSONAL,
         x => x,
     }
+}
+
+/// 전체 규칙의 검토 기한(일)
+const LAYER_RULE_DAYS: u64 = 365;
+const NO_OWNER: &str = "전체 계층의 주인이 정해지지 않아 전체 기억을 쓸 수 없어요. props.layer 없이 이 계정의 기억으로 써 주세요";
+pub const PROPOSAL_PENDING: &str = "pending";
+pub const PROPOSAL_APPROVED: &str = "approved";
+pub const PROPOSAL_REJECTED: &str = "rejected";
+pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
+
+/// 전체 계층의 주인
+fn layer_owner(c: &Connection) -> Result<Option<i64>> {
+    Ok(db::get(
+        c,
+        "SELECT owner_id FROM pv_layers WHERE id = ?",
+        params![LAYER_ALL],
+    )?
+    .and_then(|r| db::int(&r, "owner_id")))
+}
+
+/// 고칠 수 있는 기억. 보이지만 주인이 아니면(전체 기억) `why` 로 거절한다
+fn need_write(c: &Connection, user: i64, id: &str, why: &str) -> Result<Row> {
+    let row = need(c, user, id)?;
+    if owner_of(&row) != user {
+        return Err(bad(format!("{id} 는 전체 기억이라 {why}")));
+    }
+    Ok(row)
 }
 
 /// 전체 계층의 주인을 정한다. 이미 정했으면 그대로 두고, 그 이름의 계정이 아직 없으면 건너뛴다
@@ -482,56 +510,46 @@ fn json_text<T: serde::Serialize>(v: &T) -> String {
 
 /// 새로 쓰기(`id` 없음) 또는 고치기(`id` 와 `rev`). 받은 칸만 바뀐다
 pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
-    let merged = appended(c, who.user, args)?;
-    let args = merged.as_ref().unwrap_or(args);
-    let p = patch_of(args, today)?;
-    let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
-    let link_items = link_list(args.get("links"), "links")?;
-    if let Some(b) = &p.body {
-        check_memories(c, who.user, b)?;
-    }
-    let tx = c.unchecked_transaction()?;
-    let created = matches!(args.get("id"), None | Some(Value::Null));
-    let (id, rev) = match args.get("id") {
+    let (args, want) = layer_arg(args)?;
+    let args = &args;
+    match args.get("id") {
         None | Some(Value::Null) => {
-            let id = create(&tx, who, p, reason.as_deref(), today)?;
-            (id, 1)
-        }
-        Some(_) => {
-            let id = id_arg(args, "id")?.to_string();
-            let rev = update(&tx, who, &id, args, p, reason.as_deref(), today)?;
-            (id, rev)
-        }
-    };
-    let specs = specs(&link_items, Some(&id))?;
-    let mut changed: Vec<String> = vec![id.clone()];
-    let mut linked = 0;
-    for sp in &specs {
-        if add_link(&tx, who, sp, reason.as_deref(), today)? {
-            linked += 1;
-            for e in [&sp.src, &sp.dst] {
-                if !changed.contains(e) {
-                    changed.push(e.clone());
+            if want == Some(LAYER_ALL) {
+                let owner = layer_owner(c)?;
+                if owner != Some(who.user) {
+                    return propose_write(c, who, owner, None, args, today);
                 }
             }
         }
+        Some(_) => {
+            let row = need(c, who.user, id_arg(args, "id")?)?;
+            if want.is_some_and(|l| l != layer(&row)) {
+                return Err(bad(format!(
+                    "layer 는 바꿀 수 없어요({}). 새 계층으로 새로 쓰고 이것은 pensieve_retire 로 내려 주세요",
+                    layer(&row)
+                )));
+            }
+            if owner_of(&row) != who.user {
+                return propose_write(c, who, Some(owner_of(&row)), Some(&row), args, today);
+            }
+        }
     }
+    let layer = want.unwrap_or(LAYER_PERSONAL);
+    let tx = c.unchecked_transaction()?;
+    let done = apply(&tx, who, args, layer, today)?;
     tx.commit()?;
+    let id = done.id;
     let row = need_own(c, who.user, &id)?;
     let mut out = json!({
         "id": id,
-        "rev": rev,
+        "rev": done.rev,
         "status": status(&row, today),
         "review_due": s(&row, "review_due"),
-        "links_added": linked,
-        "changed": changed,
+        "links_added": done.linked,
+        "changed": done.changed,
     });
-    if created {
-        let scope: Vec<&str> = specs
-            .iter()
-            .filter(|sp| sp.rel == "applies_to" && sp.src == id)
-            .map(|sp| sp.dst.as_str())
-            .collect();
+    if done.created {
+        let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
         let near = similar(c, who.user, &row, &scope, today)?;
         if !near.is_empty() {
             out["similar"] = json!(near);
@@ -546,6 +564,397 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
         }
     }
     Ok(out)
+}
+
+/// `props.layer` 를 꺼낸 인자와 그 값. props 에는 남기지 않고, layer 만 있던 props 는 없앤다
+fn layer_arg(args: &Value) -> Result<(Value, Option<&'static str>)> {
+    let mut out = args.clone();
+    let Some(Value::Object(props)) = out.get_mut("props") else {
+        return Ok((out, None));
+    };
+    let Some(v) = props.remove("layer") else {
+        return Ok((out, None));
+    };
+    let want = match v.as_str() {
+        Some(LAYER_ALL) => LAYER_ALL,
+        Some(LAYER_PERSONAL) => LAYER_PERSONAL,
+        _ => {
+            return Err(bad(format!(
+                "props.layer 는 {LAYER_ALL}(모든 계정이 읽는 전체 기억)나 {LAYER_PERSONAL}(이 계정만) 중 하나예요"
+            )));
+        }
+    };
+    if props.is_empty()
+        && let Some(m) = out.as_object_mut()
+    {
+        m.remove("props");
+    }
+    Ok((out, Some(want)))
+}
+
+/// 쓰기 하나의 결과
+struct Applied {
+    id: String,
+    rev: i64,
+    created: bool,
+    linked: usize,
+    changed: Vec<String>,
+    /// 새 기억이 applies_to 로 잇는 프로젝트
+    scope: Vec<String>,
+}
+
+/// 쓰기 본체. 받은 트랜잭션 안에서 하고 끝내지는 않는다(제안의 시험 쓰기는 되돌린다)
+fn apply(c: &Connection, who: Who, args: &Value, layer: &str, today: NaiveDate) -> Result<Applied> {
+    let merged = appended(c, who.user, args)?;
+    let args = merged.as_ref().unwrap_or(args);
+    let p = patch_of(args, today)?;
+    let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
+    let link_items = link_list(args.get("links"), "links")?;
+    if let Some(b) = &p.body {
+        check_memories(c, who.user, b)?;
+    }
+    let created = matches!(args.get("id"), None | Some(Value::Null));
+    let (id, rev) = if created {
+        (create(c, who, p, layer, reason.as_deref(), today)?, 1)
+    } else {
+        let id = id_arg(args, "id")?.to_string();
+        let rev = update(c, who, &id, args, p, reason.as_deref(), today)?;
+        (id, rev)
+    };
+    let specs = specs(&link_items, Some(&id))?;
+    let mut changed: Vec<String> = vec![id.clone()];
+    let mut linked = 0;
+    for sp in &specs {
+        if add_link(c, who, sp, reason.as_deref(), today)? {
+            linked += 1;
+            for e in [&sp.src, &sp.dst] {
+                if !changed.contains(e) {
+                    changed.push(e.clone());
+                }
+            }
+        }
+    }
+    let scope = specs
+        .iter()
+        .filter(|sp| sp.rel == "applies_to" && sp.src == id)
+        .map(|sp| sp.dst.clone())
+        .collect();
+    Ok(Applied {
+        id,
+        rev,
+        created,
+        linked,
+        changed,
+        scope,
+    })
+}
+
+/// 주인이 아닌 계정의 전체 기억 덧붙이기(`row` 없음)와 고치기. 승인 때와 같은 검사를 받도록
+/// 주인 계정으로 써 보고 되돌린 뒤 제안으로 쌓는다
+fn propose_write(
+    c: &Connection,
+    who: Who,
+    owner: Option<i64>,
+    row: Option<&Row>,
+    args: &Value,
+    today: NaiveDate,
+) -> Result<Value> {
+    let owner = owner.ok_or_else(|| bad(NO_OWNER))?;
+    let base_rev = match row {
+        None => None,
+        Some(r) => {
+            let id = s(r, "id");
+            if !current(r) {
+                return Err(bad(format!(
+                    "{id} 는 내린 기억이라 고칠 수 없어요. 새로 써 주세요"
+                )));
+            }
+            let Some(asked) = args.get("rev").and_then(Value::as_i64) else {
+                return Err(bad(
+                    "고칠 때는 rev 에 pensieve_get 으로 읽은 rev 를 적어 주세요",
+                ));
+            };
+            if asked != rev_of(r) {
+                return Err(Error::Changed(
+                    "그사이 바뀌었어요. 아무것도 제안하지 않았어요. 지금 내용(now)을 보고 지금 rev 로 다시 써 주세요"
+                        .into(),
+                    view(c, who.user, r, today)?,
+                ));
+            }
+            Some(asked)
+        }
+    };
+    all_only(c, who, args, row.map_or("", |r| s(r, "id")))?;
+    let tx = c.unchecked_transaction()?;
+    let owner_who = Who {
+        user: owner,
+        key: None,
+    };
+    let tried = apply(&tx, owner_who, args, LAYER_ALL, today);
+    tx.rollback()?;
+    let tried = tried?;
+    if let Some(r) = row
+        && Some(tried.rev) == base_rev
+        && tried.linked == 0
+    {
+        return Ok(json!({
+            "id": s(r, "id"),
+            "rev": tried.rev,
+            "changed": [],
+            "note": "바뀐 것이 없어 제안하지 않았어요",
+        }));
+    }
+    let action = if row.is_some() { "update" } else { "create" };
+    let pid = new_proposal(c, who, action, row.map(|r| s(r, "id")), base_rev, args)?;
+    proposed(c, owner, &pid, action, false)
+}
+
+/// 전체 기억 제안의 관계와 본문 memory 가 가리키는 기억은 제안한 계정에 보이는 전체 기억이어야 한다.
+/// `this` 는 제안이 고치는 기억(새로 쓰면 빈 글자)
+fn all_only(c: &Connection, who: Who, args: &Value, this: &str) -> Result<()> {
+    let mut ids: Vec<String> = match args.get("body") {
+        None | Some(Value::Null) => vec![],
+        Some(v) => body::parse(v).map(|b| b.memories).unwrap_or_default(),
+    };
+    for sp in specs(&link_list(args.get("links"), "links")?, Some(this))? {
+        ids.push(sp.src);
+        ids.push(sp.dst);
+    }
+    for id in ids {
+        if id == this {
+            continue;
+        }
+        let all = entry_row(c, who.user, &id)?.is_some_and(|r| layer(&r) == LAYER_ALL);
+        if !all {
+            return Err(bad(format!(
+                "{id} 는 전체 기억이 아니에요. 전체 기억은 모든 계정이 읽으므로 관계와 본문의 memory 는 전체 기억만 가리킬 수 있어요"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// 주인이 아닌 계정의 전체 기억 내리기는 그 계정에서 끄기 제안이 된다
+fn propose_off(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Value> {
+    let id = s(row, "id");
+    let owner = owner_of(row);
+    if !current(row) {
+        return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
+    }
+    if let Some(p) = db::get(
+        c,
+        "SELECT id FROM pv_proposals WHERE user_id = ? AND entry_id = ? AND action = 'off' AND status = ?",
+        params![who.user, id, PROPOSAL_PENDING],
+    )? {
+        return proposed(c, owner, s(&p, "id"), "off", true);
+    }
+    // 끄기는 대상과 이유만 남긴다. 이유는 retire 에서 검사했다
+    let kept = json!({ "id": id, "reason": args.get("reason") });
+    let pid = new_proposal(c, who, "off", Some(id), Some(rev_of(row)), &kept)?;
+    let mut out = proposed(c, owner, &pid, "off", false)?;
+    if args.get("superseded_by").is_some_and(|v| !v.is_null()) {
+        out["note"] = json!(format!(
+            "{} superseded_by 는 전체 기억에 쓰지 않아요. 대체 관계는 만들지 않았어요",
+            out["note"].as_str().unwrap_or("")
+        ));
+    }
+    Ok(out)
+}
+
+fn new_proposal(
+    c: &Connection,
+    who: Who,
+    action: &str,
+    entry: Option<&str>,
+    base_rev: Option<i64>,
+    args: &Value,
+) -> Result<String> {
+    let pid = loop {
+        let id = random_id('p');
+        if db::get(
+            c,
+            "SELECT 1 AS n FROM pv_proposals WHERE id = ?",
+            params![&id],
+        )?
+        .is_none()
+        {
+            break id;
+        }
+    };
+    let reason = args.get("reason").and_then(Value::as_str);
+    db::run(
+        c,
+        "INSERT INTO pv_proposals (id, layer, user_id, key_id, action, entry_id, base_rev, payload, reason, status, created_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params![
+            &pid,
+            LAYER_ALL,
+            who.user,
+            who.key,
+            action,
+            entry,
+            base_rev,
+            args.to_string(),
+            reason,
+            PROPOSAL_PENDING,
+            now()
+        ],
+    )?;
+    Ok(pid)
+}
+
+fn username(c: &Connection, user: i64) -> Result<String> {
+    Ok(
+        db::get(c, "SELECT username FROM users WHERE id = ?", params![user])?
+            .and_then(|r| db::text(&r, "username").map(String::from))
+            .unwrap_or_default(),
+    )
+}
+
+/// 제안을 쌓은 결과. 바뀐 기억은 없다
+fn proposed(c: &Connection, owner: i64, pid: &str, action: &str, again: bool) -> Result<Value> {
+    let name = username(c, owner)?;
+    let mut note = if action == "off" {
+        format!(
+            "전체 기억이라 이 계정에서 끄기 제안으로 올렸어요. {name} 계정이 승인하면 이 계정에서만 빠지고 다른 계정에는 그대로 보여요"
+        )
+    } else {
+        format!(
+            "전체 기억이라 제안으로 올렸어요. {name} 계정이 승인하면 반영돼요. 승인 전에는 아무것도 바뀌지 않아요"
+        )
+    };
+    if again {
+        note = format!("같은 끄기 제안이 이미 기다리고 있어요. {note}");
+    }
+    Ok(json!({
+        "proposal": pid,
+        "status": PROPOSAL_PENDING,
+        "action": action,
+        "changed": [],
+        "note": note,
+    }))
+}
+
+fn proposal_row(c: &Connection, pid: &str) -> Result<Option<Row>> {
+    Ok(db::get(
+        c,
+        "SELECT * FROM pv_proposals WHERE id = ?",
+        params![pid],
+    )?)
+}
+
+fn no_proposal(pid: &str) -> Error {
+    bad(format!("{pid} 제안이 없어요"))
+}
+
+/// 기다리는 제안. `owner` 면 그 계층의 주인만, 아니면 제안한 계정만 본다
+fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool) -> Result<Row> {
+    let p = proposal_row(c, pid)?.ok_or_else(|| no_proposal(pid))?;
+    let allowed = if owner {
+        s(&p, "layer") == LAYER_ALL && layer_owner(c)? == Some(user)
+    } else {
+        db::int(&p, "user_id") == Some(user)
+    };
+    if !allowed {
+        return Err(no_proposal(pid));
+    }
+    if s(&p, "status") != PROPOSAL_PENDING {
+        return Err(bad(format!(
+            "{pid} 는 이미 끝난 제안이에요({})",
+            s(&p, "status")
+        )));
+    }
+    Ok(p)
+}
+
+/// 주인이 제안을 반영한다. 고치기 제안은 그 뒤 기억이 바뀌었으면 지금 rev 를 `rev` 로 받아야 반영한다
+pub fn approve(
+    c: &Connection,
+    user: i64,
+    pid: &str,
+    rev: Option<i64>,
+    today: NaiveDate,
+) -> Result<Value> {
+    let p = pending_for(c, user, pid, true)?;
+    let by = db::int(&p, "user_id").unwrap_or(0);
+    let mark = format!("제안 {pid}({})", username(c, by)?);
+    let mut args = parsed(&p, "payload");
+    let reason = match args.get("reason").and_then(Value::as_str) {
+        Some(r) => format!("{mark}: {r}"),
+        None => mark,
+    };
+    let reason = cut(&reason, fields::REASON_LEN - 3);
+    let owner = Who { user, key: None };
+    let tx = c.unchecked_transaction()?;
+    let action = s(&p, "action");
+    let result = match action {
+        "create" | "update" => {
+            if action == "update" {
+                let id = s(&p, "entry_id");
+                let row = need_own(&tx, user, id)?;
+                if !current(&row) {
+                    return Err(bad(format!(
+                        "{id} 는 내린 기억이라 반영할 수 없어요. 반려해 주세요"
+                    )));
+                }
+                let now_rev = rev_of(&row);
+                if db::int(&p, "base_rev") != Some(now_rev) && rev != Some(now_rev) {
+                    return Err(Error::Changed(
+                        format!(
+                            "제안한 뒤에 {id} 가 바뀌었어요(제안 때 rev {}, 지금 {now_rev}). 지금 내용(now)과 다시 견주고 지금 rev 로 승인해 주세요",
+                            db::int(&p, "base_rev").unwrap_or(0)
+                        ),
+                        view(c, user, &row, today)?,
+                    ));
+                }
+                args["rev"] = json!(now_rev);
+            }
+            args["reason"] = json!(reason);
+            Some(apply(&tx, owner, &args, LAYER_ALL, today)?.id)
+        }
+        _ => {
+            let id = s(&p, "entry_id");
+            need_own(&tx, user, id)?;
+            db::run(
+                &tx,
+                "INSERT INTO pv_off (user_id, entry_id, proposal, at) VALUES (?, ?, ?, ?) \
+                 ON CONFLICT (user_id, entry_id) DO NOTHING",
+                params![by, id, pid, now()],
+            )?;
+            None
+        }
+    };
+    db::run(
+        &tx,
+        "UPDATE pv_proposals SET status = ?, decided_at = ?, result_id = ? WHERE id = ?",
+        params![PROPOSAL_APPROVED, now(), result.clone(), pid],
+    )?;
+    tx.commit()?;
+    Ok(json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result }))
+}
+
+/// 주인이 제안을 반려한다. 사유는 제안한 계정에 간다
+pub fn reject(c: &Connection, user: i64, pid: &str, note: &str) -> Result<Value> {
+    pending_for(c, user, pid, true)?;
+    let note = fields::reason(Some(&json!(note)), true)
+        .map_err(|e| bad(e.replace("reason", "반려 사유")))?;
+    db::run(
+        c,
+        "UPDATE pv_proposals SET status = ?, decided_at = ?, decided_note = ? WHERE id = ?",
+        params![PROPOSAL_REJECTED, now(), note, pid],
+    )?;
+    Ok(json!({ "proposal": pid, "status": PROPOSAL_REJECTED }))
+}
+
+/// 제안한 계정이 기다리는 제안을 거둔다
+pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
+    pending_for(c, user, pid, false)?;
+    db::run(
+        c,
+        "UPDATE pv_proposals SET status = ?, decided_at = ? WHERE id = ?",
+        params![PROPOSAL_WITHDRAWN, now(), pid],
+    )?;
+    Ok(json!({ "proposal": pid, "status": PROPOSAL_WITHDRAWN }))
 }
 
 /// 새 규칙과 비슷한 것 가운데 적용 프로젝트가 다른 basis user 규칙이 있는지
@@ -687,6 +1096,7 @@ fn create(
     c: &Connection,
     who: Who,
     p: Patch,
+    layer: &str,
     reason: Option<&str>,
     today: NaiveDate,
 ) -> Result<String> {
@@ -720,15 +1130,19 @@ fn create(
     let blocks = p.body.map(|b| b.blocks).unwrap_or_default();
     check_kind(&kind, sub.as_deref(), blocks.is_empty())?;
     check_must(sub.as_deref(), p.basis.as_deref().unwrap_or_default())?;
-    let due = p
-        .review_due
-        .unwrap_or_else(|| after_days(today, review_days(&kind)));
+    // 전체 규칙은 모든 계정의 기본 규칙이라 안의 규칙처럼 1년마다 본다
+    let days = if layer == LAYER_ALL && kind == "rule" {
+        LAYER_RULE_DAYS
+    } else {
+        review_days(&kind)
+    };
+    let due = p.review_due.unwrap_or_else(|| after_days(today, days));
     let id = fresh_id(c)?;
     let at = now();
     db::run(
         c,
-        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?)",
+        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at, layer) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?, ?)",
         params![
             &id,
             who.user,
@@ -744,7 +1158,8 @@ fn create(
             json_text(&p.props.unwrap_or_default()),
             due,
             &at,
-            &at
+            &at,
+            layer
         ],
     )?;
     history_add(c, who, &id, 1, "create", None, reason)?;
@@ -942,6 +1357,9 @@ fn specs(items: &[Value], this: Option<&str>) -> Result<Vec<Spec>> {
     Ok(out)
 }
 
+/// 관계의 출발 쪽은 고칠 수 있는 기억이어야 한다. 개인 기억에서 전체 기억으로는 누구나 잇는다
+const LINK_FROM: &str = "주인 계정만 관계의 from 으로 쓸 수 있어요. 개인 기억에서 전체 기억으로는 이을 수 있어요(from 에 개인 기억, to 에 전체 기억)";
+
 /// 관계를 더한다. 이미 같은 것이 열려 있으면 false
 fn add_link(
     c: &Connection,
@@ -958,8 +1376,8 @@ fn add_link(
     if sp.src == sp.dst {
         return Err(bad(format!("{} 를 자기 자신과 이을 수 없어요", sp.src)));
     }
-    let a = need_own(c, who.user, &sp.src)?;
-    let b = need_own(c, who.user, &sp.dst)?;
+    let a = need_write(c, who.user, &sp.src, LINK_FROM)?;
+    let b = need(c, who.user, &sp.dst)?;
     for r in [&a, &b] {
         if !current(r) {
             return Err(bad(format!(
@@ -1036,8 +1454,8 @@ pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<
         }
     }
     for (i, sp) in close.iter().enumerate() {
-        need_own(&tx, who.user, &sp.src)?;
-        need_own(&tx, who.user, &sp.dst)?;
+        need_write(&tx, who.user, &sp.src, LINK_FROM)?;
+        need(&tx, who.user, &sp.dst)?;
         let n = db::run(
             &tx,
             "UPDATE pv_links SET retired_at = ? WHERE src = ? AND dst = ? AND rel = ? AND retired_at IS NULL",
@@ -1087,6 +1505,10 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         Some(Value::String(x)) => Some(x.clone()),
         Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
     };
+    let seen = need(c, who.user, &id)?;
+    if owner_of(&seen) != who.user {
+        return propose_off(c, who, &seen, args);
+    }
     let tx = c.unchecked_transaction()?;
     let row = need_own(&tx, who.user, &id)?;
     if !current(&row) {
@@ -1146,7 +1568,7 @@ pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need_own(&tx, who.user, &id)?;
+    let row = need_write(&tx, who.user, &id, "주인 계정만 기한을 늘릴 수 있어요")?;
     if !current(&row) {
         return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
     }
@@ -1178,7 +1600,7 @@ pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need_own(&tx, who.user, &id)?;
+    let row = need_write(&tx, who.user, &id, "주인 계정만 지울 수 있어요")?;
     if current(&row) {
         return Err(bad(format!(
             "{id} 는 아직 내리지 않은 기억이에요. pensieve_forget 은 내린 기억에만 써요. \
@@ -2256,7 +2678,14 @@ pub fn setup(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                     },
                     "review_due": after_days(today, SETUP_DUE_DAYS),
                 });
-                let id = create(&tx, who, patch_of(&entry, today)?, Some(&reason), today)?;
+                let id = create(
+                    &tx,
+                    who,
+                    patch_of(&entry, today)?,
+                    LAYER_PERSONAL,
+                    Some(&reason),
+                    today,
+                )?;
                 created.push(json!({ "key": key, "id": id }));
             }
             set_setup_state(&tx, who.user, SETUP_DONE)?;
@@ -2278,7 +2707,7 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
     let lines = |rows: Vec<Value>| -> String { rows.iter().map(|r| format!("{r}\n")).collect() };
     let users = db::all(
         c,
-        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup) ORDER BY user_id",
+        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup UNION SELECT user_id FROM pv_off UNION SELECT user_id FROM pv_proposals) ORDER BY user_id",
         params![],
     )?;
     for u in users {
@@ -2307,6 +2736,16 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
         let setup = db::all(
             c,
             "SELECT state, at FROM pv_setup WHERE user_id = ?",
+            params![user],
+        )?;
+        let off = db::all(
+            c,
+            "SELECT entry_id, proposal, at FROM pv_off WHERE user_id = ? ORDER BY entry_id",
+            params![user],
+        )?;
+        let proposals = db::all(
+            c,
+            "SELECT * FROM pv_proposals WHERE user_id = ? ORDER BY created_at, id",
             params![user],
         )?;
         let files = [
@@ -2339,6 +2778,18 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
             ),
             ("cursors", cursors.into_iter().map(Value::Object).collect()),
             ("setup", setup.into_iter().map(Value::Object).collect()),
+            ("off", off.into_iter().map(Value::Object).collect()),
+            (
+                "proposals",
+                proposals
+                    .into_iter()
+                    .map(|mut p| {
+                        let v = parsed(&p, "payload");
+                        p.insert("payload".into(), v);
+                        Value::Object(p)
+                    })
+                    .collect(),
+            ),
         ];
         for (name, rows) in files {
             if !rows.is_empty() {

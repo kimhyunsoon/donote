@@ -15,7 +15,7 @@ const KEY_LEN: usize = 30;
 const TITLE_LEN: usize = 80;
 const MAX_SOURCES: usize = 20;
 const NOTE_LEN: usize = 200;
-const REASON_LEN: usize = 1000;
+pub const REASON_LEN: usize = 1000;
 const PROPS_BYTES: usize = 4 * 1024;
 
 #[derive(Default)]
