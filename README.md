@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/donote-mark.svg" width="88" alt="두노트">
-</p>
-
 <h1 align="center">두노트</h1>
 
 <p align="center">
@@ -149,4 +145,8 @@ cd frontend && pnpm build     # svelte-check 포함
 | `frontend/` | Svelte 5. 화면(PC 와 모바일), 편집기, 서비스 워커 |
 | `desktop/` | Tauri 2. 트레이, 알림, 윈도우 자동 업데이트 |
 | `deploy/` | docker compose, 배포 스크립트 |
-| `assets/` | 로고, 아이콘, README 이미지 |
+| `assets/` | 아이콘 원본, README 이미지 |
+
+## 라이선스
+
+[MIT](LICENSE). 함께 들어 있는 글꼴과 이모지 같은 외부 자료는 각자의 라이선스를 따른다(`frontend/public/licenses/`).
