@@ -134,6 +134,7 @@
       {#if pages.page !== null && pages.editor !== null}<PageMenu id={view.id} wide={viewport.roomy} float />{/if}
     {:else}
       <a class="brand" href={href({ name: 'home' })} aria-label="donote 홈"><Logo size={24} /></a>
+      <a class="mind" class:here={view.name === 'pensieve' || view.name === 'memory'} href={href({ name: 'pensieve' })} aria-label="Pensieve" title="Pensieve"><Icon name="brain" size={22} /></a>
       <span class="grow"></span>
       {@render me()}
     {/if}
@@ -209,10 +210,12 @@
     header { padding-top: calc(18px + env(safe-area-inset-top)); }
     main { padding-top: calc(94px + env(safe-area-inset-top)); scroll-padding-top: calc(78px + env(safe-area-inset-top)); }
   }
-  .brand, .me { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
+  .brand, .mind, .me { border: 1px solid var(--line); background: color-mix(in srgb, var(--raise) 84%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: var(--shadow); }
   .brand { display: flex; align-items: center; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; }
-  .me { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
-  .me:active { transform: scale(var(--press)); }
+  .mind, .me { display: grid; place-items: center; flex-shrink: 0; width: 44px; height: 44px; border-radius: 50%; }
+  .mind { color: var(--ink); }
+  .mind.here { background: var(--sel); }
+  .mind:active, .me:active { transform: scale(var(--press)); }
   main {
     flex: 1;
     min-height: 0;

@@ -1,6 +1,5 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import PensieveGroup from '../shell/pensieve/PensieveGroup.svelte';
   import PageTree from '../shell/tree/PageTree.svelte';
   import Sheet from './Sheet.svelte';
 
@@ -34,11 +33,10 @@
 </script>
 
 <Sheet bind:this={sheet} title="페이지" fill {onclosing} onclosed={closed}>
-  <div class="pane" bind:this={pane}><PageTree drag {away} /><div class="mind"><PensieveGroup {away} /></div></div>
+  <div class="pane" bind:this={pane}><PageTree drag {away} /></div>
 </Sheet>
 
 <style>
-  .mind { margin: 16px -8px 0; }
   .pane {
     flex: 1 1 auto;
     min-height: min(50dvh, 100%);

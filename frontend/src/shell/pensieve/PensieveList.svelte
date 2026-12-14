@@ -61,13 +61,11 @@
       {/each}
     </div>
 
-    <div class="row">
-      {#if pensieve.due}
-        <button type="button" class="chip" onclick={() => pensieve.filter({ due: false })}>기한 지난 것만<Icon name="x" size={14} /></button>
-      {:else}
-        <span class="sub">{#if pensieve.overdue > 0 && tab !== 'retired'}<button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button>{/if}</span>
-      {/if}
-    </div>
+    {#if pensieve.due}
+      <div class="row"><button type="button" class="chip" onclick={() => pensieve.filter({ due: false })}>기한 지난 것만<Icon name="x" size={14} /></button></div>
+    {:else if pensieve.overdue > 0 && tab !== 'retired'}
+      <div class="row"><button type="button" class="link-like" onclick={() => pensieve.filter({ due: true })}>기한 지남 {pensieve.overdue}</button></div>
+    {/if}
 
     {#if pensieve.listState === 'error'}
       <div class="note" in:fade>
@@ -115,7 +113,7 @@
   .small { font-size: var(--fs-small); }
   .link-like { min-height: 32px; color: var(--danger); font-size: var(--fs-small); font-weight: 500; }
   .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border-radius: 999px; background: var(--sel); font-size: var(--fs-small); }
-  .list { margin: 4px 0 0; padding: 0; list-style: none; }
+  .list { margin: 10px 0 0; padding: 0; list-style: none; }
   .list a { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; margin: 0 -10px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
   .list li + li a { border-top: 1px solid var(--line); border-radius: 0; }
   .title { font-weight: 500; overflow-wrap: anywhere; }
