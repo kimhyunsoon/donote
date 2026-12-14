@@ -56,13 +56,13 @@ fn link_rules() {
     let ok = [
         ("uses", ("project", ""), ("tech", "stack")),
         ("has_pattern", ("project", ""), ("tech", "pattern")),
-        ("matches", ("alert", "open"), ("tech", "pattern")),
-        ("found_in", ("alert", "open"), ("project", "")),
-        ("affects", ("alert", "closed"), ("project", "")),
+        ("matches", ("chore", ""), ("tech", "pattern")),
+        ("found_in", ("chore", ""), ("project", "")),
+        ("affects", ("chore", ""), ("project", "")),
         ("follows", ("project", ""), ("rule", "must")),
         ("applies_to", ("case", "fix"), ("project", "")),
         ("applies_to", ("chore", ""), ("project", "")),
-        ("proposes", ("alert", "open"), ("rule", "default")),
+        ("proposes", ("chore", ""), ("rule", "default")),
         ("supersedes", ("rule", "must"), ("rule", "default")),
         ("related", ("chore", ""), ("case", "howto")),
     ];
@@ -883,9 +883,9 @@ async fn pensieve_tools() {
         "손으로 쓴 안의 규칙이 있으면 넣지 않는다: {e}"
     );
 
-    // 경보와 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
-    let alert = json!({
-        "kind": "alert", "subtype": "open", "title": "미들웨어 예외 뒤 처리기 확인 빠짐",
+    // 할 일과 영향 범위: 같은 패턴이 1순위, 같은 기술이 2순위
+    let risk = json!({
+        "kind": "chore", "title": "미들웨어 예외 뒤 처리기 확인 빠짐",
         "areas": ["dev", "ops"], "keys": ks(), "sources": conv(), "basis": "user", "security": true,
         "body": body::of_text("donote 에서 찾음"),
         "links": [
@@ -895,8 +895,8 @@ async fn pensieve_tools() {
             { "rel": "affects", "to": dogroo, "props": { "fixed": true } }
         ]
     });
-    let alert = id_of(tool(&app, w, "pensieve_write", alert).await);
-    let got = tool(&app, r, "pensieve_get", json!({ "id": alert }))
+    let risk = id_of(tool(&app, w, "pensieve_write", risk).await);
+    let got = tool(&app, r, "pensieve_get", json!({ "id": risk }))
         .await
         .unwrap();
     let affects = got["links"]
@@ -919,7 +919,7 @@ async fn pensieve_tools() {
         props.is_empty(),
         "기억의 props 가 관계 props 로 보이면 안 된다: {props:?}"
     );
-    let hit = tool(&app, r, "pensieve_impact", json!({ "id": alert }))
+    let hit = tool(&app, r, "pensieve_impact", json!({ "id": risk }))
         .await
         .unwrap();
     let ranks: Vec<(String, Value)> = hit["projects"]
@@ -945,9 +945,9 @@ async fn pensieve_tools() {
         .await
         .unwrap();
     assert_eq!(hit["projects"].as_array().unwrap().len(), 2);
-    assert_eq!(hit["alerts"][0]["id"], alert);
+    assert_eq!(hit["chores"][0]["id"], risk);
     let e = err(tool(&app, r, "pensieve_impact", json!({ "id": rule })).await);
-    assert!(e.contains("alert 나 tech"), "{e}");
+    assert!(e.contains("chore 나 tech"), "{e}");
 
     let list = tool(&app, r, "pensieve_projects", json!({})).await.unwrap();
     let p = &list["projects"][2];
@@ -955,9 +955,9 @@ async fn pensieve_tools() {
     assert_eq!(p["techs"].as_array().unwrap().len(), 3);
     assert_eq!(p["rules"][0]["id"], rule);
     assert_eq!(p["rules"][0]["rels"], json!(["applies_to"]));
-    assert_eq!(p["open_alerts"][0]["id"], alert);
+    assert_eq!(p["chores"][0]["id"], risk);
     assert_eq!(list["projects"][1]["id"], dogroo);
-    assert_eq!(list["projects"][1]["open_alerts"][0]["fixed"], true);
+    assert_eq!(list["projects"][1]["chores"][0]["fixed"], true);
 
     // 닫은 관계는 다시 열 수 있다
     tool(
@@ -1749,7 +1749,7 @@ async fn pensieve_tools() {
         .unwrap();
     assert_eq!(due["results"], json!([]));
     for (name, args) in [
-        ("pensieve_impact", json!({ "id": alert })),
+        ("pensieve_impact", json!({ "id": risk })),
         (
             "pensieve_write",
             json!({ "id": donote, "rev": 1, "title": "남이 고침" }),
@@ -1776,19 +1776,19 @@ async fn pensieve_tools() {
     }
     let their_project =
         id_of(tool(&app, tw, "pensieve_write", project("남의 것", json!({}))).await);
-    let their_alert = json!({
-        "kind": "alert", "subtype": "open", "title": "남의 경보", "areas": ["dev"],
+    let their_chore = json!({
+        "kind": "chore", "title": "남의 할 일", "areas": ["dev"],
         "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "text", "c": [{ "memory": donote }] }]
     });
-    let e = err(tool(&app, tw, "pensieve_write", their_alert.clone()).await);
+    let e = err(tool(&app, tw, "pensieve_write", their_chore.clone()).await);
     assert!(
         e.contains(&format!("memory 조각 {donote} 은 없는 기억")),
         "{e}"
     );
-    let mut their_alert = their_alert;
-    their_alert["body"] = body::of_text("x");
-    their_alert["links"] = json!([{ "rel": "found_in", "to": donote }]);
-    let e = err(tool(&app, tw, "pensieve_write", their_alert).await);
+    let mut their_chore = their_chore;
+    their_chore["body"] = body::of_text("x");
+    their_chore["links"] = json!([{ "rel": "found_in", "to": donote }]);
+    let e = err(tool(&app, tw, "pensieve_write", their_chore).await);
     assert!(e.contains("기억이 없어요"), "{e}");
     let e = err(tool(
         &app,

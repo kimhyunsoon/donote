@@ -1318,7 +1318,7 @@ fn merge(list: &mut Vec<Value>, mut b: Value, rel: &str) {
     list.push(b);
 }
 
-/// 프로젝트와 그 기술, 따르는 규칙, 열린 경보
+/// 프로젝트와 그 기술, 따르는 규칙, 할 일
 pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     let rows = entries_of_user(c, who.user)?;
     let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
@@ -1333,7 +1333,6 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
         let id = s(p, "id");
         let mut techs = vec![];
         let mut rules = vec![];
-        let mut alerts = vec![];
         let mut chores = vec![];
         for l in &links {
             let (other, out_dir) = if l.src == id {
@@ -1350,14 +1349,13 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
             let rel = l.rel.as_str();
             match (rel, out_dir) {
                 ("uses" | "has_pattern", true) => merge(&mut techs, b, rel),
-                ("applies_to", false) if s(o, "kind") == "chore" => merge(&mut chores, b, rel),
-                ("follows", true) | ("applies_to", false) => merge(&mut rules, b, rel),
-                ("found_in" | "affects", false) if subtype(o) == "open" => {
+                ("applies_to" | "found_in" | "affects", false) if s(o, "kind") == "chore" => {
                     if let Some(f) = l.props.get("fixed") {
                         b["fixed"] = f.clone();
                     }
-                    merge(&mut alerts, b, rel);
+                    merge(&mut chores, b, rel);
                 }
+                ("follows", true) | ("applies_to", false) => merge(&mut rules, b, rel),
                 _ => {}
             }
         }
@@ -1368,7 +1366,6 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
             "props": parsed(p, "props"),
             "techs": techs,
             "rules": rules,
-            "open_alerts": alerts,
             "chores": chores,
         }));
     }
@@ -1384,21 +1381,21 @@ struct Reach {
     affects: Option<Value>,
 }
 
-/// 경보나 기술이 닿는 프로젝트. 같은 패턴을 가진 곳이 먼저, 같은 기술을 쓰는 곳이 다음이다
+/// 할 일이나 기술이 닿는 프로젝트. 같은 패턴을 가진 곳이 먼저, 같은 기술을 쓰는 곳이 다음이다
 pub fn impact(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?;
     let row = need(c, who.user, id)?;
     let kind = s(&row, "kind");
-    if kind != "alert" && kind != "tech" {
+    if kind != "chore" && kind != "tech" {
         return Err(bad(format!(
-            "pensieve_impact 는 alert 나 tech 의 id 로 불러 주세요({id} 는 {kind})"
+            "pensieve_impact 는 chore 나 tech 의 id 로 불러 주세요({id} 는 {kind})"
         )));
     }
     let rows = entries_of_user(c, who.user)?;
     let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
     let links = links_of_user(c, who.user)?;
     let live = |x: &str| by_id.get(x).copied().filter(|r| current(r));
-    let techs: Vec<&Row> = if kind == "alert" {
+    let techs: Vec<&Row> = if kind == "chore" {
         links
             .iter()
             .filter(|l| l.src == id && l.rel == "matches")
@@ -1428,7 +1425,7 @@ pub fn impact(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
             e.reasons.push((rank, format!("{why}: {}", s(t, "title"))));
         }
     }
-    if kind == "alert" {
+    if kind == "chore" {
         for l in links.iter().filter(|l| l.src == id) {
             if live(&l.dst).is_none() {
                 continue;
@@ -1468,17 +1465,17 @@ pub fn impact(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         "projects": projects.into_iter().map(|p| p.2).collect::<Vec<_>>(),
     });
     if kind == "tech" {
-        let alerts: Vec<Value> = links
+        let chores: Vec<Value> = links
             .iter()
             .filter(|l| l.dst == id && l.rel == "matches")
             .filter_map(|l| live(&l.src))
             .map(|a| brief(a, today))
             .collect();
-        out["alerts"] = json!(alerts);
+        out["chores"] = json!(chores);
     }
     if techs.is_empty() {
         out["hint"] = json!(
-            "경보가 matches 로 가리키는 기술이 없어 찾을 경로가 없어요. pensieve_link 로 패턴(tech pattern)이나 기술을 이어 주세요"
+            "할 일이 matches 로 가리키는 기술이 없어 찾을 경로가 없어요. pensieve_link 로 패턴(tech pattern)이나 기술을 이어 주세요"
         );
     }
     Ok(out)
@@ -1777,19 +1774,18 @@ fn short(row: &Row, today: NaiveDate) -> Value {
     v
 }
 
-/// 프로젝트 안에서 보이는 순서: 지킬 규칙, 규칙, 열린 경보, 사례, 할 일
+/// 프로젝트 안에서 보이는 순서: 지킬 규칙, 규칙, 사례, 할 일
 fn item_rank(v: &Value) -> u8 {
     match (v["kind"].as_str(), v["subtype"].as_str()) {
         (Some("rule"), Some("must")) => 0,
         (Some("rule"), _) => 1,
-        (Some("alert"), _) => 2,
-        (Some("case"), _) => 3,
-        _ => 4,
+        (Some("case"), _) => 2,
+        _ => 3,
     }
 }
 
 /// 세션 처음에 읽을 것: 전역 규칙(applies_to 없는 규칙, 안의 규칙 빼고) 제목과 첫 줄,
-/// 작업 폴더에 맞는 프로젝트들의 규칙, 경보, 사례, 할 일 제목, 기한 지난 개수
+/// 작업 폴더에 맞는 프로젝트들의 규칙, 사례, 할 일 제목, 기한 지난 개수
 pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> Result<Value> {
     let rows = entries_of_user(c, who.user)?;
     let links = links_of_user(c, who.user)?;
@@ -1861,9 +1857,6 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
                 let Some(o) = by_id.get(other.as_str()).filter(|o| current(o)) else {
                     continue;
                 };
-                if s(o, "kind") == "alert" && subtype(o) != "open" {
-                    continue;
-                }
                 if items.iter().any(|x| x["id"] == s(o, "id")) {
                     continue;
                 }
@@ -1931,7 +1924,7 @@ fn mark(v: &Value) -> String {
     format!("[{m}{tail}]")
 }
 
-/// 시작 훅이 그대로 내는 글. 넘치면 사례와 할 일, 그다음 default 규칙과 경보 줄을 뺀다
+/// 시작 훅이 그대로 내는 글. 넘치면 사례와 할 일, 그다음 default 규칙 줄을 뺀다
 pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: NaiveDate) -> String {
     // (뺄 순서, 줄). 0 은 빼지 않는다
     let mut lines: Vec<(u8, String)> = vec![
@@ -2012,7 +2005,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         for it in p["items"].as_array().into_iter().flatten() {
             let level = match item_rank(it) {
                 0 => 0,
-                1 | 2 => 1,
+                1 => 1,
                 _ => 2,
             };
             lines.push((

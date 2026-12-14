@@ -330,7 +330,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_guide",
                 "Pensieve 안내",
-                "Pensieve 의 기억 모델, 읽는 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue), 개선 후보 개수(improve, key pensieve-개선)와 겪은 날이 사흘 이상인 후보(improve_ripe), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(rejected), 처음 설정 전 계정이면 그 제안(setup). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 경보, 사례, 할 일(projects)도 준다. 쓰기 전에는 topic 을 write 로 한 번 불러 칸, 본문 형식, 관계와 쓰기 쪽 안의 규칙을 읽는다.",
+                "Pensieve 의 기억 모델, 읽는 도구 쓰는 법과 함께 사용자가 정한 Pensieve 안의 규칙(rules), 모든 전역 규칙의 제목과 첫 줄(global, must 먼저), 기한 지난 개수(overdue), 개선 후보 개수(improve, key pensieve-개선)와 겪은 날이 사흘 이상인 후보(improve_ripe), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(rejected), 처음 설정 전 계정이면 그 제안(setup). 대화를 시작하면 한 번 읽고 rules 와 global 을 따른다. cwd 를 적으면 그 작업 폴더에 맞는 프로젝트의 규칙, 사례, 할 일(projects)도 준다. 쓰기 전에는 topic 을 write 로 한 번 불러 칸, 본문 형식, 관계와 쓰기 쪽 안의 규칙을 읽는다.",
                 json!({
                     "cwd": { "type": "string", "description": "작업 폴더. 홈은 ~ 로 적는다(예: ~/workspace/donote)" },
                     "brief": { "type": "boolean", "description": "true 면 안내 전문 대신 시작 묶음 글(text) 하나만 준다" },
@@ -387,7 +387,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_projects",
                 "프로젝트 목록",
-                "유효한 project 기억마다 쓰는 기술(uses, has_pattern), 따르는 규칙(follows, applies_to), 열린 경보(found_in, affects), 할 일(applies_to).",
+                "유효한 project 기억마다 쓰는 기술(uses, has_pattern), 따르는 규칙(follows, applies_to), 할 일(applies_to, found_in, affects).",
                 json!({}),
                 true,
             )
@@ -402,8 +402,8 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_impact",
                 "영향 범위",
-                "경보(alert)가 matches 로 가리키는 기술을 가진 프로젝트를 찾는다. rank 1 은 같은 패턴을 has_pattern 으로 확인한 곳, 2 는 같은 기술을 uses 하는 곳. found_in 과 affects(fixed) 도 함께 보인다. tech id 를 주면 그 기술을 쓰는 프로젝트와 가리키는 경보.",
-                json!({ "id": { "type": "string", "description": "alert 나 tech 기억 id", "x-required": true } }),
+                "할 일(chore)이 matches 로 가리키는 기술을 가진 프로젝트를 찾는다. rank 1 은 같은 패턴을 has_pattern 으로 확인한 곳, 2 는 같은 기술을 uses 하는 곳. found_in 과 affects(fixed) 도 함께 보인다. tech id 를 주면 그 기술을 쓰는 프로젝트와 가리키는 할 일.",
+                json!({ "id": { "type": "string", "description": "chore 나 tech 기억 id", "x-required": true } }),
                 true,
             )
         },
@@ -462,7 +462,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_write",
                 "기억 쓰기",
-                "id 없이 부르면 새 기억(kind, title, keys, areas, sources, basis 필수, rule, case, alert, chore 는 body 도), id 와 rev 를 주면 적은 칸만 고친다. body, areas, keys, sources 는 적으면 통째로 바뀌고, add_sources, add_keys 는 지금 목록 뒤에 붙인다. links 로 관계를 함께 더한다. 칸과 본문 형식은 pensieve_guide(topic write). 쓰기 전에 같은 주제를 찾아 있으면 고친다. 비밀값 모양은 거절한다.",
+                "id 없이 부르면 새 기억(kind, title, keys, areas, sources, basis 필수, rule, case, chore 는 body 도), id 와 rev 를 주면 적은 칸만 고친다. body, areas, keys, sources 는 적으면 통째로 바뀌고, add_sources, add_keys 는 지금 목록 뒤에 붙인다. links 로 관계를 함께 더한다. 칸과 본문 형식은 pensieve_guide(topic write). 쓰기 전에 같은 주제를 찾아 있으면 고친다. 비밀값 모양은 거절한다.",
                 json!({
                     "id": { "type": "string", "description": "고칠 기억 id. 새로 쓰면 적지 않는다" },
                     "rev": { "type": "integer", "description": "고칠 때 pensieve_get 으로 읽은 rev" },

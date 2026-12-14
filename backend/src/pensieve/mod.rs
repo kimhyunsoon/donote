@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 
 use crate::core::dates::TZ;
 
-pub const KINDS: [&str; 6] = ["rule", "case", "alert", "project", "tech", "chore"];
+pub const KINDS: [&str; 5] = ["rule", "case", "project", "tech", "chore"];
 pub const AREAS: [&str; 5] = ["dev", "ops", "tools", "work", "life"];
 pub const SOURCES: [&str; 6] = ["conversation", "slack", "page", "web", "repo", "user"];
 pub const BASES: [&str; 2] = ["user", "ai"];
@@ -28,7 +28,6 @@ pub fn subtypes(kind: &str) -> &'static [&'static str] {
     match kind {
         "rule" => &["must", "default"],
         "case" => &["fix", "howto", "decision"],
-        "alert" => &["open", "closed"],
         "tech" => &["stack", "login", "secret", "integration", "pattern"],
         _ => &[],
     }
@@ -38,7 +37,6 @@ pub fn subtypes(kind: &str) -> &'static [&'static str] {
 pub fn review_days(kind: &str) -> u64 {
     match kind {
         "case" => 90,
-        "alert" => 30,
         "chore" => 60,
         _ => 180,
     }
@@ -87,18 +85,21 @@ pub const RELS: [(&str, &str); 10] = [
         "has_pattern",
         "project -> tech(pattern). 프로젝트에서 확인된 위험 패턴",
     ),
-    ("matches", "alert -> tech. 경보가 해당하는 패턴이나 기술"),
-    ("found_in", "alert -> project. 처음 발견된 곳"),
+    (
+        "matches",
+        "chore -> tech. 할 일이 해당하는 위험 패턴이나 기술",
+    ),
+    ("found_in", "chore -> project. 문제가 처음 발견된 곳"),
     (
         "affects",
-        "alert -> project. 영향 판단이 끝난 곳. props.fixed(true, false)로 고쳤는지 적는다",
+        "chore -> project. 영향 판단이 끝난 곳. props.fixed(true, false)로 고쳤는지 적는다",
     ),
     ("follows", "project -> rule. 프로젝트가 따르는 규칙"),
     (
         "applies_to",
         "rule, case, chore -> project. 그 프로젝트에만 해당",
     ),
-    ("proposes", "alert -> rule. 재발 방지 규칙"),
+    ("proposes", "chore -> rule. 재발 방지 규칙"),
     (
         "supersedes",
         "새 것 -> 옛 것(같은 종류). pensieve_retire 의 superseded_by 로만 만든다",
@@ -113,11 +114,11 @@ pub fn allowed(rel: &str, src: (&str, &str), dst: (&str, &str)) -> Result<(), St
     let ok = match rel {
         "uses" => sk == "project" && dk == "tech",
         "has_pattern" => sk == "project" && dk == "tech" && ds == "pattern",
-        "matches" => sk == "alert" && dk == "tech",
-        "found_in" | "affects" => sk == "alert" && dk == "project",
+        "matches" => sk == "chore" && dk == "tech",
+        "found_in" | "affects" => sk == "chore" && dk == "project",
         "follows" => sk == "project" && dk == "rule",
         "applies_to" => matches!(sk, "rule" | "case" | "chore") && dk == "project",
-        "proposes" => sk == "alert" && dk == "rule",
+        "proposes" => sk == "chore" && dk == "rule",
         "supersedes" => sk == dk,
         "related" => {
             let near = |k: &str| matches!(k, "rule" | "case" | "chore");

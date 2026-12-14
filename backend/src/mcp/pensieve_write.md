@@ -5,17 +5,17 @@
 ## 기억 하나
 | 칸 | 필수 | 내용 |
 |---|---|---|
-| kind | 예 | `rule` 따를 기준과 정한 것, `case` 해결한 일과 판단 과정, `alert` 다른 곳에도 영향을 주는 문제, `project` 운용 중인 프로그램과 서비스, `tech` 프로젝트가 쓰는 구체적인 기술이나 패턴, `chore` 반복되는 일과 자동화 후보 |
-| subtype | 종류에 따라 | rule: `must`(어기면 안 됨), `default`(사정에 따라). case: `fix`, `howto`, `decision`. alert: `open`, `closed`. tech: `stack`, `login`, `secret`, `integration`, `pattern`. project, chore 는 적지 않는다 |
+| kind | 예 | `rule` 따를 기준과 정한 것, `case` 해결한 일과 판단 과정, `project` 운용 중인 프로그램과 서비스, `tech` 프로젝트가 쓰는 구체적인 기술이나 패턴, `chore` 할 일(해야 할 일, 고칠 문제, 다른 곳에도 영향을 주는 위험, 자동화 후보). 끝나면 pensieve_retire 로 보관한다 |
+| subtype | 종류에 따라 | rule: `must`(어기면 안 됨), `default`(사정에 따라). case: `fix`, `howto`, `decision`. tech: `stack`, `login`, `secret`, `integration`, `pattern`. project, chore 는 적지 않는다 |
 | title | 예 | 한국어 80자까지 한 줄, `대상: 핵심` 꼴(예: `Cloud Build 배포: 롤백은 revert 커밋`). 시작 묶음과 찾기 결과에 그대로 실리므로 짧게 |
 | body | project, tech 말고는 예 | 블럭 목록(아래 '본문') |
 | areas | 예 | `dev` 코드, 스택, 설계, 함정. `ops` 서버, 배포, 백업, 보안 대응. `tools` AI 도구, 에디터, 셸, 개발 환경. `work` 회사 일. `life` 그 밖. 여러 개 |
 | keys | 예 | 찾기 낱말 3~10개. 한글 낱말과 영어 낱말이 하나씩은 있어야 한다. 띄어쓰기는 서버가 빼고 영문은 소문자로 맞춘다. 찾을 때 떠올릴 말을 양쪽으로 적는다(예: `["배포", "deploy", "롤백", "rollback", "cloudbuild"]`). 대상(프로젝트, 도구) 이름도 넣는다 |
 | sources | 예 | `[{"kind", "ref", "at", "note"}]`. kind 는 `conversation`, `slack`(ref 에 메시지 고유 주소), `page`(ref 에 donote 페이지 id), `web`(ref 에 주소), `repo`(ref 에 `저장소@커밋` 이나 경로), `user`. at 은 날짜(없으면 오늘), note 는 한 줄 |
 | basis | 예 | `user` 사용자가 말하거나 확인함, `ai` AI 가 추론함. 사용자가 확인했을 때만 user. rule 의 `must` 는 user 일 때만 쓸 수 있다 |
-| security | 아니오 | 보안에 관한 것이면 true. 경보와 영향 범위 판단 대상 |
+| security | 아니오 | 보안에 관한 것이면 true. 영향 범위 판단 대상 |
 | props | 아니오 | 종류별 칸. project 는 `{"repo", "deploy", "url"}` 처럼 |
-| review_due | 아니오 | 검토 기한 YYYY-MM-DD. 기본값 rule, project, tech 180일, case 90일, alert 30일, chore 60일 |
+| review_due | 아니오 | 검토 기한 YYYY-MM-DD. 기본값 rule, project, tech 180일, case 90일, chore 60일 |
 
 - 비밀번호, 키, 토큰, 개인 키, 비밀번호 든 접속 주소, 주민번호 모양은 서버가 거절한다. 그 값만 빼거나 `<비밀값>` 으로 바꿔 다시 쓴다. 전화번호와 이메일은 막지 않는다.
 
@@ -34,16 +34,16 @@
 |---|---|
 | `uses` | project -> tech |
 | `has_pattern` | project -> tech(pattern). 확인된 위험 패턴 |
-| `matches` | alert -> tech. 경보가 해당하는 패턴이나 기술 |
-| `found_in` | alert -> project. 처음 발견된 곳 |
-| `affects` | alert -> project. 영향 판단이 끝난 곳. props `{"fixed": true}` 로 고쳤는지 |
+| `matches` | chore -> tech. 할 일이 해당하는 위험 패턴이나 기술 |
+| `found_in` | chore -> project. 문제가 처음 발견된 곳 |
+| `affects` | chore -> project. 영향 판단이 끝난 곳. props `{"fixed": true}` 로 고쳤는지 |
 | `follows` | project -> rule |
 | `applies_to` | rule, case, chore -> project. 그 프로젝트에만 해당 |
-| `proposes` | alert -> rule. 재발 방지 규칙 |
+| `proposes` | chore -> rule. 재발 방지 규칙 |
 | `supersedes` | 새 것 -> 옛 것(같은 종류). `pensieve_retire` 의 `superseded_by` 로만 |
 | `related` | rule, case, chore 사이 |
 
-관계 하나는 `{"rel", "from", "to", "props"}` 다. `pensieve_write` 에서는 from 이나 to 를 비우면 지금 쓰는 기억이다(예: 경보를 쓰며 `{"rel":"matches","to":"m_tech"}`).
+관계 하나는 `{"rel", "from", "to", "props"}` 다. `pensieve_write` 에서는 from 이나 to 를 비우면 지금 쓰는 기억이다(예: 할 일을 쓰며 `{"rel":"matches","to":"m_tech"}`).
 
 ## 도구(쓰기)
 - `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, keys, sources)과 body 는 적으면 통째로 바뀐다. 출처나 찾기 낱말만 더할 때는 `add_sources`, `add_keys` 로 지금 목록 뒤에 붙인다(먼저 읽지 않아도 되고, rev 는 찾기 결과의 것을 쓴다). 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다. `scope_note` 가 오면 적용 범위가 다른 사용자 규칙이 있다는 뜻이다.

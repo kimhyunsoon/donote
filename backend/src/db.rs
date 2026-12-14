@@ -40,6 +40,13 @@ pub fn migrate() -> Result<()> {
         db::exec(&c, "ALTER TABLE pv_entries RENAME COLUMN tags TO keys")?;
     }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
+    // 옛 종류 alert 는 chore 로 둔다. 이력의 옛 줄도 같은 종류로 맞춘다
+    db::exec(
+        &c,
+        "UPDATE pv_entries SET kind = 'chore', subtype = NULL WHERE kind = 'alert'; \
+         UPDATE pv_history SET before = json_set(before, '$.kind', 'chore', '$.subtype', NULL) \
+         WHERE json_valid(before) AND json_extract(before, '$.kind') = 'alert'",
+    )?;
     // 쓰지 않는 표. 가리키는 쪽부터 지운다
     db::exec(
         &c,
