@@ -1,5 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { copyText } from '../../lib/code.svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import { titleOf } from '../../lib/page';
@@ -7,6 +8,7 @@
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href } from '../../stores/route.svelte';
+  import { toast } from '../../stores/toast.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import MemoryBody from './MemoryBody.svelte';
@@ -52,12 +54,22 @@
     return node?.id === pid ? titleOf(node) : '없는 페이지';
   }
 
+  /** AI 에게 건네면 pensieve_get 으로 바로 찾을 수 있는 꼴 */
+  async function copyRef(): Promise<void> {
+    if (!m) return;
+    const done = await copyText(`Pensieve 기억 ${m.id}: ${m.title}`);
+    toast.show(done ? '기억 id 와 제목을 복사했어요.' : '복사하지 못했어요.');
+  }
+
   const web = (s: Source): boolean => !!s.ref && /^https?:\/\//.test(s.ref);
   const valueText = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
 </script>
 
 <section class="memory">
-  <a class="back sub" href={href({ name: 'pensieve' })}><Icon name="caret-left" size={16} />Pensieve</a>
+  <div class="top">
+    <a class="back sub" href={href({ name: 'pensieve' })}><Icon name="caret-left" size={16} />Pensieve</a>
+    {#if m}<Button variant="ghost" small icon="copy" aria-label="기억 id 와 제목 복사" onclick={() => void copyRef()}>복사</Button>{/if}
+  </div>
 
   {#if m}
     <article in:fade>
@@ -174,6 +186,7 @@
 
 <style>
   .memory { padding-top: 4px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: var(--fs-small); }
   h1 { margin-top: 12px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   h2 { display: flex; align-items: center; gap: 8px; margin-top: 36px; font-size: var(--fs-h3, 1.1rem); }
