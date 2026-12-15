@@ -73,9 +73,7 @@
       </p>
       <h1 class="disp">{heading}</h1>
 
-      {#if p.status === 'rejected'}
-        <p class="banner warn">반려됐어요.{#if p.decided_note} 사유: {p.decided_note}{/if}{#if p.can_approve} 다시 승인할 수 있어요.{/if}</p>
-      {:else if p.status === 'approved' && p.result_id}
+      {#if p.status === 'approved' && p.result_id}
         <p class="banner">반영됐어요. <a class="pageref" href={href({ name: 'memory', id: p.result_id })}>기억 보기</a></p>
       {:else if p.status === 'approved' && p.action === 'off'}
         <p class="banner">반영됐어요. 이 기억은 요청한 계정에서만 빠졌어요.</p>
@@ -90,6 +88,7 @@
         {#if p.by}<dt>요청한 계정</dt><dd>{p.by}</dd>{/if}
         <dt>올린 일시</dt><dd class="num">{dateLabel(p.created_at)}</dd>
         {#if p.decided_at}<dt>정한 일시</dt><dd class="num">{dateLabel(p.decided_at)}</dd>{/if}
+        {#if p.status === 'rejected' && p.decided_note}<dt>반려 사유</dt><dd class="wrap">{p.decided_note}</dd>{/if}
         {#if p.reason}<dt>이유</dt><dd class="wrap">{p.reason}</dd>{/if}
         {#if p.action === 'update' && p.fields.length > 0}<dt>바뀌는 칸</dt><dd>{p.fields.map((f) => fieldLabel(f.key)).join(', ')}</dd>{/if}
       </dl>
