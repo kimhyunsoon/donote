@@ -52,14 +52,29 @@ export function send(file: File, onprogress: (part: number) => void, onend: (sen
   };
 }
 
-/** 파일 고르기 창을 연다. 고르지 않으면 빈 목록 */
+// 고르기 창이 닫혀도 cancel 이 오지 않는 브라우저에서 남은 input
+let pending: HTMLInputElement | null = null;
+
+/**
+ * 파일 고르기 창을 연다. 고르지 않으면 빈 목록.
+ * iOS 는 문서에 붙지 않은 input 을 고르는 동안 치워 change 가 오지 않으므로 고를 때까지 문서에 붙여 둔다
+ */
 export function pickFiles(): Promise<File[]> {
+  pending?.remove();
   return new Promise((done) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.multiple = true;
-    input.addEventListener('change', () => done([...(input.files ?? [])]));
-    input.addEventListener('cancel', () => done([]));
+    input.hidden = true;
+    const end = (files: File[]): void => {
+      input.remove();
+      if (pending === input) pending = null;
+      done(files);
+    };
+    input.addEventListener('change', () => end([...(input.files ?? [])]));
+    input.addEventListener('cancel', () => end([]));
+    document.body.append(input);
+    pending = input;
     input.click();
   });
 }
