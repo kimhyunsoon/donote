@@ -48,6 +48,7 @@ pub async fn parts(
     let Body::Multipart {
         content_type,
         bytes,
+        ..
     } = &req.body
     else {
         return Err(err(
