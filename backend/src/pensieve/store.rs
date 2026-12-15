@@ -1143,12 +1143,29 @@ fn proposal_fields(
         );
     }
     if has("body") {
-        let then = body::parse(&payload["body"])
-            .ok()
-            .map_or(Value::Null, |b| json!(body::plain(&b.blocks)));
+        // 화면이 페이지 블럭으로 그린다. 제안의 블럭에는 id 가 없어 토글과 목록의 키로 붙인다
+        let then = body::parse(&payload["body"]).ok().map_or(Value::Null, |b| {
+            Value::Array(
+                b.blocks
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, mut o)| {
+                        o.insert("id".into(), json!(format!("b{i}")));
+                        Value::Object(o)
+                    })
+                    .collect(),
+            )
+        });
         push(
             "body",
-            now(&|r| json!(body::plain(&body::load(db::text(r, "body"))))),
+            now(&|r| {
+                Value::Array(
+                    body::load(db::text(r, "body"))
+                        .into_iter()
+                        .map(Value::Object)
+                        .collect(),
+                )
+            }),
             then,
         );
     }
