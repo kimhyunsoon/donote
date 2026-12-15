@@ -409,7 +409,7 @@ async fn pensieve_layer() {
     ));
     assert!(got["keys"].as_array().unwrap().contains(&json!("밥")));
 
-    // 반려는 주인만, 사유가 있어야 한다. 철회는 제안한 계정만
+    // 반려는 주인만, 사유는 적지 않아도 된다. 반려한 제안은 주인이 다시 승인할 수 있다. 철회는 제안한 계정만
     let v = ok(store::write(
         &db::conn(),
         who(b),
@@ -417,18 +417,11 @@ async fn pensieve_layer() {
         today(),
     ));
     let p_reject = v["proposal"].as_str().unwrap().to_string();
-    let e = refused(store::reject(&db::conn(), a, &p_reject, "아님"));
+    let e = refused(store::reject(&db::conn(), a, &p_reject, Some("아님")));
     assert!(e.contains("제안이 없어요"), "{e}");
-    let e = refused(store::reject(&db::conn(), boss, &p_reject, " "));
-    assert!(e.contains("반려 사유"), "{e}");
-    ok(store::reject(
-        &db::conn(),
-        boss,
-        &p_reject,
-        "전체에는 맞지 않아요",
-    ));
+    ok(store::reject(&db::conn(), boss, &p_reject, Some(" ")));
     assert_eq!(proposal(&p_reject).0, "rejected");
-    let e = refused(store::approve(&db::conn(), boss, &p_reject, None, today()));
+    let e = refused(store::reject(&db::conn(), boss, &p_reject, None));
     assert!(e.contains("이미 끝난 제안"), "{e}");
     let v = ok(store::write(
         &db::conn(),

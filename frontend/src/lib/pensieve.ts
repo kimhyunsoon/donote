@@ -1,4 +1,3 @@
-import { dateLabel } from './dates';
 import type { Block } from './page';
 
 // Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람과 전체 기억 제안의 승인, 반려, 철회만 하고, 서버의 코드 값을 한글로 보인다
@@ -158,8 +157,6 @@ export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
 export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', off: '끄기' };
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려됨', withdrawn: '철회됨' };
-/** 제안 상태마다 칩 색(태그 색 번호). 제안 종류 칩은 7 */
-export const PROPOSAL_STATUS_COLOR: Record<ProposalStatus, number> = { pending: 2, approved: 8, rejected: 5, withdrawn: 4 };
 
 /** 제안이 바꾸는 칸의 이름 */
 const FIELD_LABEL: Record<string, string> = {
@@ -202,58 +199,29 @@ export interface ProposalField {
   proposed: unknown;
 }
 
-type LinkEnd = { id: string; title?: string } | null;
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
-const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-
-function endText(e: LinkEnd): string {
-  if (e === null) return '이 기억';
-  return e.title ?? '보이지 않는 기억';
+/** 기억이 걸리는 범위 */
+export interface Scope {
+  layer: Layer;
+  kind: string;
+  /** Pensieve 안의 규칙이다 */
+  house: boolean;
+  /** applies_to 로 이 프로젝트에만 걸린다 */
+  projects: { id: string; title: string }[];
+  /** 끈 계정 수. 주인에게만 센다 */
+  off: number;
 }
 
-/** 제안 칸의 값을 화면 글로 */
-export function fieldText(key: string, v: unknown): string {
-  if (v === null || v === undefined) return '없음';
-  switch (key) {
-    case 'kind': {
-      const k = v as { kind: string; subtype?: string | null };
-      return kindLabel(k.kind, k.subtype);
-    }
-    case 'areas':
-      return list(v).map((a) => areaLabel(str(a))).join(', ');
-    case 'keys':
-      return list(v).map((t) => `#${str(t)}`).join(' ');
-    case 'sources':
-      return list(v)
-        .map((x) => {
-          const src = x as Partial<Source>;
-          return [sourceLabel(src.kind ?? ''), src.ref, src.note, src.at ? dateLabel(src.at) : undefined].filter(Boolean).join(', ');
-        })
-        .join('\n');
-    case 'basis':
-      return v === 'ai' ? 'AI 추론(사용자가 확인하지 않음)' : '사용자가 말하거나 확인함';
-    case 'security':
-      return v === true ? '해당' : '해당 없음';
-    case 'review_due':
-      return dateLabel(str(v));
-    case 'props':
-      return Object.entries(v as Record<string, unknown>)
-        .map(([k, x]) => `${k}: ${str(x)}`)
-        .join('\n');
-    case 'links':
-      return list(v)
-        .map((x) => {
-          const l = x as { rel: string; from: LinkEnd; to: LinkEnd };
-          if (l.from === null) return `${relLabel(l.rel, 'out')}: ${endText(l.to)}`;
-          if (l.to === null) return `${relLabel(l.rel, 'in')}: ${endText(l.from)}`;
-          return `${endText(l.from)}, ${relLabel(l.rel, 'out')}: ${endText(l.to)}`;
-        })
-        .join('\n');
-    default:
-      return str(v);
-  }
+/** 범위를 화면 글로 */
+export function scopeLines(s: Scope): string[] {
+  const out = [s.layer === 'all' ? `모든 계정이 읽어요${s.off > 0 ? `(끈 계정 ${s.off}개 빼고)` : ''}` : '이 계정만 읽어요'];
+  if (s.house) out.push('Pensieve 안의 규칙이라 시작할 때 전문이 실려요');
+  else if (s.projects.length > 0) out.push(`이 프로젝트에만 걸려요: ${s.projects.map((p) => p.title).join(', ')}`);
+  else if (s.kind === 'rule') out.push('전역 규칙이라 모든 작업에 걸려요');
+  return out;
 }
+
+/** 제안 화면이 그리는 기억 한 장. 덧붙이기를 미리 본 것은 id 가 없다 */
+export type MemorySheetData = Omit<Memory, 'mine' | 'off' | 'id'> & { id: string | null };
 
 export interface Proposal extends Omit<ProposalSummary, 'title'> {
   reason: string | null;
@@ -265,7 +233,16 @@ export interface Proposal extends Omit<ProposalSummary, 'title'> {
   now_rev: number | null;
   /** 제안한 뒤 대상이 바뀌었다 */
   moved: boolean;
+  /** 제안이 바꾸는 칸 */
   fields: ProposalField[];
-  can_decide: boolean;
+  /** 지금 기억(제안한 때와 관계없이) */
+  current: MemorySheetData | null;
+  current_scope: Scope | null;
+  /** 승인하면 생기거나 바뀔 기억. 지금 반영할 수 없으면 없다 */
+  after: MemorySheetData | null;
+  after_scope: Scope | null;
+  /** 주인은 기다리는 것과 반려한 것을 승인한다 */
+  can_approve: boolean;
+  can_reject: boolean;
   can_withdraw: boolean;
 }

@@ -917,8 +917,9 @@ fn no_proposal(pid: &str) -> Error {
     bad(format!("{pid} 제안이 없어요"))
 }
 
-/// 기다리는 제안. `owner` 면 그 계층의 주인만, 아니면 제안한 계정만 본다
-fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool) -> Result<Row> {
+/// 기다리는 제안. `owner` 면 그 계층의 주인만, 아니면 제안한 계정만 본다.
+/// `again` 이면 반려한 제안도 받는다(주인이 다시 승인한다)
+fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool, again: bool) -> Result<Row> {
     let p = proposal_row(c, pid)?.ok_or_else(|| no_proposal(pid))?;
     let allowed = if owner {
         s(&p, "layer") == LAYER_ALL && layer_owner(c)? == Some(user)
@@ -928,7 +929,9 @@ fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool) -> Result<Row>
     if !allowed {
         return Err(no_proposal(pid));
     }
-    if s(&p, "status") != PROPOSAL_PENDING {
+    let open =
+        s(&p, "status") == PROPOSAL_PENDING || (again && s(&p, "status") == PROPOSAL_REJECTED);
+    if !open {
         return Err(bad(format!(
             "{pid} 는 이미 끝난 제안이에요({})",
             s(&p, "status")
@@ -945,7 +948,7 @@ pub fn approve(
     rev: Option<i64>,
     today: NaiveDate,
 ) -> Result<Value> {
-    let p = pending_for(c, user, pid, true)?;
+    let p = pending_for(c, user, pid, true, true)?;
     let by = db::int(&p, "user_id").unwrap_or(0);
     let mark = format!("제안 {pid}({})", username(c, by)?);
     let mut args = parsed(&p, "payload");
@@ -1006,20 +1009,22 @@ pub fn approve(
     Ok(json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result }))
 }
 
-/// 주인이 제안을 반려한다. 사유는 제안한 계정에 간다
-pub fn reject(c: &Connection, user: i64, pid: &str, note: &str) -> Result<Value> {
-    let p = pending_for(c, user, pid, true)?;
-    let note = fields::reason(Some(&json!(note)), true)
-        .map_err(|e| bad(e.replace("reason", "반려 사유")))?
-        .unwrap_or_default();
+/// 주인이 제안을 반려한다. 사유는 적지 않아도 되고, 적으면 제안한 계정의 알림에 간다
+pub fn reject(c: &Connection, user: i64, pid: &str, note: Option<&str>) -> Result<Value> {
+    let p = pending_for(c, user, pid, true, false)?;
+    let note = fields::reason(note.map(|n| json!(n)).as_ref(), false)
+        .map_err(|e| bad(e.replace("reason", "반려 사유")))?;
     let by = db::int(&p, "user_id").unwrap_or(0);
     let tx = c.unchecked_transaction()?;
     db::run(
         &tx,
         "UPDATE pv_proposals SET status = ?, decided_at = ?, decided_note = ? WHERE id = ?",
-        params![PROPOSAL_REJECTED, now(), &note, pid],
+        params![PROPOSAL_REJECTED, now(), note.as_deref(), pid],
     )?;
-    let line = format!("{} (사유: {note})", proposal_line(&tx, &p)?);
+    let mut line = proposal_line(&tx, &p)?;
+    if let Some(n) = &note {
+        line = format!("{line} (사유: {n})");
+    }
     let n = tell(&tx, by, user, pid, "Pensieve 제안 반려", &line)?;
     tx.commit()?;
     crate::socket::notice(by, n);
@@ -1028,7 +1033,7 @@ pub fn reject(c: &Connection, user: i64, pid: &str, note: &str) -> Result<Value>
 
 /// 제안한 계정이 기다리는 제안을 거둔다
 pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
-    pending_for(c, user, pid, false)?;
+    pending_for(c, user, pid, false, false)?;
     db::run(
         c,
         "UPDATE pv_proposals SET status = ?, decided_at = ? WHERE id = ?",
@@ -1040,7 +1045,8 @@ pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
 /// 화면에 보이는 제안 수
 const PROPOSALS_SHOWN: i64 = 100;
 
-/// 화면의 제안 목록. 주인은 기다리는 제안 모두, 다른 계정은 자기 제안(끝난 것까지). 새것부터
+/// 화면의 제안 목록. 주인은 기다리는 제안과 반려한 제안(다시 승인할 수 있다), 다른 계정은 자기 제안(끝난 것까지).
+/// 새것부터, 반려한 것은 아래로
 pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let owner = layer_owner(c)? == Some(user);
     let base =
@@ -1048,14 +1054,23 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let rows = if owner {
         db::all(
             c,
-            &format!("{base} WHERE p.status = ? ORDER BY p.created_at DESC, p.id LIMIT ?"),
-            params![PROPOSAL_PENDING, PROPOSALS_SHOWN],
+            &format!(
+                "{base} WHERE p.status IN (?, ?) ORDER BY p.status = ?, p.created_at DESC, p.id LIMIT ?"
+            ),
+            params![
+                PROPOSAL_PENDING,
+                PROPOSAL_REJECTED,
+                PROPOSAL_REJECTED,
+                PROPOSALS_SHOWN
+            ],
         )?
     } else {
         db::all(
             c,
-            &format!("{base} WHERE p.user_id = ? ORDER BY p.created_at DESC, p.id LIMIT ?"),
-            params![user, PROPOSALS_SHOWN],
+            &format!(
+                "{base} WHERE p.user_id = ? ORDER BY p.status = ?, p.created_at DESC, p.id LIMIT ?"
+            ),
+            params![user, PROPOSAL_REJECTED, PROPOSALS_SHOWN],
         )?
     };
     let mut list = vec![];
@@ -1269,6 +1284,8 @@ pub fn screen_proposal(
         return Ok(None);
     }
     let pending = s(&p, "status") == PROPOSAL_PENDING;
+    // 반려한 제안도 주인이 다시 승인할 수 있다
+    let open = pending || s(&p, "status") == PROPOSAL_REJECTED;
     let action = s(&p, "action");
     let row = db::get(
         c,
@@ -1289,6 +1306,15 @@ pub fn screen_proposal(
     });
     let base_rev = db::int(&p, "base_rev");
     let now_rev = row.as_ref().map(rev_of);
+    let current = match &row {
+        Some(r) => Some((sheet(c, user, r, today)?, scope_of(c, user, r, owner)?)),
+        None => None,
+    };
+    let after = if open && action != "off" {
+        tried(c, user, owner, action, &payload, row.as_ref(), today)?
+    } else {
+        None
+    };
     Ok(Some(json!({
         "id": s(&p, "id"),
         "action": action,
@@ -1302,11 +1328,100 @@ pub fn screen_proposal(
         "entry": entry,
         "base_rev": base_rev,
         "now_rev": now_rev,
-        "moved": pending && action == "update" && base_rev != now_rev,
+        "moved": open && action == "update" && base_rev != now_rev,
         "fields": fields,
-        "can_decide": owner && pending,
+        "current": current.as_ref().map(|x| &x.0),
+        "current_scope": current.as_ref().map(|x| &x.1),
+        "after": after.as_ref().map(|x| &x.0),
+        "after_scope": after.as_ref().map(|x| &x.1),
+        "can_approve": owner && open,
+        "can_reject": owner && pending,
         "can_withdraw": mine && pending,
     })))
+}
+
+/// 화면이 그리는 기억 하나. 이력은 빼고 관계와 본문 블럭을 싣는다
+fn sheet(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value> {
+    let mut v = view(c, user, row, today)?;
+    if let Some(m) = v.as_object_mut() {
+        m.remove("history");
+    }
+    screen_body(c, user, &mut v, row, today)?;
+    Ok(v)
+}
+
+/// 기억이 걸리는 범위: 계층, 안의 규칙인지, applies_to 프로젝트, 끈 계정 수(주인에게만)
+fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> {
+    let projects = db::all(
+        c,
+        &format!(
+            "SELECT e.id, e.title FROM pv_links l JOIN pv_entries e ON e.id = l.dst \
+             WHERE l.src = ?1 AND l.rel = 'applies_to' AND l.retired_at IS NULL AND {} ORDER BY e.title",
+            visible("e", 2)
+        ),
+        params![s(row, "id"), user],
+    )?;
+    let off = if owner {
+        db::get(
+            c,
+            "SELECT COUNT(*) AS n FROM pv_off WHERE entry_id = ?",
+            params![s(row, "id")],
+        )?
+        .and_then(|r| db::int(&r, "n"))
+        .unwrap_or(0)
+    } else {
+        0
+    };
+    Ok(json!({
+        "layer": layer(row),
+        "kind": s(row, "kind"),
+        "house": is_house(row),
+        "projects": projects.into_iter().map(Value::Object).collect::<Vec<_>>(),
+        "off": off,
+    }))
+}
+
+/// 승인하면 생기거나 바뀔 기억. 승인과 같은 쓰기를 주인 계정으로 해 보고 되돌린다.
+/// 지금은 반영할 수 없으면(형식, 내린 기억) None
+fn tried(
+    c: &Connection,
+    user: i64,
+    owner: bool,
+    action: &str,
+    payload: &Value,
+    row: Option<&Row>,
+    today: NaiveDate,
+) -> Result<Option<(Value, Value)>> {
+    let Some(layer_owner) = layer_owner(c)? else {
+        return Ok(None);
+    };
+    let mut args = payload.clone();
+    if action == "update" {
+        match row {
+            Some(r) if current(r) => args["rev"] = json!(rev_of(r)),
+            _ => return Ok(None),
+        }
+    }
+    let tx = c.unchecked_transaction()?;
+    let who = Who {
+        user: layer_owner,
+        key: None,
+    };
+    let out = match apply(&tx, who, &args, LAYER_ALL, today) {
+        Ok(done) => {
+            let r = need_own(&tx, layer_owner, &done.id)?;
+            let mut v = sheet(&tx, user, &r, today)?;
+            // 새로 쓴 것의 id 는 되돌리면 없어진다
+            if done.created {
+                v["id"] = Value::Null;
+            }
+            Some((v, scope_of(&tx, user, &r, owner)?))
+        }
+        Err(Error::Db(e)) => return Err(Error::Db(e)),
+        Err(_) => None,
+    };
+    tx.rollback()?;
+    Ok(out)
 }
 
 /// 새 규칙과 비슷한 것 가운데 적용 프로젝트가 다른 basis user 규칙이 있는지
@@ -2289,7 +2404,7 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
 }
 
-/// 화면의 목록과 종류별 개수(유효한 것과 기한 지난 것), 내린 것까지 센 `stored`.
+/// 화면의 목록과 종류별 개수(기한 지나지 않은 유효한 것), 기한 지난 수, 내린 것까지 센 `stored`.
 /// `which` 는 current, overdue, retired 이고 retired 는 내린 것과 대체된 것만 넣는다
 pub fn screen_list(
     c: &Connection,
@@ -2342,11 +2457,11 @@ pub fn screen_list(
         if st != VALID && st != super::OVERDUE {
             continue;
         }
-        if let Some(n) = counts.get_mut(s(&row, "kind")) {
-            *n += 1;
-        }
+        // 기한 지난 것은 화면에서 보관과 함께 보이므로 종류별 개수에 넣지 않는다
         if st == super::OVERDUE {
             overdue += 1;
+        } else if let Some(n) = counts.get_mut(s(&row, "kind")) {
+            *n += 1;
         }
     }
     Ok(json!({

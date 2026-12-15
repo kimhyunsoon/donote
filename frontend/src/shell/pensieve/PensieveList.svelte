@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_COLOR, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
@@ -25,32 +25,37 @@
     router.go({ name: v === 'proposals' ? 'proposals' : 'pensieve' });
   }
 
-  type Kind = MemoryKind | 'all';
-  const KIND_TABS: { value: Kind; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))];
-  const kind = $derived<Kind>(pensieve.kind ?? 'all');
+  // 보관 탭에는 내린 것과 기한 지난 것을 함께 둔다. 기한 지난 것은 현재에서 뺀다
+  type Tab = MemoryKind | 'all' | 'retired';
+  const TABS: { value: Tab; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })), { value: 'retired', label: '보관' }];
+  const tab = $derived<Tab>(pensieve.retired ? 'retired' : (pensieve.kind ?? 'all'));
 
-  // 기한 지난 기억은 보관에서 함께 챙긴다. AI 는 아직 읽으므로 현재에도 남는다
-  type Status = 'current' | 'retired';
-  const status = $derived<Status>(pensieve.retired ? 'retired' : 'current');
-  const STATUSES: { value: Status; label: string }[] = [
-    { value: 'current', label: '현재' },
-    { value: 'retired', label: '보관' },
-  ];
-
-  const statusCount = (s: Status): number | null => (s === 'retired' ? pensieve.shelved + pensieve.overdue : null);
-
-  /** 종류의 개수는 현재 기억에서만 센다 */
-  function kindCount(k: Kind): number {
-    return k === 'all' ? pensieve.total : pensieve.counts[k];
+  function count(t: Tab): number {
+    if (t === 'all') return pensieve.total;
+    if (t === 'retired') return pensieve.shelved;
+    return pensieve.counts[t];
   }
+
+  function pick(t: Tab): void {
+    if (t === 'retired') pensieve.filter({ kind: null, retired: true, due: false });
+    else pensieve.filter({ kind: t === 'all' ? null : t, retired: false, due: false });
+  }
+
+  /** 제안 찾기. 제목과 요청한 계정으로 */
+  let proposalQuery = $state('');
+  const proposalsShown = $derived.by(() => {
+    const q = proposalQuery.trim().toLowerCase();
+    if (q === '') return pensieve.proposals;
+    return pensieve.proposals.filter((p) => p.title.toLowerCase().includes(q) || (p.by ?? '').toLowerCase().includes(q));
+  });
 
   onMount(() => {
     void pensieve.load();
     void pensieve.loadProposals();
   });
 
-  /** 보관에서는 기한 지난 것, 이 계정에서 끈 전체 기억, 내린 것 차례로 둔다 */
-  const shown = $derived<MemorySummary[]>(status === 'retired' ? [...pensieve.late, ...pensieve.off, ...pensieve.list] : pensieve.list);
+  /** 보관은 기한 지난 것, 이 계정에서 끈 전체 기억, 내린 것 차례로 둔다 */
+  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.off, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue'));
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.stored === 0);
@@ -87,14 +92,19 @@
       <p class="note" in:fade>{pensieve.owner ? '기다리는 제안이 없어요.' : '아직 올린 제안이 없어요.'}</p>
     {:else}
       <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 전체 기억에 올린 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체 기억에 올린 제안이에요. 주인 계정이 승인하면 반영돼요.'}</p>
+      <label class="pill">
+        <Icon name="magnifying-glass" size={16} />
+        <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={proposalQuery} />
+      </label>
+      {#if proposalsShown.length === 0}<p class="note" in:fade>조건에 맞는 제안이 없어요.</p>{/if}
       <ul class="list">
-        {#each pensieve.proposals as p (p.id)}
+        {#each proposalsShown as p (p.id)}
           <li>
             <a href={href({ name: 'proposal', id: p.id })}>
               <span class="title">{p.title}</span>
               <span class="meta">
-                <span class="kind g7">{PROPOSAL_ACTION_LABEL[p.action]} 제안</span>
-                <span class="kind g{PROPOSAL_STATUS_COLOR[p.status]}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
+                <span class="st">{PROPOSAL_ACTION_LABEL[p.action]}</span>
+                {#if p.status !== 'pending'}<span class="st">{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
                 {#if p.by}<span class="sub">{p.by}</span>{/if}
                 <span class="sub num when">{dateLabel(p.created_at)}</span>
               </span>
@@ -110,15 +120,8 @@
     </label>
 
     <div class="tabs" role="tablist" aria-label="종류">
-      {#each KIND_TABS as t (t.value)}
-        <button type="button" role="tab" aria-selected={kind === t.value} class:on={kind === t.value} onclick={() => pensieve.filter({ kind: t.value === 'all' ? null : t.value })}>{t.label}{#if status === 'current'}<span class="num count">{kindCount(t.value)}</span>{/if}</button>
-      {/each}
-    </div>
-
-    <div class="states" role="radiogroup" aria-label="상태">
-      {#each STATUSES as st (st.value)}
-        {@const n = statusCount(st.value)}
-        <button type="button" role="radio" aria-checked={status === st.value} class:on={status === st.value} onclick={() => pensieve.filter({ due: false, retired: st.value === 'retired' })}>{st.label}{#if n !== null}<span class="num">{n}</span>{/if}{#if st.value === 'retired' && pensieve.overdue > 0}<span class="late">기한 지남 {pensieve.overdue}</span>{/if}</button>
+      {#each TABS as t (t.value)}
+        <button type="button" role="tab" aria-selected={tab === t.value} class:on={tab === t.value} onclick={() => pick(t.value)}>{t.label}<span class="num count">{count(t.value)}</span></button>
       {/each}
     </div>
 
@@ -156,11 +159,6 @@
 <style>
   .pensieve { padding-top: 12px; }
   .top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 20px; }
-  .states { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
-  .states button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--sub); font-size: var(--fs-small); transition: color var(--t-fast) var(--ease); }
-  .states button .num { opacity: 0.7; }
-  .states .late { color: var(--danger); }
-  .states button.on { color: var(--ink); font-weight: 600; }
   h1 { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
   .lead { margin-top: 6px; font-size: var(--fs-small); }
   .pill { display: flex; align-items: center; gap: 6px; height: 40px; margin-top: 20px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
@@ -188,8 +186,7 @@
   .ask { width: min(360px, 100%); }
   .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
   @media (hover: hover) {
-    .states button:not(.on):hover { color: var(--ink); }
-    .list a:hover { background: var(--sel); }
+      .list a:hover { background: var(--sel); }
     .tabs button:not(.on):hover { background: var(--sel); color: var(--ink); }
   }
 </style>

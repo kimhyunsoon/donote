@@ -110,6 +110,18 @@ async fn post(app: &Arc<App>, cookie: &str, path: &str, body: Value) -> (u16, Va
     http(app, "POST", path, &[("cookie", cookie)], Some(body)).await
 }
 
+/// 그 제목의 기억 수
+fn count_entries(title: &str) -> i64 {
+    db::get(
+        &db::conn(),
+        "SELECT COUNT(*) AS n FROM pv_entries WHERE title = ?",
+        params![title],
+    )
+    .unwrap()
+    .and_then(|r| db::int(&r, "n"))
+    .unwrap()
+}
+
 /// 가장 최근 알림
 async fn last_notice(app: &Arc<App>, cookie: &str) -> Value {
     let (status, v) = get(app, cookie, "/api/notices").await;
@@ -178,9 +190,24 @@ async fn pensieve_proposals() {
     // 하나 보기: 주인은 정할 수 있고, 제안한 계정은 거둘 수 있다
     let (_, v) = get(&app, &boss, &path).await;
     assert_eq!(v["action"], "create");
-    assert_eq!(v["can_decide"], true);
+    assert_eq!(
+        (v["can_approve"].as_bool(), v["can_reject"].as_bool()),
+        (Some(true), Some(true))
+    );
     assert_eq!(v["can_withdraw"], false);
     assert!(v["entry"].is_null());
+    // 승인하면 생길 기억을 미리 보이고, 되돌린 쓰기라 id 는 없다
+    assert!(v["current"].is_null());
+    assert_eq!(v["after"]["title"], "제안화면 덧붙이기");
+    assert!(v["after"]["id"].is_null());
+    assert_eq!(v["after"]["body"][0]["c"][0], "제안화면 덧붙이기 본문");
+    assert_eq!(v["after_scope"]["layer"], "all");
+    assert_eq!(v["after_scope"]["house"], false);
+    assert_eq!(
+        count_entries("제안화면 덧붙이기"),
+        0,
+        "미리 보기는 남지 않는다"
+    );
     let title = v["fields"]
         .as_array()
         .unwrap()
@@ -208,23 +235,17 @@ async fn pensieve_proposals() {
     assert_eq!(field("areas"), json!(["tools"]));
     assert_eq!(field("sources")[0]["kind"], "conversation");
     let (_, v) = get(&app, &alice, &path).await;
-    assert_eq!(v["can_decide"], false);
+    assert_eq!(v["can_approve"], false);
     assert_eq!(v["can_withdraw"], true);
 
-    // 제안한 계정은 승인하지 못하고, 사유 없는 반려는 받지 않는다
+    // 제안한 계정은 승인하지 못하고, 글자가 아닌 반려 사유는 받지 않는다
     let (status, v) = post(&app, &alice, &format!("{path}/approve"), json!({})).await;
     assert_eq!(
         (status, v["error"].as_str()),
         (409, Some("conflict")),
         "{v}"
     );
-    let (status, _) = post(
-        &app,
-        &boss,
-        &format!("{path}/reject"),
-        json!({ "note": " " }),
-    )
-    .await;
+    let (status, _) = post(&app, &boss, &format!("{path}/reject"), json!({ "note": 3 })).await;
     assert_eq!(status, 400);
 
     // 승인: 전체 기억이 생기고 제안한 계정에 알림이 간다
@@ -281,6 +302,13 @@ async fn pensieve_proposals() {
     assert_eq!(v["fields"][0]["now"], "제안화면 덧붙이기");
     assert_eq!(v["fields"][0]["proposed"], "제안화면 고친 제목");
     assert_eq!(v["reason"], "다듬기");
+    // 지금 규칙은 주인이 먼저 고친 것까지, 승인하면 그 위에 제안이 얹힌다
+    assert_eq!(v["current"]["title"], "제안화면 덧붙이기");
+    assert!(v["current"]["keys"].to_string().contains("먼저"));
+    assert_eq!(v["after"]["title"], "제안화면 고친 제목");
+    assert!(v["after"]["keys"].to_string().contains("먼저"));
+    assert_eq!(v["after"]["id"], made.as_str());
+    assert_eq!(v["current_scope"]["off"], 0);
     let links = v["fields"]
         .as_array()
         .unwrap()
@@ -323,6 +351,54 @@ async fn pensieve_proposals() {
     let (_, v) = get(&app, &alice, &path).await;
     assert_eq!(v["status"], "rejected");
     assert_eq!(v["decided_note"], "이미 있어요");
+
+    // 사유 없이도 반려한다. 반려한 것은 주인 목록 아래에 남고 다시 승인할 수 있다
+    let p5 = write(alice_id, rule("제안화면 사유 없이 반려"))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (status, _) = post(
+        &app,
+        &boss,
+        &format!("/api/pensieve/proposals/{p5}/reject"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        last_notice(&app, &alice).await["text"],
+        "덧붙이기: 제안화면 사유 없이 반려"
+    );
+    let p6 = write(alice_id, rule("제안화면 기다리는 것"))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
+    let order: Vec<&str> = v["proposals"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(order.first(), Some(&p6.as_str()), "{order:?}");
+    assert!(order.contains(&p3.as_str()) && order.contains(&p5.as_str()));
+    assert_eq!(v["pending"], 1);
+    let (_, v) = get(&app, &boss, &path).await;
+    assert_eq!(
+        (v["can_approve"].as_bool(), v["can_reject"].as_bool()),
+        (Some(true), Some(false))
+    );
+    assert_eq!(v["after"]["title"], "제안화면 반려될 것");
+    let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(count_entries("제안화면 반려될 것"), 1);
+    post(
+        &app,
+        &alice,
+        &format!("/api/pensieve/proposals/{p6}/withdraw"),
+        json!({}),
+    )
+    .await;
 
     // 철회: 제안한 계정만, 알림 없이 주인 목록에서 빠진다
     let p4 = write(alice_id, rule("제안화면 거둘 것"))["proposal"]

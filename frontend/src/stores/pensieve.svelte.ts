@@ -67,7 +67,7 @@ class Pensieve {
     return KINDS.reduce((n, k) => n + this.counts[k], 0);
   }
 
-  /** 내린 것과 대체된 것의 개수 */
+  /** 보관 탭의 개수. 내린 것, 대체된 것, 끈 것, 기한 지난 것(종류별 개수에서 빠진다) */
   get shelved(): number {
     return Math.max(0, this.stored - this.total);
   }

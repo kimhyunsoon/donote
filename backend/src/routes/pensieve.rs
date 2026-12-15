@@ -130,12 +130,14 @@ async fn approve(req: Req) -> HResult {
 async fn reject(req: Req) -> HResult {
     let user = user(&req);
     let pid = req.param("pid").to_string();
+    // 사유는 적지 않아도 된다
     let note = match req.field_opt("note") {
-        Some(Value::String(n)) if !n.trim().is_empty() => n,
-        _ => return Ok(Reply::error(400, "invalid_note")),
+        Some(Value::String(n)) => Some(n),
+        None | Some(Value::Null) => None,
+        Some(_) => return Ok(Reply::error(400, "invalid_note")),
     };
     Ok(decided(
-        decide(move |c| store::reject(c, user, &pid, &note)).await?,
+        decide(move |c| store::reject(c, user, &pid, note.as_deref())).await?,
     ))
 }
 
