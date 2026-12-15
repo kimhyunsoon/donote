@@ -49,7 +49,7 @@
   import PagePicker from './PagePicker.svelte';
   import Referenced from './Referenced.svelte';
 
-  /** footer: 본문 바로 아래, 이어 쓰기 영역보다 위에 놓는 것 */
+  /** footer: 이어 쓰기 영역 아래, 페이지의 맨 끝에 놓는 것 */
   let { editor, footer }: { editor: Editor; footer?: Snippet } = $props();
 
   // 이 화면은 편집 하나에만 쓰인다. 화면이 사라지는 중에도 부르는 자리에서 쓴다
@@ -1129,7 +1129,7 @@
 
 <svelte:window {onpointerdown} />
 
-<article>
+<article class:pinned={!!footer}>
   <div class="top">
     <button type="button" class="icon" aria-label="아이콘 바꾸기" bind:this={iconEl} onclick={() => (open = open?.what === 'icon' ? null : { what: 'icon' })}><Emoji of={iconOf(editor)} size={56} /></button>
   </div>
@@ -1212,8 +1212,8 @@
     {/each}
     {#if drop}<div class="drop" style:top="{drop.y}px"></div>{/if}
   </div>
-  {@render footer?.()}
   <button type="button" class="rest" tabindex="-1" aria-label="아래에 이어서 쓰기" onclick={writeBelow}></button>
+  {@render footer?.()}
 </article>
 
 {#if slash?.mark === ':' && rows[slash.id]?.element()}
@@ -1290,6 +1290,10 @@
   @keyframes show { from { opacity: 0; } }
   .rest { display: block; width: 100%; min-height: 34vh; cursor: text; }
   .rest:focus-visible { outline: none; }
+  /* 꼬리말을 둔 페이지는 보이는 높이를 채워 꼬리말이 화면 바닥에 닿는다. 남는 높이는 이어 쓰기 영역이 갖는다 */
+  .pinned { display: flex; flex-direction: column; min-height: var(--fill, auto); }
+  .pinned .rest { flex: 1; }
+  .pinned:has(> :global(.mems)) .rest { min-height: 96px; }
   .pad { padding: 6px; }
   /* 꾹 누르면 앱의 메뉴가 뜨는 자리. 기기의 링크와 이미지 메뉴는 띄우지 않는다 */
   @media (hover: none) {

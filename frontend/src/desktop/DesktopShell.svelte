@@ -154,7 +154,7 @@
   .shell.page { scroll-padding-top: 76px; }
   main { padding-bottom: 140px; }
   /* 모바일처럼 경로와 페이지의 시작 사이를 띄운다 */
-  main.page { padding-top: 24px; }
+  main.page { padding-top: 24px; --fill: calc(100dvh - 236px); }
   .dock { position: fixed; left: var(--side); right: 0; bottom: 28px; z-index: 50; display: flex; flex-direction: column; align-items: center; gap: 14px; pointer-events: none; }
   .dock > :global(*) { pointer-events: auto; }
   .panel { width: min(var(--page), calc(100vw - var(--side) - 80px)); max-height: calc(100dvh - 150px); padding: 20px 24px; overflow-y: auto; transform-origin: 50% 100%; animation: pop-in var(--t-pop) var(--ease-pop); }

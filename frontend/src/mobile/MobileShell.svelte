@@ -247,6 +247,7 @@
     padding: calc(86px + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(var(--gutter), env(safe-area-inset-left));
     scroll-padding-top: calc(70px + env(safe-area-inset-top));
     scroll-padding-bottom: calc(110px + env(safe-area-inset-bottom));
+    --fill: calc(100dvh - 196px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   }
   /* 굴리는 칸이 그림자를 자르지 않게 한다 */
   .bottom > :global(.cards:not(:empty)) { margin: -28px -16px -32px; padding: 28px 16px 46px; max-height: 60dvh; overflow-y: auto; }
