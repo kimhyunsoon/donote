@@ -97,6 +97,50 @@ claude mcp add --transport http donote https://<도메인>/api/mcp \
 - **윈도우**: 리눅스에서 `desktop/build-windows.sh` 로 설치 파일을 만듭니다. `desktop/release.sh` 로 서버에 올리면 설치된 앱이 알아서 업데이트합니다.
 - **리눅스**: `webkit2gtk-4.1`, `libayatana-appindicator`, `librsvg`, `tauri-cli` 를 설치한 뒤 `desktop/build-linux.sh` 를 실행합니다.
 
+## 구조
+
+```mermaid
+flowchart LR
+  subgraph client[클라이언트]
+    web[브라우저, 홈 화면 앱<br/>Svelte 5]
+    desk[데스크톱 앱<br/>Tauri 2]
+    ai[AI<br/>claude.ai, Claude Code]
+  end
+
+  subgraph server[내 서버 Docker]
+    proxy[리버스 프록시<br/>HTTPS]
+    fe[donote-frontend<br/>정적 파일 :80]
+    be[donote-backend<br/>Rust axum :4446]
+    subgraph data[데이터 폴더]
+      docs[(docs/<br/>문서 git 저장소)]
+      db[(donote.db<br/>SQLite)]
+      files[(files/<br/>첨부 파일)]
+    end
+  end
+
+  remote[(백업 git 저장소)]
+  push[브라우저 푸시 서비스]
+
+  web --> proxy
+  desk -- 서버 주소를 여는 창 --> proxy
+  ai -- MCP /api/mcp --> proxy
+  proxy -- /api --> be
+  proxy -- 나머지 --> fe
+  be -. WebSocket 바뀜 알림 .-> web
+  be --> docs
+  be --> db
+  be --> files
+  be -- 매일 백업 --> remote
+  be -- 멘션, 리마인더 --> push
+  push -.-> web
+```
+
+- 페이지는 `docs/` 의 파일로 저장하고, 편집이 30초 멈추면 git 커밋으로 남깁니다.
+- 계정, 알림, 공유 링크, MCP 키, Pensieve 는 SQLite(`donote.db`)에 둡니다.
+- 서버는 바뀐 페이지와 블럭을 WebSocket 으로 알리기만 하고, 화면이 API 로 다시 읽습니다. 동시에 고친 내용은 서버가 합칩니다.
+- 화면이 열려 있으면 그 화면에 알리고, 닫혀 있으면 푸시로 보냅니다.
+- 백업은 하루 한 번 문서 저장소를 원격 git 저장소로 보내고, Pensieve 는 같은 원격의 `pensieve` 브랜치에 계정별 파일로 쌓습니다.
+
 ## 개발
 
 Rust, Node.js, pnpm 10 이 필요합니다.
@@ -105,12 +149,30 @@ Rust, Node.js, pnpm 10 이 필요합니다.
 ./dev.sh    # http://localhost:4447
 ```
 
-| 폴더 | 내용 |
-|---|---|
-| `backend/` | Rust(axum) 서버. API, 문서 저장, 알림, MCP, Pensieve |
-| `frontend/` | Svelte 5 화면과 편집기 |
-| `desktop/` | Tauri 2 데스크톱 앱 |
-| `deploy/` | docker compose 와 배포 스크립트 |
+```
+donote/
+├── backend/            Rust(axum) 서버
+│   └── src/
+│       ├── docs/       문서 git 저장소, 페이지와 표 편집, 합치기
+│       ├── routes/     HTTP API
+│       ├── mcp/        MCP 도구와 안내 글
+│       ├── pensieve/   AI 기억 저장소
+│       ├── notices/    멘션, 리마인더, 푸시
+│       ├── convert/    마크다운, 캘린더 변환
+│       └── core/       세션, 비밀번호, DB, 웹 푸시 같은 공통 코드
+├── frontend/           Svelte 5 화면과 편집기
+│   └── src/
+│       ├── edit/       블럭, 표, 캘린더 편집기
+│       ├── shell/      설정, 검색, 트리, Pensieve 화면
+│       ├── desktop/    넓은 화면 틀
+│       ├── mobile/     좁은 화면 틀
+│       ├── share/      공유 링크 화면
+│       ├── stores/     상태
+│       └── ui/         공통 부품
+├── desktop/            Tauri 2 데스크톱 앱(윈도우, 리눅스 빌드와 업데이트)
+├── deploy/             docker compose 와 배포 스크립트
+└── dev.sh              로컬 실행(backend 4446, frontend 4447)
+```
 
 ## 라이선스
 
