@@ -178,7 +178,7 @@
   h1 { margin-top: 12px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   h2 { display: flex; align-items: center; gap: 8px; margin-top: 36px; font-size: var(--fs-h3, 1.1rem); }
   .group { margin-top: 14px; font-size: var(--fs-small); font-weight: 500; }
-  .gone { color: var(--sub); text-decoration: line-through; }
+  .gone { color: var(--sub); }
   .banner { margin-top: 12px; padding: 10px 14px; border-radius: var(--r); background: var(--sel); font-size: var(--fs-small); }
   .banner.warn, dd.warn { color: var(--danger); }
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 18px 0 20px; font-size: var(--fs-small); }
