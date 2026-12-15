@@ -42,7 +42,8 @@ if ! cargo tauri --version >/dev/null 2>&1; then
   exit 1
 fi
 
-cargo tauri icon icons/source.svg -o icons >/dev/null
+# 리눅스는 판 없는 흰 마크(icons/source-linux.svg)를 쓴다. 트레이와 실행기가 어두운 것을 전제로 한다
+cargo tauri icon icons/source-linux.svg -o icons/linux >/dev/null
 
 # 리눅스는 앱 이름을 donote 로 하고 새 버전을 받지 않는다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
 # 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
@@ -57,7 +58,7 @@ fi
 mkdir -p gen
 python3 - "$url" > gen/linux.json <<'PY'
 import json, sys
-conf = {"productName": "donote", "bundle": {"createUpdaterArtifacts": False}, "plugins": {"updater": {"endpoints": []}}}
+conf = {"productName": "donote", "bundle": {"createUpdaterArtifacts": False, "icon": ["icons/linux/32x32.png", "icons/linux/128x128.png", "icons/linux/128x128@2x.png"]}, "plugins": {"updater": {"endpoints": []}}}
 if sys.argv[1]:
     window = json.load(open("tauri.conf.json"))["app"]["windows"][0]
     window["url"] = sys.argv[1]
@@ -89,8 +90,8 @@ mkdir -p "$(dirname "$BIN")" "$APPS"
 install -m 755 "$built" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
 for size in 32 128 256; do
-  src="icons/${size}x${size}.png"
-  if [ "$size" = 256 ]; then src="icons/128x128@2x.png"; fi
+  src="icons/linux/${size}x${size}.png"
+  if [ "$size" = 256 ]; then src="icons/linux/128x128@2x.png"; fi
   install -Dm 644 "$src" "$ICONS/${size}x${size}/apps/$ID.png"
 done
 sed -e "s|@BIN@|$BIN|g" -e "s|@ID@|$ID|g" linux/donote.desktop > "$APPS/$ID.desktop"

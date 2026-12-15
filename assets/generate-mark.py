@@ -74,6 +74,8 @@ write('assets/icon.svg', icon)
 write('assets/icon-maskable.svg', maskable)
 write('assets/donote-favicon.svg', favicon)
 write('desktop/icons/source.svg', desktop)
+# 리눅스 앱: 사용자의 트레이와 실행기가 늘 어두워서 판 없이 흰 마크만 그림 끝까지 채운다
+write('desktop/icons/source-linux.svg', placed(512, 512, None).replace(INK, PAPER))
 write('frontend/public/logo-mark.svg', mark(INK))
 # 화면 안 로고는 글자색을 따른다
 write('frontend/src/icons/logo/mark.svg', mark('currentColor'))
