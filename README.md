@@ -25,6 +25,50 @@ Pensieve 는 이런 내용을 계정에 쌓아 두는 AI 용 기억 저장소입
 - 기억마다 출처, 근거, 검토 기한, 바뀐 이력이 남습니다.
 - 사람은 화면에서 읽기만 하고, 고칠 것은 AI 에게 말하면 됩니다.
 
+## 구조
+
+```mermaid
+flowchart LR
+  subgraph client[클라이언트]
+    web[브라우저, 홈 화면 앱<br/>Svelte 5]
+    desk[데스크톱 앱<br/>Tauri 2]
+    ai[AI<br/>claude.ai, Claude Code]
+  end
+
+  subgraph server[내 서버 Docker]
+    proxy[리버스 프록시<br/>HTTPS]
+    fe[donote-frontend<br/>정적 파일 :80]
+    be[donote-backend<br/>Rust axum :4446]
+    subgraph data[데이터 폴더]
+      docs[(docs/<br/>문서 git 저장소)]
+      db[(donote.db<br/>SQLite)]
+      files[(files/<br/>첨부 파일)]
+    end
+  end
+
+  remote[(백업 git 저장소)]
+  push[브라우저 푸시 서비스]
+
+  web --> proxy
+  desk -- 서버 주소를 여는 창 --> proxy
+  ai -- MCP /api/mcp --> proxy
+  proxy -- /api --> be
+  proxy -- 나머지 --> fe
+  be -. WebSocket 바뀜 알림 .-> web
+  be --> docs
+  be --> db
+  be --> files
+  be -- 매일 백업 --> remote
+  be -- 멘션, 리마인더 --> push
+  push -.-> web
+```
+
+- 페이지는 `docs/` 의 파일로 저장하고, 편집이 30초 멈추면 git 커밋으로 남깁니다.
+- 계정, 알림, 공유 링크, MCP 키, Pensieve 는 SQLite(`donote.db`)에 둡니다.
+- 서버는 바뀐 페이지와 블럭을 WebSocket 으로 알리기만 하고, 화면이 API 로 다시 읽습니다. 동시에 고친 내용은 서버가 합칩니다.
+- 화면이 열려 있으면 그 화면에 알리고, 닫혀 있으면 푸시로 보냅니다.
+- 백업은 하루 한 번 문서 저장소를 원격 git 저장소로 보내고, Pensieve 는 같은 원격의 `pensieve` 브랜치에 계정별 파일로 쌓습니다.
+
 ## 기능
 
 - **블럭 편집**: 제목, 체크박스, 리스트, 토글, 코드, 리마인더, 하위 페이지, 파일
@@ -96,50 +140,6 @@ claude mcp add --transport http donote https://<도메인>/api/mcp \
 
 - **윈도우**: 리눅스에서 `desktop/build-windows.sh` 로 설치 파일을 만듭니다. `desktop/release.sh` 로 서버에 올리면 설치된 앱이 알아서 업데이트합니다.
 - **리눅스**: `webkit2gtk-4.1`, `libayatana-appindicator`, `librsvg`, `tauri-cli` 를 설치한 뒤 `desktop/build-linux.sh` 를 실행합니다.
-
-## 구조
-
-```mermaid
-flowchart LR
-  subgraph client[클라이언트]
-    web[브라우저, 홈 화면 앱<br/>Svelte 5]
-    desk[데스크톱 앱<br/>Tauri 2]
-    ai[AI<br/>claude.ai, Claude Code]
-  end
-
-  subgraph server[내 서버 Docker]
-    proxy[리버스 프록시<br/>HTTPS]
-    fe[donote-frontend<br/>정적 파일 :80]
-    be[donote-backend<br/>Rust axum :4446]
-    subgraph data[데이터 폴더]
-      docs[(docs/<br/>문서 git 저장소)]
-      db[(donote.db<br/>SQLite)]
-      files[(files/<br/>첨부 파일)]
-    end
-  end
-
-  remote[(백업 git 저장소)]
-  push[브라우저 푸시 서비스]
-
-  web --> proxy
-  desk -- 서버 주소를 여는 창 --> proxy
-  ai -- MCP /api/mcp --> proxy
-  proxy -- /api --> be
-  proxy -- 나머지 --> fe
-  be -. WebSocket 바뀜 알림 .-> web
-  be --> docs
-  be --> db
-  be --> files
-  be -- 매일 백업 --> remote
-  be -- 멘션, 리마인더 --> push
-  push -.-> web
-```
-
-- 페이지는 `docs/` 의 파일로 저장하고, 편집이 30초 멈추면 git 커밋으로 남깁니다.
-- 계정, 알림, 공유 링크, MCP 키, Pensieve 는 SQLite(`donote.db`)에 둡니다.
-- 서버는 바뀐 페이지와 블럭을 WebSocket 으로 알리기만 하고, 화면이 API 로 다시 읽습니다. 동시에 고친 내용은 서버가 합칩니다.
-- 화면이 열려 있으면 그 화면에 알리고, 닫혀 있으면 푸시로 보냅니다.
-- 백업은 하루 한 번 문서 저장소를 원격 git 저장소로 보내고, Pensieve 는 같은 원격의 `pensieve` 브랜치에 계정별 파일로 쌓습니다.
 
 ## 개발
 
