@@ -104,7 +104,7 @@
               <span class="title">{p.title}</span>
               <span class="meta">
                 <span class="st">{PROPOSAL_ACTION_LABEL[p.action]}</span>
-                {#if p.status !== 'pending'}<span class="st">{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
+                {#if p.status !== 'pending'}<span class="st" class:no={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
                 {#if p.by}<span class="sub">{p.by}</span>{/if}
                 <span class="sub num when">{dateLabel(p.created_at)}</span>
               </span>
@@ -178,7 +178,7 @@
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-small); }
   .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
-  .st.overdue { border-color: currentColor; color: var(--danger); }
+  .st.overdue, .st.no { border-color: currentColor; color: var(--danger); }
   .st.all { border-color: var(--acc); color: var(--acc); }
   .hint { margin-top: 12px; }
   .when { margin-left: auto; }

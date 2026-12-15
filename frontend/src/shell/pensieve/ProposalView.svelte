@@ -69,7 +69,7 @@
     <article in:fade>
       <p class="chips">
         <span class="chip">{PROPOSAL_ACTION_LABEL[p.action]}</span>
-        {#if p.status !== 'pending'}<span class="chip">{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
+        {#if p.status !== 'pending'}<span class="chip" class:no={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
       </p>
       <h1 class="disp">{heading}</h1>
 
@@ -157,6 +157,7 @@
   .back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: var(--fs-small); }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; font-size: var(--fs-small); }
   .chip { padding: 0 10px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
+  .chip.no { border-color: currentColor; color: var(--danger); }
   h1 { margin-top: 8px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   h2 { display: flex; align-items: center; gap: 8px; margin-top: 36px; font-size: var(--fs-h3, 1.1rem); }
   .banner { margin-top: 12px; padding: 10px 14px; border-radius: var(--r); background: var(--sel); font-size: var(--fs-small); }

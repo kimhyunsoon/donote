@@ -156,7 +156,7 @@ export type ProposalAction = 'create' | 'update' | 'off';
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
 export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', off: '끄기' };
-export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려됨', withdrawn: '철회됨' };
+export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려', withdrawn: '철회됨' };
 
 /** 제안이 바꾸는 칸의 이름 */
 const FIELD_LABEL: Record<string, string> = {
