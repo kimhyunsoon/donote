@@ -172,8 +172,7 @@
   .cards { display: grid; gap: 16px; margin-top: 32px; }
   .compare { grid-template-columns: 1fr 1fr; }
   .card { min-width: 0; padding: 16px 20px 20px; border: 1px solid var(--line); border-radius: var(--r2); }
-  /* 견줄 때 지금 것은 물러나 있고, 승인하면 될 것이 눈에 먼저 들어온다 */
-  .compare .card:not(.after) { opacity: 0.55; transition: opacity var(--t-fast) var(--ease); }
+  /* 승인하면 될 것이 눈에 먼저 들어온다 */
   .card.after { border-color: var(--ink); background: var(--raise); box-shadow: 0 2px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
   .tag { display: inline-block; margin-bottom: 12px; font-size: var(--fs-small); font-weight: 600; }
   .card.after .tag { border-color: var(--ink); background: var(--ink); color: var(--bg); }
@@ -189,7 +188,6 @@
     .compare { grid-template-columns: 1fr; }
   }
   @media (hover: hover) {
-    .compare .card:not(.after):hover { opacity: 1; }
     .back:hover { color: var(--ink); }
     .pageref:hover { border-color: var(--ink); }
   }
