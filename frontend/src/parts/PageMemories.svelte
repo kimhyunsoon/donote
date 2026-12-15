@@ -40,7 +40,7 @@
 {/if}
 
 <style>
-  .mems { margin-top: 48px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-small); }
+  .mems { margin-top: 32px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-small); }
   .head { display: flex; align-items: center; gap: 4px; min-height: var(--tap); color: var(--sub); }
   .tri { display: grid; place-items: center; width: 22px; height: 22px; }
   .tri::after { content: ''; border: 5px solid transparent; border-left: 7px solid currentColor; border-right: 0; transform: translateX(1.5px); transition: transform var(--t) var(--ease); }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick, untrack } from 'svelte';
+  import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { emojiOf, randomEmoji } from '../icons/emoji';
   import { ApiError } from '../lib/api';
   import { blank, isBlank, isWritten, newId, ownsDocument, type Shape } from '../lib/blocks';
@@ -49,7 +49,8 @@
   import PagePicker from './PagePicker.svelte';
   import Referenced from './Referenced.svelte';
 
-  let { editor }: { editor: Editor } = $props();
+  /** footer: 본문 바로 아래, 이어 쓰기 영역보다 위에 놓는 것 */
+  let { editor, footer }: { editor: Editor; footer?: Snippet } = $props();
 
   // 이 화면은 편집 하나에만 쓰인다. 화면이 사라지는 중에도 부르는 자리에서 쓴다
   const self = untrack(() => editor);
@@ -1211,6 +1212,7 @@
     {/each}
     {#if drop}<div class="drop" style:top="{drop.y}px"></div>{/if}
   </div>
+  {@render footer?.()}
   <button type="button" class="rest" tabindex="-1" aria-label="아래에 이어서 쓰기" onclick={writeBelow}></button>
 </article>
 

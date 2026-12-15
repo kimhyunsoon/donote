@@ -29,8 +29,7 @@
 {:else}
   <SaveState {editor} />
   <!-- 받기를 기다린 페이지만 옅게 나타난다. 바로 그린 페이지가 옅어지면 깜빡여 보인다 -->
-  {#key editor}<div in:arrive|global={{ now: pages.instant }}><PageEditor {editor} /></div>{/key}
-  {#if page.id}<PageMemories page={page.id} />{/if}
+  {#key editor}<div in:arrive|global={{ now: pages.instant }}><PageEditor {editor}>{#snippet footer()}<PageMemories page={page.id} />{/snippet}</PageEditor></div>{/key}
 {/if}
 
 <style>
