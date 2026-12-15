@@ -78,7 +78,8 @@ async fn authorized(req: &Req) -> Result<Option<Key>, AppError> {
         return Ok(None);
     };
     let addr = format!("mcp:{}", req.client_ip().unwrap_or_default());
-    password::wait_turn(&addr).await;
+    // 키는 추측할 수 없을 만큼 길어 기다리는 줄이 차도 거절하지 않는다
+    let _turn = password::wait_turn(&addr).await;
     let key = keys::find(given.trim())?;
     match key {
         Some(_) => password::succeeded(&addr),
