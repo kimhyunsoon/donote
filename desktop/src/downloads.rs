@@ -247,7 +247,12 @@ fn finish(webview: &Webview, id: u32, path: Option<PathBuf>, success: bool) {
         if let Some(path) = path {
             let app = webview.app_handle().clone();
             thread::spawn(move || {
-                let result = app.opener().open_path(path.to_string_lossy(), None::<&str>);
+                let opener = app.opener();
+                let result = if safe_to_open(&path) {
+                    opener.open_path(path.to_string_lossy(), None::<&str>)
+                } else {
+                    opener.reveal_item_in_dir(&path)
+                };
                 note(|| format!("받아서 열기 {id}: {result:?}"));
             });
         }
@@ -266,6 +271,17 @@ fn finish(webview: &Webview, id: u32, path: Option<PathBuf>, success: bool) {
             let _ = app.opener().reveal_item_in_dir(path);
         }
     });
+}
+
+/// 누르기 한 번으로 바로 열어도 되는 문서와 이미지. 그 밖의 파일은 폴더에서 보인다.
+fn safe_to_open(path: &std::path::Path) -> bool {
+    const SAFE: &[&str] = &[
+        "pdf", "png", "jpg", "jpeg", "gif", "webp", "txt", "md", "csv", "docx", "xlsx", "pptx",
+        "odt", "ods", "odp", "hwp", "hwpx",
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| SAFE.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 fn path_of(id: u32) -> Result<PathBuf, String> {
