@@ -211,14 +211,13 @@ export interface Scope {
   off: number;
 }
 
-/** 범위를 화면 글로 */
-export function scopeLines(s: Scope): string[] {
-  const out = [s.layer !== 'all' ? '이 계정만 읽어요.' : s.off > 0 ? `끈 계정 ${s.off}개를 빼고 모든 계정이 읽어요.` : '모든 계정이 읽어요.'];
-  // Pensieve 안의 규칙은 범위를 따로 적지 않는다
-  if (s.house) return out;
-  if (s.projects.length > 0) out.push(`프로젝트 ${s.projects.map((p) => p.title).join(', ')} 에만 걸려요.`);
-  else if (s.kind === 'rule') out.push('전역 규칙이라 모든 작업에 걸려요.');
-  return out;
+/** 범위를 화면 글 한 문장으로 */
+export function scopeText(s: Scope): string {
+  const who = s.layer !== 'all' ? '이 계정' : s.off > 0 ? `끈 계정 ${s.off}개를 빼고 모든 계정` : '모든 계정';
+  if (s.house) return `${who}의 Pensieve 사용에 적용돼요.`;
+  if (s.projects.length > 0) return `${who}의 프로젝트 ${s.projects.map((p) => p.title).join(', ')} 작업에 적용돼요.`;
+  if (s.kind === 'rule') return `${who}의 모든 작업에 적용돼요.`;
+  return `${who}이 읽어요.`;
 }
 
 /** 제안 화면이 그리는 기억 한 장. 덧붙이기를 미리 본 것은 id 가 없다 */

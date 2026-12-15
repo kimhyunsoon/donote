@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel, scopeLines } from '../../lib/pensieve';
+  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel, scopeText } from '../../lib/pensieve';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -21,7 +21,7 @@
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
   const heading = $derived(p?.after?.title ?? p?.current?.title ?? p?.entry?.title ?? '제목 없음');
   /** 승인하면 범위가 지금과 달라진다 */
-  const scopeMoves = $derived(!!p?.current_scope && !!p.after_scope && JSON.stringify(scopeLines(p.current_scope)) !== JSON.stringify(scopeLines(p.after_scope)));
+  const scopeMoves = $derived(!!p?.current_scope && !!p.after_scope && scopeText(p.current_scope) !== scopeText(p.after_scope));
 
   /** 반려 사유의 글자 수 상한. 서버의 이유 칸과 같다 */
   const REASON_MAX = 1000;
@@ -98,10 +98,10 @@
       {#if p.action === 'off'}
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
-        <ul class="scope">{#each scopeLines(p.after_scope) as l (l)}<li>{l}</li>{/each}</ul>
-        {#if scopeMoves && p.current_scope}<p class="sub small">지금은 {scopeLines(p.current_scope).join(' ')}</p>{/if}
+        <p class="scope">{scopeText(p.after_scope)}</p>
+        {#if scopeMoves && p.current_scope}<p class="sub small">지금은 {scopeText(p.current_scope)}</p>{/if}
       {:else if p.current_scope}
-        <ul class="scope">{#each scopeLines(p.current_scope) as l (l)}<li>{l}</li>{/each}</ul>
+        <p class="scope">{scopeText(p.current_scope)}</p>
       {/if}
 
       {#snippet card(label: string, m: NonNullable<typeof p.current>, after: boolean)}
@@ -166,7 +166,7 @@
   .facts dt { color: var(--sub); }
   .facts dd { margin: 0; min-width: 0; }
   .wrap { overflow-wrap: anywhere; white-space: pre-wrap; }
-  .scope { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .scope { margin-top: 10px; }
   .small { font-size: var(--fs-small); }
   .small:not(label) { margin-top: 6px; }
   .cards { display: grid; gap: 16px; margin-top: 32px; }
