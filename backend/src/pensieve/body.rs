@@ -139,6 +139,16 @@ pub fn memories(blocks: &[Object]) -> Vec<String> {
     out
 }
 
+/// 본문이 이 페이지를 가리키는지. pageref 블럭과 글 속 페이지 조각을 본다
+pub fn points_to(blocks: &[Object], page: &str) -> bool {
+    blocks.iter().any(|b| {
+        b.get("page").and_then(Value::as_str) == Some(page)
+            || content::list(b, "c")
+                .iter()
+                .any(|p| p.get("page").and_then(Value::as_str) == Some(page))
+    })
+}
+
 /// 글 하나를 본문으로. 시험과 기본값에 쓴다
 pub fn of_text(s: &str) -> Value {
     json!([{ "t": "text", "c": [s] }])

@@ -45,6 +45,11 @@ class Pensieve {
   /** 이력에서 연 그때의 내용. 키는 rev */
   snapshots = $state.raw<Record<number, Memory | 'error'>>({});
 
+  /** 지금 연 페이지를 가리키는 기억 */
+  onPage = $state.raw<(MemoryName & { via: ('body' | 'source')[] })[]>([]);
+  #onPageId: string | null = null;
+  #onPageSeq = 0;
+
   #listSeq = 0;
   #entrySeq = 0;
   #proposalsSeq = 0;
@@ -234,8 +239,23 @@ class Pensieve {
     if (open) void this.openProposal(open);
   }
 
+  /** 페이지를 가리키는 기억을 읽는다. 못 읽으면 비워 두고 페이지는 그대로 보인다 */
+  async loadPage(id: string | null): Promise<void> {
+    const seq = ++this.#onPageSeq;
+    if (id !== this.#onPageId) this.onPage = [];
+    this.#onPageId = id;
+    if (!id) return;
+    try {
+      const got = await api<{ memories: (MemoryName & { via: ('body' | 'source')[] })[] }>(`/api/pensieve/pages/${encodeURIComponent(id)}`);
+      if (seq === this.#onPageSeq) this.onPage = got.memories;
+    } catch {
+      if (seq === this.#onPageSeq) this.onPage = [];
+    }
+  }
+
   /** 외부 AI 가 기억을 바꿨다. 보고 있는 것만 다시 읽는다 */
   changed(ids: readonly string[]): void {
+    if (this.#onPageId) void this.loadPage(this.#onPageId);
     if (this.known || this.listState !== 'idle') void this.load();
     const open = this.entry?.id;
     if (open && (ids.length === 0 || ids.includes(open))) void this.open(open);
@@ -243,6 +263,9 @@ class Pensieve {
 
   clear(): void {
     this.#listSeq += 1;
+    this.#onPageSeq += 1;
+    this.#onPageId = null;
+    this.onPage = [];
     this.leave();
     this.counts = zero();
     this.overdue = 0;

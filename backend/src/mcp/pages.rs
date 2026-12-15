@@ -10,7 +10,9 @@ use crate::docs::notice::Notice;
 use crate::docs::page::owned;
 use crate::docs::table::type_of;
 use crate::edits::{self, Outcome, Save, Saved};
-use crate::mcp::keys::Key;
+use crate::mcp::keys::{Key, Scope};
+use crate::pensieve::store::{Error as PvError, pointing_to};
+use crate::pensieve::today;
 use crate::routes::pages::with_names;
 use crate::{files, order, params, pending, socket};
 
@@ -98,7 +100,7 @@ pub fn search(_key: &Key, args: &Value) -> Out {
 }
 
 /// 블럭은 `offset` 부터 `limit` 개. 그 범위에 놓인 표는 열과 행을 모두 싣는다
-pub fn read(_key: &Key, args: &Value) -> Out {
+pub fn read(key: &Key, args: &Value) -> Out {
     let id = text(args, "page")?;
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     let limit = args
@@ -127,6 +129,15 @@ pub fn read(_key: &Key, args: &Value) -> Out {
         v.page["blocks"] = Value::Array(shown);
     } else {
         v.page["error"] = json!("페이지 형식이 어긋나 블럭을 읽을 수 없어요");
+    }
+    // Pensieve 를 읽을 수 없는 키에는 기억을 싣지 않는다
+    if key.allows(Scope::PensieveRead) {
+        let memories = match pointing_to(&db::conn(), key.user_id, id, today()) {
+            Ok(list) => list,
+            Err(PvError::Db(e)) => return Err(e.into()),
+            Err(_) => vec![],
+        };
+        v.page["memories"] = json!(memories);
     }
     Ok(with_names(v)?)
 }

@@ -581,6 +581,96 @@ async fn pensieve_tools() {
     );
     setup_flow(&app, w).await;
 
+    // 페이지를 가리키는 기억: 본문 참조와 출처를 보고, 남의 것과 보관한 것은 빠진다
+    let made = tool(
+        &app,
+        &pw,
+        "pages_create",
+        json!({ "title": "가리켜지는 페이지" }),
+    )
+    .await
+    .unwrap();
+    let pid = made["page"].as_str().unwrap().to_string();
+    let by_body = tool(&app, w, "pensieve_write", json!({ "kind": "rule", "subtype": "default", "title": "본문이 가리키는 규칙", "areas": ["dev"], "keys": ks(), "sources": conv(), "basis": "user", "body": [{ "t": "pageref", "page": pid }] })).await.unwrap();
+    let by_source = tool(&app, w, "pensieve_write", json!({ "kind": "case", "subtype": "fix", "title": "페이지에서 나온 사례", "areas": ["dev"], "keys": ks(), "sources": [{ "kind": "page", "ref": pid }], "basis": "user", "body": [{ "t": "text", "c": ["글 속 ", { "page": pid }] }] })).await.unwrap();
+    let gone = tool(&app, w, "pensieve_write", json!({ "kind": "case", "subtype": "fix", "title": "보관할 사례", "areas": ["dev"], "keys": ks(), "sources": [{ "kind": "page", "ref": pid }], "basis": "user", "body": body::of_text("x") })).await.unwrap();
+    tool(
+        &app,
+        w,
+        "pensieve_retire",
+        json!({ "id": gone["id"], "reason": "시험" }),
+    )
+    .await
+    .unwrap();
+    let theirs_case = tool(&app, tw, "pensieve_write", json!({ "kind": "case", "subtype": "fix", "title": "남의 사례", "areas": ["dev"], "keys": ks(), "sources": [{ "kind": "page", "ref": pid }], "basis": "user", "body": body::of_text("x") })).await.unwrap();
+    let (status, v) = http(
+        &app,
+        "GET",
+        &format!("/api/pensieve/pages/{pid}"),
+        &[("cookie", &mine)],
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    let got: Vec<(&str, Value)> = v["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| (m["id"].as_str().unwrap(), m["via"].clone()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (by_body["id"].as_str().unwrap(), json!(["body"])),
+            (by_source["id"].as_str().unwrap(), json!(["body", "source"])),
+        ],
+        "{v}"
+    );
+    let (_, v) = http(
+        &app,
+        "GET",
+        &format!("/api/pensieve/pages/{pid}"),
+        &[("cookie", &theirs)],
+        None,
+    )
+    .await;
+    assert_eq!(
+        v["memories"].as_array().unwrap().len(),
+        1,
+        "남에게는 자기 기억만: {v}"
+    );
+    // 뒤의 시험이 다른 계정의 기억을 비어 있다고 보므로 걷어 낸다
+    for sql in [
+        "DELETE FROM pv_history WHERE entry_id = ?",
+        "DELETE FROM pv_entries WHERE id = ?",
+    ] {
+        db::run(
+            &db::conn(),
+            sql,
+            params![theirs_case["id"].as_str().unwrap()],
+        )
+        .unwrap();
+    }
+    let (status, _) = http(
+        &app,
+        "GET",
+        &format!("/api/pensieve/pages/{pid}"),
+        &[],
+        None,
+    )
+    .await;
+    assert_eq!(status, 401);
+    // MCP 의 pages_read 는 Pensieve 를 읽을 수 있는 키에만 기억을 싣는다
+    let both = make_key(&app, &mine, "둘 다", json!(["pages:read", "pensieve:read"])).await;
+    let v = tool(&app, &both, "pages_read", json!({ "page": pid }))
+        .await
+        .unwrap();
+    assert_eq!(v["memories"].as_array().unwrap().len(), 2, "{v}");
+    let v = tool(&app, pages_only, "pages_read", json!({ "page": pid }))
+        .await
+        .unwrap();
+    assert!(v.get("memories").is_none(), "{v}");
+
     // 필수 칸과 종류별 검사
     let e = err(tool(&app, w, "pensieve_write", json!({ "title": "x" })).await);
     assert!(e.contains("kind, areas, sources, basis"), "{e}");

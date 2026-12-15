@@ -78,6 +78,16 @@ async fn at(req: Req) -> HResult {
     run(move |c| store::screen_at(c, user, &id, rev, today())).await
 }
 
+/// 이 페이지를 가리키는 기억. 없으면 빈 목록
+async fn on_page(req: Req) -> HResult {
+    let user = user(&req);
+    let page = req.param("pid").to_string();
+    run(move |c| {
+        store::pointing_to(c, user, &page, today()).map(|list| Some(json!({ "memories": list })))
+    })
+    .await
+}
+
 async fn proposals(req: Req) -> HResult {
     let user = user(&req);
     run(move |c| store::screen_proposals(c, user).map(Some)).await
@@ -184,6 +194,7 @@ pub fn register(r: &mut Routes) {
     r.add("GET", "/api/pensieve", "/:id/history", auth, history);
     r.add("GET", "/api/pensieve", "/:id/history/:rev", auth, at);
     r.add("POST", "/api/pensieve", "/:id/retire", auth, retire);
+    r.add("GET", "/api/pensieve", "/pages/:pid", auth, on_page);
     r.add("GET", "/api/pensieve", "/proposals", auth, proposals);
     r.add("GET", "/api/pensieve", "/proposals/:pid", auth, proposal);
     r.add(

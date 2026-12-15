@@ -2403,6 +2403,47 @@ fn merge(list: &mut Vec<Value>, mut b: Value, rel: &str) {
     list.push(b);
 }
 
+/// 이 페이지를 가리키는 보이는 기억. 본문의 페이지 참조(`body`)와 출처(`source`)를 본다.
+/// 보관하거나 대체된 것과 이 계정이 끈 전체 기억은 빠진다. 종류 순서, 제목 순이다
+pub fn pointing_to(c: &Connection, user: i64, page: &str, today: NaiveDate) -> Result<Vec<Value>> {
+    let quoted = format!("\"{page}\"");
+    let rows = db::all(
+        c,
+        &format!(
+            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.status = '{VALID}' \
+             AND (instr(e.body, ?2) > 0 OR instr(e.sources, ?2) > 0)",
+            visible("e", 1)
+        ),
+        params![user, quoted],
+    )?;
+    let mut out: Vec<(usize, String, Value)> = vec![];
+    for r in &rows {
+        let mut via = vec![];
+        if body::points_to(&body::load(db::text(r, "body")), page) {
+            via.push("body");
+        }
+        let from_source = parsed(r, "sources").as_array().is_some_and(|list| {
+            list.iter()
+                .any(|x| x["kind"] == "page" && x["ref"].as_str() == Some(page))
+        });
+        if from_source {
+            via.push("source");
+        }
+        if via.is_empty() {
+            continue;
+        }
+        let mut b = brief(r, today);
+        b["via"] = json!(via);
+        let order = super::KINDS
+            .iter()
+            .position(|k| *k == s(r, "kind"))
+            .unwrap_or(super::KINDS.len());
+        out.push((order, s(r, "title").to_lowercase(), b));
+    }
+    out.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    Ok(out.into_iter().map(|(_, _, v)| v).collect())
+}
+
 /// 프로젝트와 그 따르는 규칙, 할 일
 pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     let rows = entries_of_user(c, who.user)?;

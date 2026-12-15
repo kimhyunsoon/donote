@@ -4,6 +4,7 @@
   import { spots } from '../stores/spot.svelte';
   import Button from '../ui/Button.svelte';
   import PageEditor from '../edit/PageEditor.svelte';
+  import PageMemories from './PageMemories.svelte';
   import SaveState from './SaveState.svelte';
 
   const page = $derived(pages.page);
@@ -29,6 +30,7 @@
   <SaveState {editor} />
   <!-- 받기를 기다린 페이지만 옅게 나타난다. 바로 그린 페이지가 옅어지면 깜빡여 보인다 -->
   {#key editor}<div in:arrive|global={{ now: pages.instant }}><PageEditor {editor} /></div>{/key}
+  {#if page.id}<PageMemories page={page.id} />{/if}
 {/if}
 
 <style>
