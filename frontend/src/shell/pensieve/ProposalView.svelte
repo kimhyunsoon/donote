@@ -173,7 +173,7 @@
   .compare { grid-template-columns: 1fr 1fr; }
   .card { min-width: 0; padding: 16px 20px 20px; border: 1px solid var(--line); border-radius: var(--r2); }
   /* 승인하면 될 것이 눈에 먼저 들어온다 */
-  .card.after { border-color: var(--ink); background: var(--raise); box-shadow: 0 2px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
+  .card.after { border-color: color-mix(in srgb, var(--ink) 45%, var(--line)); background: var(--raise); box-shadow: 0 2px 12px color-mix(in srgb, var(--ink) 10%, transparent); }
   .tag { display: inline-block; margin-bottom: 12px; font-size: var(--fs-small); font-weight: 600; }
   .card.after .tag { border-color: var(--ink); background: var(--ink); color: var(--bg); }
   .pageref { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
