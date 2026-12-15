@@ -105,30 +105,24 @@
         <ul class="scope">{#each scopeLines(p.current_scope) as l (l)}<li>{l}</li>{/each}</ul>
       {/if}
 
+      {#snippet card(label: string, m: NonNullable<typeof p.current>, after: boolean, marks: ReadonlySet<string> = new Set())}
+        <section class="card" class:after>
+          <span class="chip tag">{label}</span>
+          <MemorySheet {m} changed={marks} />
+        </section>
+      {/snippet}
+
       {#if p.action === 'create'}
-        {#if p.after}
-          <h2 class="disp">승인하면 생길 규칙</h2>
-          <MemorySheet m={p.after} />
-        {/if}
+        {#if p.after}<div class="cards">{@render card('승인하면 생길 규칙', p.after, true)}</div>{/if}
       {:else if p.action === 'off'}
-        {#if p.current}
-          <h2 class="disp">끌 규칙</h2>
-          <MemorySheet m={p.current} />
-        {/if}
+        {#if p.current}<div class="cards">{@render card('끌 규칙', p.current, false)}</div>{/if}
       {:else if p.after && p.current}
-        <div class="compare">
-          <section>
-            <h2 class="disp">지금 규칙</h2>
-            <MemorySheet m={p.current} />
-          </section>
-          <section>
-            <h2 class="disp">승인하면</h2>
-            <MemorySheet m={p.after} {changed} />
-          </section>
+        <div class="cards compare">
+          {@render card('지금 규칙', p.current, false)}
+          {@render card('승인하면', p.after, true, changed)}
         </div>
       {:else if p.current}
-        <h2 class="disp">지금 규칙</h2>
-        <MemorySheet m={p.current} />
+        <div class="cards">{@render card('지금 규칙', p.current, false)}</div>
       {/if}
 
       {#if rejecting}
@@ -175,8 +169,12 @@
   .scope { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 0; padding: 0; list-style: none; }
   .small { font-size: var(--fs-small); }
   .small:not(label) { margin-top: 6px; }
-  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0 32px; }
-  .compare > section { min-width: 0; }
+  .cards { display: grid; gap: 16px; margin-top: 32px; }
+  .compare { grid-template-columns: 1fr 1fr; }
+  .card { min-width: 0; padding: 16px 20px 20px; border: 1px solid var(--line); border-radius: var(--r2); }
+  .card.after { background: var(--sel); }
+  .tag { display: inline-block; margin-bottom: 12px; font-size: var(--fs-small); font-weight: 600; }
+  .card.after .tag { border-color: var(--ink); color: var(--ink); }
   .pageref { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .reject { display: flex; flex-direction: column; gap: 8px; margin-top: 36px; }
   textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
