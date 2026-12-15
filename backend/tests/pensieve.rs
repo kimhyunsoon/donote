@@ -86,10 +86,7 @@ fn start_paths() {
         "~/workspace/donote/backend",
         "~/workspace/donote/"
     ));
-    assert!(store::under(
-        "~/workspace/acme/widget",
-        "~/workspace/acme"
-    ));
+    assert!(store::under("~/workspace/acme/widget", "~/workspace/acme"));
     assert!(!store::under(
         "~/workspace/acme/widget-cad",
         "~/workspace/acme/widget"
@@ -1307,10 +1304,7 @@ async fn pensieve_tools() {
             &app,
             w,
             "pensieve_write",
-            project(
-                "widget",
-                json!({ "paths": ["~/workspace/acme/widget/"] }),
-            ),
+            project("widget", json!({ "paths": ["~/workspace/acme/widget/"] })),
         )
         .await,
     );
