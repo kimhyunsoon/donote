@@ -1,6 +1,6 @@
 <script lang="ts">
   import { allowsBreaks, isWritten, plainOf } from '../lib/blocks';
-  import { langLabel, langs, MATH, PLAIN } from '../lib/code.svelte';
+  import { DIAGRAM, langLabel, langs, MATH, PLAIN } from '../lib/code.svelte';
   import { dateLabel } from '../lib/dates';
   import type { Incoming } from '../lib/incoming';
   import { bulletShape } from '../lib/outline';
@@ -12,6 +12,7 @@
   import type { Caret, Editor } from '../stores/editor.svelte';
   import { textOf } from '../lib/pieces';
   import CodeFrame from '../parts/CodeFrame.svelte';
+  import DiagramView from '../parts/DiagramView.svelte';
   import MathView from '../parts/MathView.svelte';
   import { lit } from '../stores/lit.svelte';
   import { viewport } from '../stores/viewport.svelte';
@@ -100,10 +101,10 @@
   let grip: HTMLElement | undefined = $state();
   /** 언어를 고르는 메뉴가 붙은 단추 */
   let picker = $state<HTMLElement | null>(null);
-  /** 수식 원문을 고치는 중인지. 고치지 않을 때는 그린 수식만 보인다 */
+  /** 수식이나 다이어그램 원문을 고치는 중인지. 고치지 않을 때는 그린 것만 보인다 */
   let writing = $state(false);
   let drawn = $state(false);
-  const folded = $derived(block.t === 'code' && block.lang === MATH && drawn && !writing);
+  const folded = $derived(block.t === 'code' && (block.lang === MATH || block.lang === DIAGRAM) && drawn && !writing);
 
   const langItems = $derived.by(() => {
     if (block.t !== 'code') return [];
@@ -208,7 +209,7 @@
           lang={block.lang}
           links={false}
           {label}
-          placeholder={current ? (block.lang === MATH ? '수식' : '코드') : ''}
+          placeholder={current ? (block.lang === MATH ? '수식' : block.lang === DIAGRAM ? '다이어그램' : '코드') : ''}
           onchange={onwrite}
           {onkey}
           {onenter}
@@ -227,7 +228,8 @@
           onbreak={onbreak}
         />
       </div>
-      {#if block.lang === MATH}<MathView text={textOf(block.c)} bind:ok={drawn} onclick={() => line?.focus(-1)} />{/if}
+      {#if block.lang === MATH}<MathView text={textOf(block.c)} bind:ok={drawn} onclick={() => line?.focus(-1)} />
+      {:else if block.lang === DIAGRAM}<DiagramView text={textOf(block.c)} bind:ok={drawn} onclick={() => line?.focus(-1)} />{/if}
     </CodeFrame>
     {#if picker}
       <Popover label="언어" anchor={picker} width={220} onclose={() => (picker = null)}>

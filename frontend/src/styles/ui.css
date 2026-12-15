@@ -158,3 +158,6 @@ tr.lit > td, li.lit { animation: litbg var(--t-lit) var(--ease); }
 /* 글 속 서식. 편집하는 글 칸과 읽는 화면이 같다 */
 .line:not(.code) strong, .pieces strong { font-weight: 650; }
 .line:not(.code) code, .pieces code { padding: 0.1em 0.3em; border-radius: 4px; background: var(--code-bg); font-family: var(--mono); font-size: 0.88em; overflow-wrap: anywhere; }
+
+/* 다이어그램을 그리는 동안 글자 폭을 재는 자리. 보이는 그림과 같은 글꼴과 크기로 잰다 */
+.diagram-draft { position: fixed; top: 0; left: -10000px; visibility: hidden; font-family: var(--font); font-size: 16px; line-height: normal; }

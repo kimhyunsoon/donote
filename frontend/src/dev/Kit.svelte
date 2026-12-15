@@ -178,7 +178,8 @@
         <div class="blk line"><Emoji of="1f3dd" /><span class="pageref">제주 답사</span></div>
         <div class="blk"><span class="chip"><Icon name="file-pdf" />견적서.pdf<span class="sub">1.2MB</span></span></div>
         <div class="blk"><CodeView block={{ id: 'b_k1', rev: '', t: 'code', lang: 'python', c: ['def area(w, h):\n    # 넓이\n    return w * h  # 아주 긴 줄은 블럭 안에서 가로로 스크롤한다. 아주 긴 줄은 블럭 안에서 가로로 스크롤한다.'] }} /></div>
-        <div class="blk"><CodeView block={{ id: 'b_k2', rev: '', t: 'code', lang: 'mermaid', c: ['graph TD\n  A --> B'] }} /></div>
+        <div class="blk"><CodeView block={{ id: 'b_k2', rev: '', t: 'code', lang: 'kotlin', c: ['fun main() = println("목록에 없는 언어")'] }} /></div>
+        <div class="blk"><CodeView block={{ id: 'b_k3', rev: '', t: 'code', lang: 'mermaid', c: ['graph LR\n  A[쓰기] --> B[(저장)] --> C{알림}'] }} /></div>
       </div>
     </section>
 
