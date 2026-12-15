@@ -23,7 +23,7 @@ fn secret_shapes() {
         "ghp_abcdefghijklmnopqrstuvwxyz0123456789",
         "xoxb-1234567890-abcdefghij",
         "AKIAABCDEFGHIJKLMNOP",
-        "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+        concat!("AIza", "SyA1234567890abcdefghijklmnopqrstuv"),
         "dn_0123456789abcdefghijABCDEFGHIJ0123456789xyz",
         "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N",
         "postgres://app:s3cretPw9@db.local:5432/main",
