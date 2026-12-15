@@ -152,6 +152,8 @@ async fn pensieve_layer() {
         std::env::set_var("INITIAL_USERNAME", "boss");
         std::env::set_var("INITIAL_PASSWORD", "secret-pw");
         std::env::set_var("PENSIEVE_ALL_OWNER", "boss");
+        // 빈 Pensieve 에서 시작한다. 기본 규칙 채우기는 pensieve_seed 시험이 본다
+        std::env::set_var("PENSIEVE_SEED", "0");
     }
     let _app = bootstrap::app().await.unwrap();
 

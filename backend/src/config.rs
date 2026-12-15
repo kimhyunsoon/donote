@@ -36,6 +36,8 @@ pub struct Config {
     pub backup_ssh_dir: Option<String>,
     /// Pensieve 전체 계층의 주인 계정 이름. 처음 지정할 때만 쓴다
     pub pensieve_all_owner: String,
+    /// 전체 계층이 비었으면 기본 안의 규칙으로 채운다. 빈 Pensieve 를 전제로 하는 시험만 끈다
+    pub pensieve_seed: bool,
 }
 
 pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
@@ -65,6 +67,7 @@ pub static CONFIG: LazyLock<Config> = LazyLock::new(|| {
         backup_ssh_dir: c::env_nonempty("BACKUP_SSH_DIR"),
         pensieve_all_owner: c::env_nonempty("PENSIEVE_ALL_OWNER")
             .unwrap_or_else(|| PENSIEVE_ALL_OWNER.into()),
+        pensieve_seed: c::env_nonempty("PENSIEVE_SEED").as_deref() != Some("0"),
         data_dir,
     }
 });

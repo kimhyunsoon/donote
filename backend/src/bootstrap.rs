@@ -34,6 +34,17 @@ pub async fn app() -> db::Result<App> {
     initial_user().await?;
     crate::pensieve::store::own_layer(&db::conn(), &CONFIG.pensieve_all_owner)
         .map_err(|e| db::DbError::msg(e.to_string()))?;
+    if CONFIG.pensieve_seed {
+        use crate::pensieve::store::Error as PvError;
+        let seeded = crate::pensieve::store::seed_all(&db::conn(), crate::pensieve::today())
+            .map_err(|e| match e {
+                PvError::Db(e) => e,
+                PvError::Bad(m) | PvError::Changed(m, _) => db::DbError::msg(m),
+            })?;
+        if seeded["created"] != 0 || seeded["retired"] != 0 {
+            tracing::info!("pensieve 전체 계층: {seeded}");
+        }
+    }
     session::init_store()?;
     files::measure_all()?;
     store::open().map_err(|e| db::DbError::msg(e.to_string()))?;

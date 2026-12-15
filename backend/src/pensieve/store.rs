@@ -236,6 +236,95 @@ pub fn own_layer(c: &Connection, username: &str) -> db::Result<Option<i64>> {
     Ok(Some(owner))
 }
 
+/// 전체 계층에 안의 규칙이 하나도 없으면(내린 것 포함) setup.json 의 기본 규칙으로 주인 계정에 채운다.
+/// 그다음 계정마다 남은 옛 설정 복사본(props.setup)을 같은 번호의 전체 규칙이 맡으므로 내린다.
+/// 주인의 복사본은 그 전체 규칙으로 대체하고, 다른 계정의 것은 대체할 수 없으므로(자기 기억끼리만) 까닭만 적어 내린다
+pub fn seed_all(c: &Connection, today: NaiveDate) -> Result<Value> {
+    let Some(owner) = layer_owner(c)? else {
+        return Ok(json!({ "created": 0, "retired": 0 }));
+    };
+    let has_house = db::all(
+        c,
+        "SELECT kind, keys FROM pv_entries WHERE layer = ?",
+        params![LAYER_ALL],
+    )?
+    .iter()
+    .any(is_house);
+    let mut created = 0;
+    if !has_house {
+        let tx = c.unchecked_transaction()?;
+        let who = Who {
+            user: owner,
+            key: None,
+        };
+        for r in setup_template()["rules"].as_array().into_iter().flatten() {
+            let mut props = json!({ "setup": r["key"] });
+            if let Some(ph) = r.get("phase") {
+                props["phase"] = ph.clone();
+            }
+            let body: Vec<Value> = r["text"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|l| json!({ "t": "text", "c": [l] }))
+                .collect();
+            let args = json!({
+                "kind": "rule",
+                "subtype": "must",
+                "title": r["title"],
+                "keys": r["keys"],
+                "areas": ["tools"],
+                "basis": "user",
+                "body": body,
+                "security": r.get("security").and_then(Value::as_bool).unwrap_or(false),
+                "review_due": after_days(today, 365),
+                "props": props,
+                "sources": [{ "kind": "repo", "ref": "donote:backend/src/pensieve/setup.json", "at": today.to_string(), "note": "기본 안의 규칙" }],
+                "reason": "기본 안의 규칙으로 전체 계층을 채움",
+            });
+            apply(&tx, who, &args, LAYER_ALL, today)?;
+            created += 1;
+        }
+        tx.commit()?;
+    }
+    // 번호마다 지금 맡고 있는 전체 규칙
+    let mut by_key: HashMap<String, String> = HashMap::new();
+    for r in db::all(
+        c,
+        "SELECT id, props FROM pv_entries WHERE layer = ? AND status = ?",
+        params![LAYER_ALL, VALID],
+    )? {
+        if let Some(k) = parsed(&r, "props")["setup"].as_str() {
+            by_key.insert(k.to_string(), s(&r, "id").to_string());
+        }
+    }
+    let mut retired = 0;
+    for r in db::all(
+        c,
+        "SELECT id, user_id, props FROM pv_entries WHERE layer = ? AND status = ?",
+        params![LAYER_PERSONAL, VALID],
+    )? {
+        let Some(all_id) = parsed(&r, "props")["setup"]
+            .as_str()
+            .and_then(|k| by_key.get(k))
+        else {
+            continue;
+        };
+        let user = db::int(&r, "user_id").unwrap_or(0);
+        let who = Who { user, key: None };
+        let mut args = json!({
+            "id": s(&r, "id"),
+            "reason": format!("기본 안의 규칙은 전체 계층의 {all_id} 가 모든 계정에 맡아 이 복사본을 내림"),
+        });
+        if user == owner {
+            args["superseded_by"] = json!(all_id);
+        }
+        retire(c, who, &args, today)?;
+        retired += 1;
+    }
+    Ok(json!({ "created": created, "retired": retired }))
+}
+
 fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
