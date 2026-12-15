@@ -1,4 +1,4 @@
-//! 외부 AI 의 Pensieve 도구. 키 주인의 기억과 전체 기억을 읽고, 전체 기억 쓰기는 주인이 아니면 제안이 된다
+//! 외부 AI 의 Pensieve 도구. 키 오너의 기억과 전체 기억을 읽고, 전체 기억 쓰기는 오너가 아니면 제안이 된다
 use chrono::NaiveDate;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -21,7 +21,7 @@ fn fail(e: Error) -> Fail {
     }
 }
 
-/// 연결 하나를 잡고 키 주인으로 부른다
+/// 연결 하나를 잡고 키 오너로 부른다
 fn with(key: &Key, f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<Value>) -> Out {
     let who = Who {
         user: key.user_id,

@@ -1,5 +1,5 @@
-//! Pensieve 계층: 전체 기억은 모든 계정이 읽고, 끈 계정에서만 빠지고, 주인만 바로 고치며
-//! 다른 계정의 쓰기는 제안으로 쌓여 주인이 승인하거나 반려한다
+//! Pensieve 계층: 전체 기억은 모든 계정이 읽고, 끈 계정에서만 빠지고, 오너만 바로 고치며
+//! 다른 계정의 쓰기는 제안으로 쌓여 오너가 승인하거나 반려한다
 use donote_backend::bootstrap;
 use donote_backend::core::{db, password};
 use donote_backend::params;
@@ -157,7 +157,7 @@ async fn pensieve_layer() {
     }
     let _app = bootstrap::app().await.unwrap();
 
-    // 시작할 때 전체 계층의 주인이 정해진다
+    // 시작할 때 전체 계층의 오너가 정해진다
     let boss = id_of(&db::conn(), "boss");
     let layer = db::get(
         &db::conn(),
@@ -179,7 +179,7 @@ async fn pensieve_layer() {
         json!(["pensieve", "계층시험", "layer"]),
     );
     let all_global = rule(boss, "계층시험 전체 전역 규칙", kw.clone());
-    let boss_own = rule(boss, "계층시험 주인 개인 규칙", kw.clone());
+    let boss_own = rule(boss, "계층시험 오너 개인 규칙", kw.clone());
     let alice_own = rule(a, "계층시험 앨리스 개인 규칙", kw.clone());
     let bob_own = rule(b, "계층시험 밥 개인 규칙", kw.clone());
     to_all(&all_house);
@@ -246,8 +246,8 @@ async fn pensieve_layer() {
     assert!(global(b).contains(&all_global));
     assert!(house(a).contains(&all_house));
 
-    // 주인은 props.layer all 로 전체 기억을 바로 쓴다. 규칙은 1년 기한이고 props 에 layer 는 남지 않는다
-    let mut args = rule_args("계층시험 주인이 바로 쓴 전체 규칙", kw.clone());
+    // 오너는 props.layer all 로 전체 기억을 바로 쓴다. 규칙은 1년 기한이고 props 에 layer 는 남지 않는다
+    let mut args = rule_args("계층시험 오너가 바로 쓴 전체 규칙", kw.clone());
     args["props"] = json!({ "layer": "all" });
     let v = ok(store::write(&db::conn(), who(boss), &args, today()));
     let direct = v["id"].as_str().unwrap().to_string();
@@ -309,7 +309,7 @@ async fn pensieve_layer() {
     bad_args["links"] = json!([{ "rel": "related", "to": bob_own }]);
     let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
     assert!(e.contains("전체 기억만 가리킬 수 있어요"), "{e}");
-    // 주인의 개인 기억도, 없는 기억도 같은 문장으로 거절한다
+    // 오너의 개인 기억도, 없는 기억도 같은 문장으로 거절한다
     for target in [boss_own.as_str(), "m_nothere"] {
         bad_args["links"] = json!([{ "rel": "related", "to": target }]);
         let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
@@ -338,7 +338,7 @@ async fn pensieve_layer() {
         1
     );
 
-    // 승인하면 주인의 전체 기억으로 생기고 이력에 제안 id 와 제안한 계정이 남는다
+    // 승인하면 오너의 전체 기억으로 생기고 이력에 제안 id 와 제안한 계정이 남는다
     let e = refused(store::approve(&db::conn(), b, &p_create, None, today()));
     assert!(e.contains("제안이 없어요"), "{e}");
     let v = ok(store::approve(&db::conn(), boss, &p_create, None, today()));
@@ -384,11 +384,11 @@ async fn pensieve_layer() {
     ));
     let p_update = v["proposal"].as_str().unwrap().to_string();
     assert_eq!(entry(&all_house), before);
-    // 그사이 주인이 고치면 승인은 지금 rev 를 받아야 한다
+    // 그사이 오너가 고치면 승인은 지금 rev 를 받아야 한다
     ok(store::write(
         &db::conn(),
         who(boss),
-        &json!({ "id": all_house, "rev": 1, "title": "계층시험 주인이 고친 안의 규칙" }),
+        &json!({ "id": all_house, "rev": 1, "title": "계층시험 오너가 고친 안의 규칙" }),
         today(),
     ));
     let e = changed(store::approve(&db::conn(), boss, &p_update, None, today()));
@@ -411,7 +411,7 @@ async fn pensieve_layer() {
     ));
     assert!(got["keys"].as_array().unwrap().contains(&json!("밥")));
 
-    // 반려는 주인만, 사유는 적지 않아도 된다. 반려한 제안은 주인이 다시 승인할 수 있다. 철회는 제안한 계정만
+    // 반려는 오너만, 사유는 적지 않아도 된다. 반려한 제안은 오너가 다시 승인할 수 있다. 철회는 제안한 계정만
     let v = ok(store::write(
         &db::conn(),
         who(b),
@@ -488,7 +488,7 @@ async fn pensieve_layer() {
     assert!(can_get(a, &direct) && can_get(boss, &direct));
     assert_eq!(entry(&direct).1, "valid");
 
-    // 관계: 개인에서 전체로는 누구나, 전체에서 나가는 것은 주인만. 기한과 지우기는 주인만
+    // 관계: 개인에서 전체로는 누구나, 전체에서 나가는 것은 오너만. 기한과 지우기는 오너만
     let v = ok(store::link(
         &db::conn(),
         who(b),
@@ -502,8 +502,8 @@ async fn pensieve_layer() {
         &json!({ "add": [{ "rel": "related", "from": all_house, "to": bob_own }] }),
         today(),
     ));
-    assert!(e.contains("주인 계정만 관계의 from"), "{e}");
-    // 주인 쪽에서 보면 남의 개인 기억과 이은 관계는 보이지 않는다
+    assert!(e.contains("오너 계정만 관계의 from"), "{e}");
+    // 오너 쪽에서 보면 남의 개인 기억과 이은 관계는 보이지 않는다
     let got = ok(store::get(
         &db::conn(),
         who(boss),
@@ -530,13 +530,13 @@ async fn pensieve_layer() {
         &json!({ "id": all_house, "reason": "시험" }),
         today(),
     ));
-    assert!(e.contains("주인 계정만 기한을"), "{e}");
+    assert!(e.contains("오너 계정만 기한을"), "{e}");
     let e = refused(store::forget(
         &db::conn(),
         who(b),
         &json!({ "id": all_house, "reason": "시험" }),
     ));
-    assert!(e.contains("주인 계정만 지울"), "{e}");
+    assert!(e.contains("오너 계정만 지울"), "{e}");
 
     // 백업에 끈 목록과 제안이 제안한 계정 폴더로 나간다
     let files = store::export(&db::conn()).ok().unwrap();
@@ -562,7 +562,7 @@ fn line_of<'a>(text: &'a str, id: &str) -> Option<&'a str> {
     text.lines().find(|l| l.contains(&format!("({id})")))
 }
 
-/// 주인, 다른 계정, 끈 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
+/// 오너, 다른 계정, 끈 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
 fn start_bundle(boss: i64, all_house: &str) {
     let carol = user("carol");
     let dan = user("dan");
@@ -598,8 +598,8 @@ fn start_bundle(boss: i64, all_house: &str) {
         assert!(l.starts_with("- [전체] 계층시험"), "{l}");
         assert!(t.contains("[전체] 는 모든 계정이"), "{t}");
     }
-    // 기한 지남은 주인에게만
-    let lb = line_of(&tb, &late).expect("주인 묶음에 있다");
+    // 기한 지남은 오너에게만
+    let lb = line_of(&tb, &late).expect("오너 묶음에 있다");
     assert!(
         lb.contains("기한 지남") && lb.contains("[전체] 묶음시험"),
         "{lb}"

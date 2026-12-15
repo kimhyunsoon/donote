@@ -127,7 +127,7 @@ export interface Memory extends Omit<MemorySummary, 'subtype' | 'security' | 'sn
   memories: Record<string, MemoryName>;
   links?: MemoryLink[];
   superseded_by?: string;
-  /** 이 계정이 주인이라 AI 가 바로 고칠 수 있다 */
+  /** 이 계정이 오너라 AI 가 바로 고칠 수 있다 */
   mine: boolean;
   off?: boolean;
 }
@@ -187,7 +187,7 @@ export interface ProposalSummary {
 
 export interface ProposalList {
   proposals: ProposalSummary[];
-  /** 이 계정이 전체 기억의 주인이다 */
+  /** 이 계정이 전체 기억의 오너다 */
   owner: boolean;
   pending: number;
 }
@@ -207,7 +207,7 @@ export interface Scope {
   house: boolean;
   /** applies_to 로 이 프로젝트에만 걸린다 */
   projects: { id: string; title: string }[];
-  /** 끈 계정 수. 주인에게만 센다 */
+  /** 끈 계정 수. 오너에게만 센다 */
   off: number;
 }
 
@@ -241,7 +241,7 @@ export interface Proposal extends Omit<ProposalSummary, 'title'> {
   /** 승인하면 생기거나 바뀔 기억. 지금 반영할 수 없으면 없다 */
   after: MemorySheetData | null;
   after_scope: Scope | null;
-  /** 주인은 기다리는 것과 반려한 것을 승인한다 */
+  /** 오너는 기다리는 것과 반려한 것을 승인한다 */
   can_approve: boolean;
   can_reject: boolean;
   can_withdraw: boolean;

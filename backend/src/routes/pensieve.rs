@@ -1,5 +1,5 @@
-//! 화면에서 Pensieve 를 열람한다. 세션 주인의 기억과 전체 기억이 보인다. 기억의 글은 고치지 않고,
-//! 전체 기억 제안의 승인과 반려(주인), 철회(제안한 계정)만 한다
+//! 화면에서 Pensieve 를 열람한다. 세션 오너의 기억과 전체 기억이 보인다. 기억의 글은 고치지 않고,
+//! 전체 기억 제안의 승인과 반려(오너), 철회(제안한 계정)만 한다
 use serde_json::{Value, json};
 
 use crate::blocking::blocking;
@@ -118,7 +118,7 @@ async fn approve(req: Req) -> HResult {
     let pid = req.param("pid").to_string();
     let rev = req.field_opt("rev").and_then(|v| v.as_i64());
     let got = decide(move |c| store::approve(c, user, &pid, rev, today())).await?;
-    // 주인의 다른 화면이 바뀐 전체 기억을 다시 읽는다
+    // 오너의 다른 화면이 바뀐 전체 기억을 다시 읽는다
     if let Ok(v) = &got
         && let Some(id) = v["id"].as_str()
     {

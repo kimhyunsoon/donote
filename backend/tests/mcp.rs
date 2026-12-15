@@ -234,7 +234,7 @@ async fn mcp_connects() {
         assert_eq!(res.headers()["www-authenticate"], "Bearer");
     }
 
-    // initialize 로 여는 클라이언트: 아는 판은 그대로, 모르는 판이면 가장 새 판
+    // initialize 로 여는 클라이언트: 아는 버전은 그대로, 모르는 버전이면 가장 새 버전
     for (asked, chosen) in [("2025-06-18", "2025-06-18"), ("2024-11-05", "2025-11-25")] {
         let init = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": { "protocolVersion": asked, "capabilities": {}, "clientInfo": { "name": "t", "version": "1" } } });
@@ -258,7 +258,7 @@ async fn mcp_connects() {
     assert_eq!(body["result"]["tools"].as_array().unwrap().len(), 11);
     assert!(body["result"].get("resultType").is_none());
 
-    // 요청마다 판을 싣는 클라이언트
+    // 요청마다 버전을 싣는 클라이언트
     let (status, body) = rpc(&app, &auth, modern("server/discover", 2, json!({}))).await;
     assert_eq!(status, 200);
     assert_eq!(body["result"]["resultType"], "complete");
@@ -284,7 +284,7 @@ async fn mcp_connects() {
     let (status, body) = rpc(&app, &auth, modern("resources/list", 5, json!({}))).await;
     assert_eq!((status, &body["error"]["code"]), (404, &json!(-32601)));
 
-    // 모르는 판은 지원하는 판을 알려 준다
+    // 모르는 버전은 지원하는 버전을 알려 준다
     let mut old = modern("tools/list", 6, json!({}));
     old["params"]["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("1900-01-01");
     let (status, body) = rpc(&app, &auth, old).await;

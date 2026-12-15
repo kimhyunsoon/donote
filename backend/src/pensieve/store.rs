@@ -1,6 +1,6 @@
 //! 기억, 관계, 이력, 읽은 지점, 전체 기억 제안의 저장과 질의. 읽기는 `visible` 로 그 계정의 개인 기억과
-//! 끄지 않은 전체 기억을 보고, 고치기는 그 계정이 주인인 기억만 한다. 주인이 아닌 계정의 전체 기억
-//! 쓰기와 내리기는 제안으로 쌓이고 주인이 승인해야 반영된다.
+//! 끄지 않은 전체 기억을 보고, 고치기는 그 계정이 오너인 기억만 한다. 오너가 아닌 계정의 전체 기억
+//! 쓰기와 내리기는 제안으로 쌓이고 오너가 승인해야 반영된다.
 //! 보이지 않거나 고칠 수 없는 id 는 없는 id 와 같은 문장으로 거절한다
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -93,7 +93,7 @@ fn missing(id: &str) -> Error {
     ))
 }
 
-/// 누가 쓰는지. 키 주인과 쓴 키
+/// 누가 쓰는지. 키 오너와 쓴 키
 #[derive(Clone, Copy)]
 pub struct Who {
     pub user: i64,
@@ -116,7 +116,7 @@ fn rev_of(row: &Row) -> i64 {
     db::int(row, "rev").unwrap_or(0)
 }
 
-/// 보이는 상태. 기한은 주인이 챙기므로 보는 계정(`seer`)이 주인이 아니면 기한 지남을 보이지 않는다
+/// 보이는 상태. 기한은 오너가 챙기므로 보는 계정(`seer`)이 오너가 아니면 기한 지남을 보이지 않는다
 fn status(row: &Row, today: NaiveDate) -> &'static str {
     let st = shown_status(s(row, "status"), s(row, "review_due"), today);
     match db::int(row, SEER) {
@@ -137,7 +137,7 @@ fn subtype(row: &Row) -> &str {
 pub const LAYER_ALL: &str = "all";
 pub const LAYER_PERSONAL: &str = "personal";
 
-/// 보이는 기억을 읽을 때 보는 계정을 담는 칸. 기한 지남 표시를 주인에게만 보이는 데 쓴다
+/// 보이는 기억을 읽을 때 보는 계정을 담는 칸. 기한 지남 표시를 오너에게만 보이는 데 쓴다
 const SEER: &str = "seer";
 
 /// 계정 `?n` 에게 보이는 기억의 조건: 그 계정의 기억과, 전체 기억 가운데 그 계정이 끄지 않은 것.
@@ -165,7 +165,7 @@ fn need(c: &Connection, user: i64, id: &str) -> Result<Row> {
     entry_row(c, user, id)?.ok_or_else(|| missing(id))
 }
 
-/// 이 계정이 주인이라 고칠 수 있는 기억. 전체 기억은 계층 주인의 것이다
+/// 이 계정이 오너라 고칠 수 있는 기억. 전체 기억은 계층 오너의 것이다
 fn need_own(c: &Connection, user: i64, id: &str) -> Result<Row> {
     db::get(
         c,
@@ -184,7 +184,7 @@ fn layer(row: &Row) -> &str {
 
 /// 전체 규칙의 검토 기한(일)
 const LAYER_RULE_DAYS: u64 = 365;
-const NO_OWNER: &str = "전체 계층의 주인이 정해지지 않아 전체 기억을 쓸 수 없어요. props.layer 없이 이 계정의 기억으로 써 주세요";
+const NO_OWNER: &str = "전체 계층의 오너가 정해지지 않아 전체 기억을 쓸 수 없어요. props.layer 없이 이 계정의 기억으로 써 주세요";
 pub const PROPOSAL_PENDING: &str = "pending";
 pub const PROPOSAL_APPROVED: &str = "approved";
 pub const PROPOSAL_REJECTED: &str = "rejected";
@@ -192,7 +192,7 @@ pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
 /// 제안 알림 줄의 글자 수
 const NOTICE_LINE: usize = 200;
 
-/// 전체 계층의 주인
+/// 전체 계층의 오너
 fn layer_owner(c: &Connection) -> Result<Option<i64>> {
     Ok(db::get(
         c,
@@ -202,7 +202,7 @@ fn layer_owner(c: &Connection) -> Result<Option<i64>> {
     .and_then(|r| db::int(&r, "owner_id")))
 }
 
-/// 고칠 수 있는 기억. 보이지만 주인이 아니면(전체 기억) `why` 로 거절한다
+/// 고칠 수 있는 기억. 보이지만 오너가 아니면(전체 기억) `why` 로 거절한다
 fn need_write(c: &Connection, user: i64, id: &str, why: &str) -> Result<Row> {
     let row = need(c, user, id)?;
     if owner_of(&row) != user {
@@ -211,7 +211,7 @@ fn need_write(c: &Connection, user: i64, id: &str, why: &str) -> Result<Row> {
     Ok(row)
 }
 
-/// 전체 계층의 주인을 정한다. 이미 정했으면 그대로 두고, 그 이름의 계정이 아직 없으면 건너뛴다
+/// 전체 계층의 오너를 정한다. 이미 정했으면 그대로 두고, 그 이름의 계정이 아직 없으면 건너뛴다
 pub fn own_layer(c: &Connection, username: &str) -> db::Result<Option<i64>> {
     if let Some(r) = db::get(
         c,
@@ -236,9 +236,9 @@ pub fn own_layer(c: &Connection, username: &str) -> db::Result<Option<i64>> {
     Ok(Some(owner))
 }
 
-/// 전체 계층에 안의 규칙이 하나도 없으면(내린 것 포함) setup.json 의 기본 규칙으로 주인 계정에 채운다.
+/// 전체 계층에 안의 규칙이 하나도 없으면(내린 것 포함) setup.json 의 기본 규칙으로 오너 계정에 채운다.
 /// 그다음 계정마다 남은 옛 설정 복사본(props.setup)을 같은 번호의 전체 규칙이 맡으므로 내린다.
-/// 주인의 복사본은 그 전체 규칙으로 대체하고, 다른 계정의 것은 대체할 수 없으므로(자기 기억끼리만) 까닭만 적어 내린다
+/// 오너의 복사본은 그 전체 규칙으로 대체하고, 다른 계정의 것은 대체할 수 없으므로(자기 기억끼리만) 까닭만 적어 내린다
 pub fn seed_all(c: &Connection, today: NaiveDate) -> Result<Value> {
     let Some(owner) = layer_owner(c)? else {
         return Ok(json!({ "created": 0, "retired": 0 }));
@@ -452,7 +452,7 @@ fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
     )?)
 }
 
-/// 이 계정이 주인인 기억
+/// 이 계정이 오너인 기억
 fn entries_owned(c: &Connection, user: i64) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
@@ -530,7 +530,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     Ok(v)
 }
 
-/// 기억의 주인. 이력은 주인 계정의 줄로 남는다
+/// 기억의 오너. 이력은 오너 계정의 줄로 남는다
 fn owner_of(row: &Row) -> i64 {
     db::int(row, "user_id").unwrap_or(0)
 }
@@ -759,8 +759,8 @@ fn apply(c: &Connection, who: Who, args: &Value, layer: &str, today: NaiveDate) 
     })
 }
 
-/// 주인이 아닌 계정의 전체 기억 덧붙이기(`row` 없음)와 고치기. 승인 때와 같은 검사를 받도록
-/// 주인 계정으로 써 보고 되돌린 뒤 제안으로 쌓는다
+/// 오너가 아닌 계정의 전체 기억 덧붙이기(`row` 없음)와 고치기. 승인 때와 같은 검사를 받도록
+/// 오너 계정으로 써 보고 되돌린 뒤 제안으로 쌓는다
 fn propose_write(
     c: &Connection,
     who: Who,
@@ -844,7 +844,7 @@ fn all_only(c: &Connection, who: Who, args: &Value, this: &str) -> Result<()> {
     Ok(())
 }
 
-/// 주인이 아닌 계정의 전체 기억 내리기는 그 계정에서 끄기 제안이 된다
+/// 오너가 아닌 계정의 전체 기억 내리기는 그 계정에서 끄기 제안이 된다
 fn propose_off(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Value> {
     let id = s(row, "id");
     let owner = owner_of(row);
@@ -1006,8 +1006,8 @@ fn no_proposal(pid: &str) -> Error {
     bad(format!("{pid} 제안이 없어요"))
 }
 
-/// 기다리는 제안. `owner` 면 그 계층의 주인만, 아니면 제안한 계정만 본다.
-/// `again` 이면 반려한 제안도 받는다(주인이 다시 승인한다)
+/// 기다리는 제안. `owner` 면 그 계층의 오너만, 아니면 제안한 계정만 본다.
+/// `again` 이면 반려한 제안도 받는다(오너가 다시 승인한다)
 fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool, again: bool) -> Result<Row> {
     let p = proposal_row(c, pid)?.ok_or_else(|| no_proposal(pid))?;
     let allowed = if owner {
@@ -1029,7 +1029,7 @@ fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool, again: bool) -
     Ok(p)
 }
 
-/// 주인이 제안을 반영한다. 고치기 제안은 그 뒤 기억이 바뀌었으면 지금 rev 를 `rev` 로 받아야 반영한다
+/// 오너가 제안을 반영한다. 고치기 제안은 그 뒤 기억이 바뀌었으면 지금 rev 를 `rev` 로 받아야 반영한다
 pub fn approve(
     c: &Connection,
     user: i64,
@@ -1098,7 +1098,7 @@ pub fn approve(
     Ok(json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result }))
 }
 
-/// 주인이 제안을 반려한다. 사유는 적지 않아도 되고, 적으면 제안한 계정의 알림에 간다
+/// 오너가 제안을 반려한다. 사유는 적지 않아도 되고, 적으면 제안한 계정의 알림에 간다
 pub fn reject(c: &Connection, user: i64, pid: &str, note: Option<&str>) -> Result<Value> {
     let p = pending_for(c, user, pid, true, false)?;
     let note = fields::reason(note.map(|n| json!(n)).as_ref(), false)
@@ -1134,7 +1134,7 @@ pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
 /// 화면에 보이는 제안 수
 const PROPOSALS_SHOWN: i64 = 100;
 
-/// 화면의 제안 목록. 주인은 기다리는 제안과 반려한 제안(다시 승인할 수 있다), 다른 계정은 자기 제안(끝난 것까지).
+/// 화면의 제안 목록. 오너는 기다리는 제안과 반려한 제안(다시 승인할 수 있다), 다른 계정은 자기 제안(끝난 것까지).
 /// 새것부터, 반려한 것은 아래로
 pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let owner = layer_owner(c)? == Some(user);
@@ -1352,7 +1352,7 @@ fn proposal_fields(
     Ok(out)
 }
 
-/// 화면의 제안 하나. 계층 주인과 제안한 계정만 본다
+/// 화면의 제안 하나. 계층 오너와 제안한 계정만 본다
 pub fn screen_proposal(
     c: &Connection,
     user: i64,
@@ -1373,7 +1373,7 @@ pub fn screen_proposal(
         return Ok(None);
     }
     let pending = s(&p, "status") == PROPOSAL_PENDING;
-    // 반려한 제안도 주인이 다시 승인할 수 있다
+    // 반려한 제안도 오너가 다시 승인할 수 있다
     let open = pending || s(&p, "status") == PROPOSAL_REJECTED;
     let action = s(&p, "action");
     let row = db::get(
@@ -1439,7 +1439,7 @@ fn sheet(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value
     Ok(v)
 }
 
-/// 기억이 걸리는 범위: 계층, 안의 규칙인지, applies_to 프로젝트, 끈 계정 수(주인에게만)
+/// 기억이 걸리는 범위: 계층, 안의 규칙인지, applies_to 프로젝트, 끈 계정 수(오너에게만)
 fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> {
     let projects = db::all(
         c,
@@ -1470,7 +1470,7 @@ fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> 
     }))
 }
 
-/// 승인하면 생기거나 바뀔 기억. 승인과 같은 쓰기를 주인 계정으로 해 보고 되돌린다.
+/// 승인하면 생기거나 바뀔 기억. 승인과 같은 쓰기를 오너 계정으로 해 보고 되돌린다.
 /// 지금은 반영할 수 없으면(형식, 내린 기억) None
 fn tried(
     c: &Connection,
@@ -1914,7 +1914,7 @@ fn specs(items: &[Value], this: Option<&str>) -> Result<Vec<Spec>> {
 }
 
 /// 관계의 출발 쪽은 고칠 수 있는 기억이어야 한다. 개인 기억에서 전체 기억으로는 누구나 잇는다
-const LINK_FROM: &str = "주인 계정만 관계의 from 으로 쓸 수 있어요. 개인 기억에서 전체 기억으로는 이을 수 있어요(from 에 개인 기억, to 에 전체 기억)";
+const LINK_FROM: &str = "오너 계정만 관계의 from 으로 쓸 수 있어요. 개인 기억에서 전체 기억으로는 이을 수 있어요(from 에 개인 기억, to 에 전체 기억)";
 
 /// 관계를 더한다. 이미 같은 것이 열려 있으면 false
 fn add_link(
@@ -2124,7 +2124,7 @@ pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need_write(&tx, who.user, &id, "주인 계정만 기한을 늘릴 수 있어요")?;
+    let row = need_write(&tx, who.user, &id, "오너 계정만 기한을 늘릴 수 있어요")?;
     if !current(&row) {
         return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
     }
@@ -2156,7 +2156,7 @@ pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let tx = c.unchecked_transaction()?;
-    let row = need_write(&tx, who.user, &id, "주인 계정만 지울 수 있어요")?;
+    let row = need_write(&tx, who.user, &id, "오너 계정만 지울 수 있어요")?;
     if current(&row) {
         return Err(bad(format!(
             "{id} 는 아직 내리지 않은 기억이에요. pensieve_forget 은 내린 기억에만 써요. \
@@ -2434,7 +2434,7 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     Ok(json!({ "projects": out }))
 }
 
-/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억. 기한은 주인이 챙기므로 이 계정이 주인인 것만
+/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억. 기한은 오너가 챙기므로 이 계정이 오너인 것만
 pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let within = args
         .get("within_days")
@@ -2822,7 +2822,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
             v
         })
         .collect();
-    // 기한은 주인이 챙긴다
+    // 기한은 오너가 챙긴다
     let overdue = rows
         .iter()
         .filter(|r| owner_of(r) == who.user && current(r) && status(r, today) == super::OVERDUE)

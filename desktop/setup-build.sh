@@ -64,7 +64,7 @@ if ! "$NSIS_DIR/Bin/makensis" -HDRINFO | grep -q "NSIS_MAX_STRLEN=1024"; then
   exit 1
 fi
 
-# 깔린 앱은 이 열쇠로 서명한 판만 받는다. 열쇠를 바꾸면 깔린 앱이 새 판을 받지 못하므로 있으면 두고 만들지 않는다.
+# 깔린 앱은 이 열쇠로 서명한 버전만 받는다. 열쇠를 바꾸면 깔린 앱이 새 버전을 받지 못하므로 있으면 두고 만들지 않는다.
 if [ "$updater" = 1 ]; then
   KEY_DIR="$HOME/.config/donote-desktop"
   if [ -f "$KEY_DIR/updater.key" ]; then
@@ -74,7 +74,7 @@ if [ "$updater" = 1 ]; then
     chmod 700 "$KEY_DIR"
     (umask 077 && head -c 32 /dev/urandom | base64 | tr -d '\n' > "$KEY_DIR/updater.password")
     (umask 077 && cargo tauri signer generate --ci -w "$KEY_DIR/updater.key" -p "$(cat "$KEY_DIR/updater.password")" >/dev/null)
-    echo "업데이트 서명 열쇠를 만들었어요. 잃으면 깔린 앱이 새 판을 받지 못하니 따로 보관해 주세요."
+    echo "업데이트 서명 열쇠를 만들었어요. 잃으면 깔린 앱이 새 버전을 받지 못하니 따로 보관해 주세요."
   fi
   echo "tauri.conf.json 의 plugins.updater.pubkey 에 넣을 공개 열쇠:"
   cat "$KEY_DIR/updater.key.pub"

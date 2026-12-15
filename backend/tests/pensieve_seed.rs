@@ -1,4 +1,4 @@
-//! Pensieve 전체 계층의 기본 규칙 채우기: 전체에 안의 규칙이 없으면 setup.json 으로 주인 계정에 채우고,
+//! Pensieve 전체 계층의 기본 규칙 채우기: 전체에 안의 규칙이 없으면 setup.json 으로 오너 계정에 채우고,
 //! 계정마다 남은 옛 설정 복사본은 같은 번호의 전체 규칙이 맡으므로 내린다
 use donote_backend::bootstrap;
 use donote_backend::core::{db, password};
@@ -102,7 +102,7 @@ async fn pensieve_seed() {
     };
     assert_eq!(total(), 0, "끄면 시작할 때 채우지 않는다");
 
-    let boss_copy = copy(boss, "d1", "주인의 옛 읽기 규칙");
+    let boss_copy = copy(boss, "d1", "오너의 옛 읽기 규칙");
     let alice_copy = copy(alice, "d7", "다른 계정의 옛 권한 규칙");
     let alice_old = copy(alice, "d2", "이미 내린 옛 복사본");
     ok(store::retire(
@@ -136,7 +136,7 @@ async fn pensieve_seed() {
         .unwrap()
         .to_string();
 
-    // 채우기: 기본 규칙 11개가 주인 계정의 전체 기억으로 생긴다
+    // 채우기: 기본 규칙 11개가 오너 계정의 전체 기억으로 생긴다
     let v = ok(store::seed_all(&db::conn(), today()));
     assert_eq!(v, json!({ "created": 11, "retired": 2 }));
     assert_eq!(total(), 11);
@@ -178,7 +178,7 @@ async fn pensieve_seed() {
             .unwrap()
     };
 
-    // 옛 복사본: 주인 것은 대체되고, 다른 계정 것은 까닭만 적혀 내린다. 손으로 쓴 것과 이미 내린 것은 그대로
+    // 옛 복사본: 오너 것은 대체되고, 다른 계정 것은 까닭만 적혀 내린다. 손으로 쓴 것과 이미 내린 것은 그대로
     assert_eq!(entry(&boss_copy).0, "superseded");
     let link = db::get(
         &db::conn(),

@@ -158,7 +158,7 @@ async fn pensieve_proposals() {
     let alice = login(&app, "alice").await;
     let bob = login(&app, "bob").await;
 
-    // 덧붙이기 제안: 주인에게 알림이 가고 그 주소는 제안 화면이다
+    // 덧붙이기 제안: 오너에게 알림이 가고 그 주소는 제안 화면이다
     let p1 = write(alice_id, rule("제안화면 덧붙이기"))["proposal"]
         .as_str()
         .unwrap()
@@ -174,7 +174,7 @@ async fn pensieve_proposals() {
     assert_eq!(status, 200);
     assert_eq!(one["notice"]["open"], n["open"]);
 
-    // 목록: 주인은 기다리는 것 모두, 제안한 계정은 자기 것, 남은 아무것도
+    // 목록: 오너는 기다리는 것 모두, 제안한 계정은 자기 것, 남은 아무것도
     let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
     assert_eq!(v["owner"], true);
     assert_eq!(v["pending"], 1);
@@ -189,7 +189,7 @@ async fn pensieve_proposals() {
     let path = format!("/api/pensieve/proposals/{p1}");
     assert_eq!(get(&app, &bob, &path).await.0, 404);
 
-    // 하나 보기: 주인은 정할 수 있고, 제안한 계정은 거둘 수 있다
+    // 하나 보기: 오너는 정할 수 있고, 제안한 계정은 거둘 수 있다
     let (_, v) = get(&app, &boss, &path).await;
     assert_eq!(v["action"], "create");
     assert_eq!(
@@ -274,7 +274,7 @@ async fn pensieve_proposals() {
     let (_, v) = get(&app, &boss, &format!("/api/pensieve/{made}")).await;
     assert_eq!(v["mine"], true);
 
-    // 고치기 제안 뒤 주인이 먼저 고치면, 지금 rev 를 받아야 승인된다. 관계의 상대는 제목으로 온다
+    // 고치기 제안 뒤 오너가 먼저 고치면, 지금 rev 를 받아야 승인된다. 관계의 상대는 제목으로 온다
     let made_other = write(boss_id, rule("제안화면 이을 전체 기억"))["id"]
         .as_str()
         .unwrap()
@@ -304,7 +304,7 @@ async fn pensieve_proposals() {
     assert_eq!(v["fields"][0]["now"], "제안화면 덧붙이기");
     assert_eq!(v["fields"][0]["proposed"], "제안화면 고친 제목");
     assert_eq!(v["reason"], "다듬기");
-    // 지금 규칙은 주인이 먼저 고친 것까지, 승인하면 그 위에 제안이 얹힌다
+    // 지금 규칙은 오너가 먼저 고친 것까지, 승인하면 그 위에 제안이 얹힌다
     assert_eq!(v["current"]["title"], "제안화면 덧붙이기");
     assert!(v["current"]["keys"].to_string().contains("먼저"));
     assert_eq!(v["after"]["title"], "제안화면 고친 제목");
@@ -354,7 +354,7 @@ async fn pensieve_proposals() {
     assert_eq!(v["status"], "rejected");
     assert_eq!(v["decided_note"], "이미 있어요");
 
-    // 사유 없이도 반려한다. 반려한 것은 주인 목록 아래에 남고 다시 승인할 수 있다
+    // 사유 없이도 반려한다. 반려한 것은 오너 목록 아래에 남고 다시 승인할 수 있다
     let p5 = write(alice_id, rule("제안화면 사유 없이 반려"))["proposal"]
         .as_str()
         .unwrap()
@@ -402,7 +402,7 @@ async fn pensieve_proposals() {
     )
     .await;
 
-    // 철회: 제안한 계정만, 알림 없이 주인 목록에서 빠진다
+    // 철회: 제안한 계정만, 알림 없이 오너 목록에서 빠진다
     let p4 = write(alice_id, rule("제안화면 거둘 것"))["proposal"]
         .as_str()
         .unwrap()

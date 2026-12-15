@@ -91,7 +91,7 @@
     {:else if pensieve.proposalsState === 'ready' && pensieve.proposals.length === 0}
       <p class="note" in:fade>{pensieve.owner ? '기다리는 제안이 없어요.' : '아직 올린 제안이 없어요.'}</p>
     {:else}
-      <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 전체 기억에 올린 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체 기억에 올린 제안이에요. 주인 계정이 승인하면 반영돼요.'}</p>
+      <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 전체 기억에 올린 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체 기억에 올린 제안이에요. 오너 계정이 승인하면 반영돼요.'}</p>
       <label class="pill">
         <Icon name="magnifying-glass" size={16} />
         <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={proposalQuery} />

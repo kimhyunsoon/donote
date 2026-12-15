@@ -1,6 +1,6 @@
 //! 외부 AI 가 붙는 MCP 서버 (Streamable HTTP, 상태 없음).
 //! 요청 하나에 JSON 응답 하나를 돌려주고 SSE 와 세션 id 는 쓰지 않는다.
-//! `initialize` 로 여는 클라이언트와 요청마다 `_meta` 에 판을 싣는 클라이언트를 함께 받는다.
+//! `initialize` 로 여는 클라이언트와 요청마다 `_meta` 에 버전을 싣는 클라이언트를 함께 받는다.
 use serde_json::{Map, Value, json};
 
 use crate::blocking::blocking;
@@ -13,9 +13,9 @@ use crate::mcp::pensieve;
 use crate::mcp::upload;
 use crate::pensieve::store;
 
-/// 요청마다 판을 싣는 판
+/// 요청마다 버전을 싣는 클라이언트의 버전
 const MODERN: &[&str] = &["2026-07-28"];
-/// `initialize` 로 정하는 판. 앞이 새 것
+/// `initialize` 로 정하는 버전. 앞이 새 것
 const LEGACY: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26"];
 
 const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";

@@ -1,5 +1,5 @@
 //! Pensieve: 계정마다 외부 AI 가 읽고 쓰는 기억. 사람은 화면에서 열람만 한다.
-//! 페이지 저장소와 따로 DB 에 두고, 모든 질의는 키 주인의 것만 본다
+//! 페이지 저장소와 따로 DB 에 두고, 모든 질의는 키 오너의 것만 본다
 pub mod body;
 pub mod fields;
 pub mod reads;

@@ -482,7 +482,7 @@ async fn pensieve_tools() {
     let tw = make_key(&app, &theirs, "남", json!(["pensieve:write"])).await;
     let (w, r, pages_only, tw) = (w.as_str(), r.as_str(), pages_only.as_str(), tw.as_str());
 
-    // 주인이 아닌 계정의 전체 기억 쓰기는 도구를 거쳐도 제안으로만 쌓인다
+    // 오너가 아닌 계정의 전체 기억 쓰기는 도구를 거쳐도 제안으로만 쌓인다
     let v = tool(
         &app,
         tw,

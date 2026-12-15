@@ -31,9 +31,9 @@ class Pensieve {
   listState = $state<State>('idle');
 
   proposals = $state.raw<ProposalSummary[]>([]);
-  /** 기다리는 제안 수. 주인은 모든 계정의 것, 다른 계정은 자기 것 */
+  /** 기다리는 제안 수. 오너는 모든 계정의 것, 다른 계정은 자기 것 */
   pending = $state(0);
-  /** 이 계정이 전체 기억의 주인이다 */
+  /** 이 계정이 전체 기억의 오너다 */
   owner = $state(false);
   proposalsState = $state<State>('idle');
   proposal = $state.raw<Proposal | null>(null);
