@@ -214,6 +214,19 @@ class Pensieve {
     return fail;
   }
 
+  /** 이 계정의 기억을 보관한다. 성공하면 null, 실패하면 서버의 까닭. 어느 쪽이든 기억과 목록을 다시 읽는다 */
+  async retire(id: string): Promise<string | null> {
+    let fail: string | null = null;
+    try {
+      await api(`/api/pensieve/${id}/retire`, { method: 'POST', body: '{}' });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      fail = e.code || 'error';
+    }
+    this.changed([id]);
+    return fail;
+  }
+
   /** 제안 알림이 왔다. 보고 있는 제안과 목록을 다시 읽는다 */
   proposalsChanged(): void {
     if (this.proposalsState !== 'idle') void this.loadProposals();

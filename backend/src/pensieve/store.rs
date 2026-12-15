@@ -2119,6 +2119,26 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     Ok(json!({ "id": id, "rev": rev, "status": status(&row, today), "changed": changed }))
 }
 
+/// 화면에서 보관할 때 이력에 남기는 이유
+const SCREEN_RETIRE: &str = "화면에서 보관";
+
+/// 화면의 보관. 이 계정이 오너인 유효한 기억만 내린다. 없으면 None
+pub fn screen_retire(
+    c: &Connection,
+    user: i64,
+    id: &str,
+    today: NaiveDate,
+) -> Result<Option<Value>> {
+    let Some(row) = entry_row(c, user, id)? else {
+        return Ok(None);
+    };
+    if owner_of(&row) != user {
+        return Err(bad(format!("{id} 는 이 계정이 오너인 기억이 아니에요")));
+    }
+    let who = Who { user, key: None };
+    retire(c, who, &json!({ "id": id, "reason": SCREEN_RETIRE }), today).map(Some)
+}
+
 /// 기한 늘리기. 사용자가 아직 맞다고 했을 때
 pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();

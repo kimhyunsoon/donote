@@ -1,5 +1,5 @@
 //! 화면에서 Pensieve 를 열람한다. 세션 오너의 기억과 전체 기억이 보인다. 기억의 글은 고치지 않고,
-//! 전체 기억 제안의 승인과 반려(오너), 철회(제안한 계정)만 한다
+//! 자기 기억의 보관, 전체 기억 제안의 승인과 반려(오너), 철회(제안한 계정)만 한다
 use serde_json::{Value, json};
 
 use crate::blocking::blocking;
@@ -149,12 +149,41 @@ async fn withdraw(req: Req) -> HResult {
     ))
 }
 
+/// 이 계정이 오너인 기억을 보관한다. 없으면 `not_found`, 이미 내렸거나 오너가 아니면 `conflict`
+async fn retire(req: Req) -> HResult {
+    let user = user(&req);
+    let id = req.param("id").to_string();
+    let got = blocking(move || {
+        Ok(
+            match store::screen_retire(&db::conn(), user, &id, today()) {
+                Ok(v) => Ok(v),
+                Err(Error::Db(e)) => Err(e.to_string()),
+                Err(Error::Bad(_) | Error::Changed(..)) => Ok(Some(Value::Null)),
+            },
+        )
+    })
+    .await
+    .map_err(internal)?
+    .map_err(internal)?;
+    Ok(match got {
+        None => Reply::error(404, "not_found"),
+        Some(Value::Null) => Reply::error(409, "conflict"),
+        Some(v) => {
+            if let Some(id) = v["id"].as_str() {
+                crate::socket::pensieve(user, &[id.to_string()]);
+            }
+            Reply::ok(v)
+        }
+    })
+}
+
 pub fn register(r: &mut Routes) {
     let auth = Some(require_auth as _);
     r.add("GET", "", "/api/pensieve", auth, list);
     r.add("GET", "/api/pensieve", "/:id", auth, one);
     r.add("GET", "/api/pensieve", "/:id/history", auth, history);
     r.add("GET", "/api/pensieve", "/:id/history/:rev", auth, at);
+    r.add("POST", "/api/pensieve", "/:id/retire", auth, retire);
     r.add("GET", "/api/pensieve", "/proposals", auth, proposals);
     r.add("GET", "/api/pensieve", "/proposals/:pid", auth, proposal);
     r.add(

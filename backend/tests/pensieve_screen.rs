@@ -300,5 +300,48 @@ async fn pensieve_screen() {
     let (status, _) = get(&app, &mine, "/api/pensieve/m_none").await;
     assert_eq!(status, 404);
 
+    // 보관: 로그인과 오너가 있어야 하고, 남의 것과 없는 것은 없는 id 와 같다
+    let retire = |id: &str| format!("/api/pensieve/{id}/retire");
+    let (status, _) = http(&app, "POST", &retire(&chore_id), &[], Some(json!({}))).await;
+    assert_eq!(status, 401);
+    for (cookie, id) in [(&theirs, &chore_id), (&mine, &other_id)] {
+        let (status, v) = http(
+            &app,
+            "POST",
+            &retire(id),
+            &[("cookie", cookie)],
+            Some(json!({})),
+        )
+        .await;
+        assert_eq!(status, 404, "{id} {v}");
+    }
+    let (status, v) = http(
+        &app,
+        "POST",
+        &retire(&chore_id),
+        &[("cookie", &mine)],
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["status"], "retired");
+    let (_, v) = get(&app, &mine, &format!("/api/pensieve/{chore_id}")).await;
+    assert_eq!(v["status"], "retired", "{v}");
+    let (_, v) = get(&app, &mine, &format!("/api/pensieve/{chore_id}/history")).await;
+    assert_eq!(v["history"][0]["action"], "retire", "{v}");
+    assert_eq!(v["history"][0]["reason"], "화면에서 보관", "{v}");
+    let (status, v) = http(
+        &app,
+        "POST",
+        &retire(&chore_id),
+        &[("cookie", &mine)],
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, 409, "{v}");
+    assert_eq!(v, json!({ "error": "conflict" }));
+    let (_, v) = get(&app, &theirs, &format!("/api/pensieve/{other_id}")).await;
+    assert_eq!(v["status"], "valid", "{v}");
+
     let _ = std::fs::remove_dir_all(&dir);
 }

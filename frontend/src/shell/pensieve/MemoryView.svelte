@@ -5,6 +5,7 @@
   import { fade } from '../../lib/motion';
   import { titleOf } from '../../lib/page';
   import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, relLabel, sourceLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
+  import { confirm } from '../../stores/confirm.svelte';
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href } from '../../stores/route.svelte';
@@ -61,6 +62,23 @@
     toast.show(done ? '기억 id 와 제목을 복사했어요.' : '복사하지 못했어요.');
   }
 
+  /** 이 계정의 유효한 기억만 화면에서 보관한다 */
+  const archivable = $derived(!!m?.mine && (m.status === 'valid' || m.status === 'overdue'));
+  let archiving = $state(false);
+
+  async function archive(): Promise<void> {
+    if (!m) return;
+    const detail = '보관한 기억은 AI 가 근거로 쓰지 않아요. 목록의 보관에서 다시 볼 수 있어요.';
+    if (!(await confirm.ask({ title: '이 기억을 보관할까요?', detail, action: '보관', danger: true }))) return;
+    archiving = true;
+    try {
+      const fail = await pensieve.retire(m.id);
+      toast.show(fail === null ? '보관했어요.' : '보관하지 못했어요. 다시 시도해 주세요.');
+    } finally {
+      archiving = false;
+    }
+  }
+
   const web = (s: Source): boolean => !!s.ref && /^https?:\/\//.test(s.ref);
   const valueText = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v));
 </script>
@@ -68,7 +86,12 @@
 <section class="memory">
   <div class="top">
     <a class="back sub" href={href({ name: 'pensieve' })}><Icon name="caret-left" size={16} />Pensieve</a>
-    {#if m}<Button variant="ghost" small icon="copy" aria-label="기억 id 와 제목 복사" onclick={() => void copyRef()}>복사</Button>{/if}
+    {#if m}
+      <div class="acts">
+        {#if archivable}<Button variant="ghost" small disabled={archiving} onclick={() => void archive()}>보관</Button>{/if}
+        <Button variant="ghost" small icon="copy" aria-label="기억 id 와 제목 복사" onclick={() => void copyRef()}>복사</Button>
+      </div>
+    {/if}
   </div>
 
   {#if m}
@@ -187,6 +210,7 @@
 <style>
   .memory { padding-top: 4px; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .acts { display: flex; gap: 4px; }
   .back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: var(--fs-small); }
   h1 { margin-top: 12px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   h2 { display: flex; align-items: center; gap: 8px; margin-top: 36px; font-size: var(--fs-h3, 1.1rem); }
