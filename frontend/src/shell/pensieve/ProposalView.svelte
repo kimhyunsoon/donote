@@ -126,7 +126,7 @@
 
       {#if rejecting}
         <div class="reject" in:fade>
-          <label class="sub small" for="reject-note">반려 사유(적지 않아도 돼요)</label>
+          <label class="sub small" for="reject-note">반려 사유</label>
           <textarea id="reject-note" rows="3" maxlength={REASON_MAX} bind:value={note} placeholder="요청한 계정에 알림으로 가요."></textarea>
           <div class="acts">
             <Button variant="ghost" onclick={() => (rejecting = false)}>취소</Button>
