@@ -12,7 +12,6 @@
 </span>
 
 <style>
-  .logo { display: inline-flex; align-items: center; gap: 10px; }
+  .logo { display: inline-flex; align-items: center; gap: 4px; }
   .logo :global(svg) { display: block; height: 100%; width: auto; }
-  .logo :global(.face) { fill: var(--bg); }
 </style>
