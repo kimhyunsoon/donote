@@ -3,9 +3,9 @@
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import type { Block } from '../../lib/page';
-  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel, fieldText, type ProposalField } from '../../lib/pensieve';
+  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_COLOR, PROPOSAL_STATUS_LABEL, fieldLabel, fieldText, type ProposalField } from '../../lib/pensieve';
   import { pensieve } from '../../stores/pensieve.svelte';
-  import { href } from '../../stores/route.svelte';
+  import { href, router } from '../../stores/route.svelte';
   import { toast } from '../../stores/toast.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -20,6 +20,7 @@
   });
 
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
+
   /** 여러 줄로 보이는 칸. 나머지는 사실 표의 한 줄이다 */
   const LONG = new Set(['body', 'sources', 'links', 'props']);
   const short = $derived((p?.fields ?? []).filter((f) => !LONG.has(f.key)));
@@ -57,6 +58,8 @@
     rejecting = false;
     note = '';
     toast.show(what === 'approve' ? '승인했어요.' : what === 'reject' ? '반려했어요.' : '제안을 거뒀어요.');
+    // 승인한 뒤에는 남은 제안을 이어서 본다
+    if (what === 'approve') router.go({ name: 'proposals' });
   }
 
   /** 제안한 뒤 바뀌었으면 지금 rev 로 승인한다(지금 글과 견준 뒤) */
@@ -76,11 +79,13 @@
   {#if p}
     {@const create = p.action === 'create'}
     <article in:fade>
+      <p class="chips">
+        <span class="chip g7">{PROPOSAL_ACTION_LABEL[p.action]} 제안</span>
+        <span class="chip g{PROPOSAL_STATUS_COLOR[p.status]}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
+      </p>
       <h1 class="disp">{heading}</h1>
 
-      {#if p.status === 'pending'}
-        <p class="banner">{p.can_decide ? '기다리는 제안이에요. 승인하면 모든 계정의 전체 기억에 반영돼요.' : '기다리는 제안이에요. 주인 계정이 승인하면 반영돼요.'}</p>
-      {:else if p.status === 'rejected'}
+      {#if p.status === 'rejected'}
         <p class="banner warn">반려됐어요.{#if p.decided_note} 사유: {p.decided_note}{/if}</p>
       {:else if p.status === 'approved' && p.result_id}
         <p class="banner">반영됐어요. <a class="pageref" href={href({ name: 'memory', id: p.result_id })}>기억 보기</a></p>
@@ -94,8 +99,6 @@
       {/if}
 
       <dl class="facts">
-        <dt>제안</dt><dd>{PROPOSAL_ACTION_LABEL[p.action]}</dd>
-        <dt>상태</dt><dd class:warn={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</dd>
         {#if p.by}<dt>제안한 계정</dt><dd>{p.by}</dd>{/if}
         <dt>올린 일시</dt><dd class="num">{dateLabel(p.created_at)}</dd>
         {#if p.decided_at}<dt>정한 일시</dt><dd class="num">{dateLabel(p.decided_at)}</dd>{/if}
@@ -185,11 +188,13 @@
   /* 기억 하나 보기(MemoryView)와 같은 짜임이다 */
   .memory { padding-top: 4px; }
   .back { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; font-size: var(--fs-small); }
-  h1 { margin-top: 12px; font-size: var(--fs-title); overflow-wrap: anywhere; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; font-size: var(--fs-small); }
+  .chip { padding: 0 10px; border-radius: var(--rt); font-weight: 500; }
+  h1 { margin-top: 8px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   h2 { display: flex; align-items: center; gap: 8px; margin-top: 36px; font-size: var(--fs-h3, 1.1rem); }
   .group { margin-top: 14px; font-size: var(--fs-small); font-weight: 500; }
   .banner { margin-top: 12px; padding: 10px 14px; border-radius: var(--r); background: var(--sel); font-size: var(--fs-small); }
-  .banner.warn, dd.warn { color: var(--danger); }
+  .banner.warn { color: var(--danger); }
   .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 18px 0 20px; font-size: var(--fs-small); }
   .facts dt { color: var(--sub); }
   .facts dd { margin: 0; min-width: 0; }

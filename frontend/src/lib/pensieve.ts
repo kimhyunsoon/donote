@@ -158,6 +158,8 @@ export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
 export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', off: '끄기' };
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려됨', withdrawn: '철회됨' };
+/** 제안 상태마다 칩 색(태그 색 번호). 제안 종류 칩은 7 */
+export const PROPOSAL_STATUS_COLOR: Record<ProposalStatus, number> = { pending: 2, approved: 8, rejected: 5, withdrawn: 4 };
 
 /** 제안이 바꾸는 칸의 이름 */
 const FIELD_LABEL: Record<string, string> = {

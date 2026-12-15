@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_COLOR, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
@@ -90,8 +90,8 @@
               <a href={href({ name: 'proposal', id: p.id })}>
                 <span class="title">{p.title}</span>
                 <span class="meta">
-                  <span class="kind g4">{PROPOSAL_ACTION_LABEL[p.action]}</span>
-                  <span class="st {p.status}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
+                  <span class="kind g7">{PROPOSAL_ACTION_LABEL[p.action]} 제안</span>
+                  <span class="kind g{PROPOSAL_STATUS_COLOR[p.status]}">{PROPOSAL_STATUS_LABEL[p.status]}</span>
                   {#if p.by}<span class="sub">{p.by}</span>{/if}
                   <span class="sub num when">{dateLabel(p.created_at)}</span>
                 </span>
@@ -163,8 +163,6 @@
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
   .st.overdue { border-color: currentColor; color: var(--danger); }
   .st.all { border-color: var(--acc); color: var(--acc); }
-  .st.pending { border-color: currentColor; color: var(--acc); }
-  .st.rejected { color: var(--danger); }
   .hide { display: none; }
   .hint { margin-top: 12px; }
   .when { margin-left: auto; }
