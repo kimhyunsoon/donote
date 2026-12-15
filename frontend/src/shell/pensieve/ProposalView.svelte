@@ -19,7 +19,6 @@
   });
 
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
-  const changed = $derived(new Set((p?.fields ?? []).map((f) => f.key)));
   const heading = $derived(p?.after?.title ?? p?.current?.title ?? p?.entry?.title ?? '제목 없음');
   /** 승인하면 범위가 지금과 달라진다 */
   const scopeMoves = $derived(!!p?.current_scope && !!p.after_scope && JSON.stringify(scopeLines(p.current_scope)) !== JSON.stringify(scopeLines(p.after_scope)));
@@ -105,10 +104,10 @@
         <ul class="scope">{#each scopeLines(p.current_scope) as l (l)}<li>{l}</li>{/each}</ul>
       {/if}
 
-      {#snippet card(label: string, m: NonNullable<typeof p.current>, after: boolean, marks: ReadonlySet<string> = new Set())}
+      {#snippet card(label: string, m: NonNullable<typeof p.current>, after: boolean)}
         <section class="card" class:after>
           <span class="chip tag">{label}</span>
-          <MemorySheet {m} changed={marks} />
+          <MemorySheet {m} />
         </section>
       {/snippet}
 
@@ -119,7 +118,7 @@
       {:else if p.after && p.current}
         <div class="cards compare">
           {@render card('지금 규칙', p.current, false)}
-          {@render card('승인하면', p.after, true, changed)}
+          {@render card('승인하면', p.after, true)}
         </div>
       {:else if p.current}
         <div class="cards">{@render card('지금 규칙', p.current, false)}</div>
