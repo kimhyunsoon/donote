@@ -213,11 +213,11 @@ export interface Scope {
 
 /** 범위를 화면 글로 */
 export function scopeLines(s: Scope): string[] {
-  const out = [s.layer === 'all' ? `모든 계정이 읽어요${s.off > 0 ? `(끈 계정 ${s.off}개 빼고)` : ''}` : '이 계정만 읽어요'];
+  const out = [s.layer !== 'all' ? '이 계정만 읽어요.' : s.off > 0 ? `끈 계정 ${s.off}개를 빼고 모든 계정이 읽어요.` : '모든 계정이 읽어요.'];
   // Pensieve 안의 규칙은 범위를 따로 적지 않는다
   if (s.house) return out;
-  if (s.projects.length > 0) out.push(`이 프로젝트에만 걸려요: ${s.projects.map((p) => p.title).join(', ')}`);
-  else if (s.kind === 'rule') out.push('전역 규칙이라 모든 작업에 걸려요');
+  if (s.projects.length > 0) out.push(`프로젝트 ${s.projects.map((p) => p.title).join(', ')} 에만 걸려요.`);
+  else if (s.kind === 'rule') out.push('전역 규칙이라 모든 작업에 걸려요.');
   return out;
 }
 

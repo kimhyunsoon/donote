@@ -99,7 +99,7 @@
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
         <ul class="scope">{#each scopeLines(p.after_scope) as l (l)}<li>{l}</li>{/each}</ul>
-        {#if scopeMoves && p.current_scope}<p class="sub small">지금: {scopeLines(p.current_scope).join(', ')}</p>{/if}
+        {#if scopeMoves && p.current_scope}<p class="sub small">지금은 {scopeLines(p.current_scope).join(' ')}</p>{/if}
       {:else if p.current_scope}
         <ul class="scope">{#each scopeLines(p.current_scope) as l (l)}<li>{l}</li>{/each}</ul>
       {/if}
@@ -127,7 +127,7 @@
       {#if rejecting}
         <div class="reject" in:fade>
           <label class="sub small" for="reject-note">반려 사유(적지 않아도 돼요)</label>
-          <textarea id="reject-note" rows="3" maxlength={REASON_MAX} bind:value={note} placeholder="요청한 계정에 알림으로 가요"></textarea>
+          <textarea id="reject-note" rows="3" maxlength={REASON_MAX} bind:value={note} placeholder="요청한 계정에 알림으로 가요."></textarea>
           <div class="acts">
             <Button variant="ghost" onclick={() => (rejecting = false)}>취소</Button>
             <Button variant="danger" disabled={busy} onclick={reject}>반려</Button>
