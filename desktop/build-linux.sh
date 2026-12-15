@@ -42,8 +42,10 @@ if ! cargo tauri --version >/dev/null 2>&1; then
   exit 1
 fi
 
-# 리눅스는 판 없는 흰 마크(icons/source-linux.svg)를 쓴다. 트레이와 실행기가 어두운 것을 전제로 한다
+# 리눅스는 판 없는 흰 마크를 쓴다. 트레이와 실행기가 어두운 것을 전제로 한다.
+# 실행기와 알림은 icons/source-linux.svg, 앱에 넣어 트레이에 쓰는 것은 마크가 더 큰 icons/source-linux-tray.svg
 cargo tauri icon icons/source-linux.svg -o icons/linux >/dev/null
+cargo tauri icon icons/source-linux-tray.svg -o icons/linux-tray >/dev/null
 
 # 리눅스는 앱 이름을 donote 로 하고 새 버전을 받지 않는다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
 # 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
@@ -58,7 +60,7 @@ fi
 mkdir -p gen
 python3 - "$url" > gen/linux.json <<'PY'
 import json, sys
-conf = {"productName": "donote", "bundle": {"createUpdaterArtifacts": False, "icon": ["icons/linux/32x32.png", "icons/linux/128x128.png", "icons/linux/128x128@2x.png"]}, "plugins": {"updater": {"endpoints": []}}}
+conf = {"productName": "donote", "bundle": {"createUpdaterArtifacts": False, "icon": ["icons/linux-tray/32x32.png", "icons/linux-tray/128x128.png", "icons/linux-tray/128x128@2x.png"]}, "plugins": {"updater": {"endpoints": []}}}
 if sys.argv[1]:
     window = json.load(open("tauri.conf.json"))["app"]["windows"][0]
     window["url"] = sys.argv[1]

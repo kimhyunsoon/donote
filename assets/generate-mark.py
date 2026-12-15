@@ -76,6 +76,8 @@ write('assets/donote-favicon.svg', favicon)
 write('desktop/icons/source.svg', desktop)
 # 리눅스 앱: 사용자의 트레이와 실행기가 늘 어두워서 판 없이 흰 마크만 둔다. 둘레에 조금 여백을 둔다
 write('desktop/icons/source-linux.svg', placed(512, 320, None).replace(INK, PAPER))
+# 트레이는 칸이 작아 같은 여백이면 작아 보이므로 마크를 더 크게 둔다
+write('desktop/icons/source-linux-tray.svg', placed(512, 410, None).replace(INK, PAPER))
 write('frontend/public/logo-mark.svg', mark(INK))
 # 화면 안 로고는 글자색을 따른다
 write('frontend/src/icons/logo/mark.svg', mark('currentColor'))

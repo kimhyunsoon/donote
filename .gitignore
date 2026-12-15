@@ -11,5 +11,6 @@ desktop/permissions/
 desktop/icons/*
 !desktop/icons/source.svg
 !desktop/icons/source-linux.svg
+!desktop/icons/source-linux-tray.svg
 *.exe
 *.msi
