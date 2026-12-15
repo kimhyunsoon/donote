@@ -29,19 +29,15 @@
   const KIND_TABS: { value: Kind; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))];
   const kind = $derived<Kind>(pensieve.kind ?? 'all');
 
-  type Status = 'current' | 'overdue' | 'retired';
-  const status = $derived<Status>(pensieve.due ? 'overdue' : pensieve.retired ? 'retired' : 'current');
+  // 기한 지난 기억은 보관에서 함께 챙긴다. AI 는 아직 읽으므로 현재에도 남는다
+  type Status = 'current' | 'retired';
+  const status = $derived<Status>(pensieve.retired ? 'retired' : 'current');
   const STATUSES: { value: Status; label: string }[] = [
     { value: 'current', label: '현재' },
-    { value: 'overdue', label: '기한 지남' },
     { value: 'retired', label: '보관' },
   ];
 
-  function statusCount(s: Status): number | null {
-    if (s === 'overdue') return pensieve.overdue;
-    if (s === 'retired') return pensieve.shelved;
-    return null;
-  }
+  const statusCount = (s: Status): number | null => (s === 'retired' ? pensieve.shelved + pensieve.overdue : null);
 
   /** 종류의 개수는 현재 기억에서만 센다 */
   function kindCount(k: Kind): number {
@@ -53,8 +49,8 @@
     void pensieve.loadProposals();
   });
 
-  /** 보관에서는 이 계정에서 끈 전체 기억을 앞에 둔다 */
-  const shown = $derived<MemorySummary[]>(status === 'retired' ? [...pensieve.off, ...pensieve.list] : pensieve.list);
+  /** 보관에서는 기한 지난 것, 이 계정에서 끈 전체 기억, 내린 것 차례로 둔다 */
+  const shown = $derived<MemorySummary[]>(status === 'retired' ? [...pensieve.late, ...pensieve.off, ...pensieve.list] : pensieve.list);
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.stored === 0);
@@ -122,7 +118,7 @@
     <div class="states" role="radiogroup" aria-label="상태">
       {#each STATUSES as st (st.value)}
         {@const n = statusCount(st.value)}
-        <button type="button" role="radio" aria-checked={status === st.value} class:on={status === st.value} class:late={st.value === 'overdue' && (n ?? 0) > 0} onclick={() => pensieve.filter({ due: st.value === 'overdue', retired: st.value === 'retired' })}>{st.label}{#if n !== null}<span class="num">{n}</span>{/if}</button>
+        <button type="button" role="radio" aria-checked={status === st.value} class:on={status === st.value} onclick={() => pensieve.filter({ due: false, retired: st.value === 'retired' })}>{st.label}{#if n !== null}<span class="num">{n}</span>{/if}{#if st.value === 'retired' && pensieve.overdue > 0}<span class="late">기한 지남 {pensieve.overdue}</span>{/if}</button>
       {/each}
     </div>
 
@@ -163,7 +159,7 @@
   .states { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; }
   .states button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; color: var(--sub); font-size: var(--fs-small); transition: color var(--t-fast) var(--ease); }
   .states button .num { opacity: 0.7; }
-  .states button.late { color: var(--danger); }
+  .states .late { color: var(--danger); }
   .states button.on { color: var(--ink); font-weight: 600; }
   h1 { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
   .lead { margin-top: 6px; font-size: var(--fs-small); }

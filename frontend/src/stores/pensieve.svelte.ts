@@ -26,6 +26,8 @@ class Pensieve {
   list = $state.raw<MemorySummary[]>([]);
   /** 이 계정에서 끈 전체 기억. 보관에서만 채운다 */
   off = $state.raw<MemorySummary[]>([]);
+  /** 기한 지난 기억. 보관에서만 채운다(현재에도 함께 보인다) */
+  late = $state.raw<MemorySummary[]>([]);
   listState = $state<State>('idle');
 
   proposals = $state.raw<ProposalSummary[]>([]);
@@ -79,11 +81,15 @@ class Pensieve {
     if (this.kind) q.set('kind', this.kind);
     if (this.due) q.set('due', '1');
     else if (this.retired) q.set('retired', '1');
+    const late = new URLSearchParams(q);
+    late.delete('retired');
+    late.set('due', '1');
     try {
-      const got = await api<MemoryList>(`/api/pensieve?${q}`);
+      const [got, lateGot] = await Promise.all([api<MemoryList>(`/api/pensieve?${q}`), this.retired && !this.due ? api<MemoryList>(`/api/pensieve?${late}`) : null]);
       // 먼저 떠난 요청이 늦게 오면 버린다
       if (seq !== this.#listSeq) return;
       this.list = got.results;
+      this.late = lateGot?.results ?? [];
       this.off = got.off;
       this.counts = got.counts;
       this.overdue = got.overdue;
@@ -231,6 +237,7 @@ class Pensieve {
     this.known = false;
     this.list = [];
     this.off = [];
+    this.late = [];
     this.listState = 'idle';
     this.#proposalsSeq += 1;
     this.proposals = [];
