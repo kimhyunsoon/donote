@@ -11,7 +11,7 @@ donote 는 내 서버에 설치해서 쓰는 문서 앱입니다. 회원가입 �
 - Claude 같은 AI 를 MCP 로 연결해 문서를 읽고 고치게 할 수 있습니다.
 - 멘션과 리마인더는 지금 쓰고 있는 기기로 알려 줍니다.
 
-이 문서는 [donote 로 쓴 페이지](https://donote.sudosoon.org/#/s/4J9BIPHi618ZGdY79kDTpsj8AAzTn8Ih)로도 볼 수 있습니다.
+이 문서는 [donote 로 쓴 페이지](https://donote.sudosoon.org/#/s/8OPfhmABSfAyCogdYghBnOOq2BoUb6tZ/p_oonzdlhw)로도 볼 수 있습니다.
 
 ## 🧠 Pensieve
 
