@@ -33,6 +33,12 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "users")?.iter().any(|n| n == "emoji") {
         db::exec(&c, "ALTER TABLE users ADD COLUMN emoji TEXT")?;
     }
+    if !db::columns(&c, "shares")?.iter().any(|n| n == "deep") {
+        db::exec(
+            &c,
+            "ALTER TABLE shares ADD COLUMN deep INTEGER NOT NULL DEFAULT 0",
+        )?;
+    }
     if !db::columns(&c, "mcp_log")?.iter().any(|n| n == "why") {
         db::exec(&c, "ALTER TABLE mcp_log ADD COLUMN why TEXT")?;
     }

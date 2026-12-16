@@ -1,6 +1,6 @@
 <script lang="ts">
   import { iconOf, titleOf, type PageName } from '../lib/page';
-  import { sharing } from '../lib/share';
+  import { sharedHref, sharing, sharingDeep } from '../lib/share';
   import { href } from '../stores/route.svelte';
   import Emoji from '../ui/Emoji.svelte';
 
@@ -12,10 +12,14 @@
   let { page, inline = false }: Props = $props();
 </script>
 
-{#if page && sharing()}
+{#if page?.open && sharing()}
+  <a class:inline href={sharedHref(page.id)}><Emoji of={iconOf(page)} size={inline ? 16 : 20} /><span class="pageref">{titleOf(page)}</span></a>
+{:else if page && sharing()}
   <span class="plain" class:inline><Emoji of={iconOf(page)} size={inline ? 16 : 20} /><span class="name">{titleOf(page)}</span></span>
 {:else if page}
   <a class:inline href={href({ name: 'page', id: page.id })}><Emoji of={iconOf(page)} size={inline ? 16 : 20} /><span class="pageref">{titleOf(page)}</span></a>
+{:else if sharingDeep()}
+  <span class="sub">공유하지 않은 페이지</span>
 {:else}
   <span class="sub">없는 페이지</span>
 {/if}

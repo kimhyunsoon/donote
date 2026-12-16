@@ -1249,6 +1249,8 @@ async fn shares(c: &Client) {
     let res = out.send("GET", &file(&shown), "", vec![]).await;
     assert_eq!(res.status(), 404);
 
+    deep_shares(c, &out, &token, &other).await;
+
     // 다시 켜면 새 주소이고 전 주소는 없는 주소와 같다
     let unknown = out
         .send("GET", &format!("/api/share/{}", "a".repeat(32)), "", vec![])
@@ -1274,6 +1276,116 @@ async fn shares(c: &Client) {
     assert_eq!(c.delete("/api/pages/p_sh").await.0, 200);
     assert_eq!(out.send("GET", &last, "", vec![]).await.status(), 404);
     flush();
+}
+
+/// p_sh 아래 p_shk, 그 아래 p_shg. p_house 는 트리 밖이다
+async fn deep_shares(c: &Client, out: &Client, token: &str, other: &str) {
+    let grand = json!({ "id": "p_shg", "title": "손주", "parent": "p_shk" });
+    assert_eq!(c.post("/api/pages", grand).await.0, 201);
+    let (_, inner) = c.upload("안.png", PNG).await;
+    let inner = inner["id"].as_str().unwrap().to_string();
+    let put = json!([{ "op": "insert", "after": null, "block": { "id": "b_g1", "t": "file", "file": inner, "as": "thumb" } }]);
+    c.ok("p_shg", put).await;
+    let refer = json!([{ "op": "insert", "after": null, "block": { "id": "b_k2", "t": "pageref", "page": "p_house" } }]);
+    c.ok("p_shk", refer).await;
+
+    let get = |path: String| async move {
+        let res = out.send("GET", &path, "", vec![]).await;
+        let status = res.status().as_u16();
+        (
+            status,
+            if status == 200 {
+                json_of(res).await
+            } else {
+                Value::Null
+            },
+        )
+    };
+    let sub = |id: &str| format!("/api/share/{token}/pages/{id}");
+    let sub_file = |id: &str, f: &str| format!("/api/share/{token}/pages/{id}/files/{f}");
+
+    // 꺼져 있으면 하위 페이지는 없는 주소와 같다
+    assert_eq!(get(sub("p_shk")).await.0, 404);
+    assert_eq!(c.get("/api/pages/p_sh/share").await["deep"], false);
+    let root = get(format!("/api/share/{token}")).await.1;
+    assert_eq!(root.get("path"), None);
+    assert_eq!(root["pages"]["p_house"]["title"], "집");
+
+    for bad in [
+        json!({}),
+        json!({ "deep": 1 }),
+        json!({ "on": true, "deep": "x" }),
+    ] {
+        assert_eq!(c.post("/api/pages/p_sh/share", bad).await.0, 400);
+    }
+    let (status, v) = c
+        .post("/api/pages/p_sh/share", json!({ "deep": true }))
+        .await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        (v["token"].as_str(), &v["deep"]),
+        (Some(token), &json!(true))
+    );
+    assert_eq!(c.get("/api/pages/p_sh/share").await["deep"], true);
+
+    let root = get(format!("/api/share/{token}")).await.1;
+    assert_eq!(root["path"], json!([]));
+    assert_eq!(root["pages"]["p_shk"]["open"], true);
+    assert_eq!(root["pages"].get("p_house"), None);
+    assert!(!root.to_string().contains("집"));
+
+    let (status, k) = get(sub("p_shk")).await;
+    assert_eq!(status, 200);
+    assert_eq!(k["title"], "안쪽");
+    assert_eq!(
+        k["path"],
+        json!([{ "id": "p_sh", "title": "나눔", "icon": "house" }])
+    );
+    assert_eq!(k["pages"]["p_shg"]["open"], true);
+    assert_eq!(k["pages"].get("p_house"), None);
+    assert_eq!(k["blocks"][0]["page"], "p_house");
+    let (status, g) = get(sub("p_shg")).await;
+    assert_eq!(status, 200);
+    let crumbs: Vec<&str> = g["path"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(crumbs, ["p_sh", "p_shk"]);
+    assert_eq!(get(sub("p_sh")).await.0, 200);
+    for id in ["p_house", "p_none", "../p_house", ""] {
+        assert_eq!(get(sub(id)).await.0, 404, "{id}");
+    }
+
+    // 파일은 그것을 가리키는 페이지로만
+    assert_eq!(get(sub_file("p_shg", &inner)).await.0, 200);
+    for (page, f) in [("p_shk", inner.as_str()), ("p_house", other)] {
+        assert_eq!(get(sub_file(page, f)).await.0, 404, "{page}");
+    }
+    assert_eq!(
+        get(format!("/api/share/{token}/files/{inner}")).await.0,
+        404
+    );
+
+    // 트리 밖으로 옮기면 그때부터 열리지 않는다
+    let place = |body: Value| c.post("/api/pages/p_shk/place", body);
+    assert_eq!(place(json!({ "parent": null })).await.0, 200);
+    assert_eq!(get(sub("p_shk")).await.0, 404);
+    assert_eq!(get(sub("p_shg")).await.0, 404);
+    assert_eq!(get(sub_file("p_shg", &inner)).await.0, 404);
+    assert_eq!(place(json!({ "parent": "p_sh" })).await.0, 200);
+    assert_eq!(get(sub("p_shg")).await.0, 200);
+
+    // 다시 끄면 하위 페이지는 닫힌다
+    let (_, v) = c
+        .post("/api/pages/p_sh/share", json!({ "deep": false }))
+        .await;
+    assert_eq!(
+        (v["token"].as_str(), &v["deep"]),
+        (Some(token), &json!(false))
+    );
+    assert_eq!(get(sub("p_shk")).await.0, 404);
 }
 
 async fn broken(c: &Client) {

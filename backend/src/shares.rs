@@ -23,14 +23,31 @@ pub fn valid(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// 켜져 있으면 그 주소
-pub fn token(page: &str) -> db::Result<Option<String>> {
+/// 공유 하나
+#[derive(Debug, Clone, PartialEq)]
+pub struct Share {
+    pub page: String,
+    pub token: String,
+    /// 하위 페이지도 읽는다
+    pub deep: bool,
+}
+
+fn share_of(row: &db::Row) -> Option<Share> {
+    Some(Share {
+        page: db::text(row, "page")?.to_string(),
+        token: db::text(row, "token")?.to_string(),
+        deep: db::int(row, "deep").unwrap_or(0) != 0,
+    })
+}
+
+/// 켜져 있으면 그 공유
+pub fn of(page: &str) -> db::Result<Option<Share>> {
     let row = db::get(
         &db::conn(),
-        "SELECT token FROM shares WHERE page = ?",
+        "SELECT page, token, deep FROM shares WHERE page = ?",
         params![page],
     )?;
-    Ok(row.and_then(|r| db::text(&r, "token").map(String::from)))
+    Ok(row.as_ref().and_then(share_of))
 }
 
 /// 새 주소로 켠다. 전의 주소는 더 열리지 않는다
@@ -46,6 +63,16 @@ pub fn start(page: &str) -> db::Result<String> {
     Ok(token)
 }
 
+/// 주소는 그대로 두고 하위 페이지를 함께 읽을지만 바꾼다. 꺼져 있으면 false
+pub fn set_deep(page: &str, deep: bool) -> db::Result<bool> {
+    let n = db::run(
+        &db::conn(),
+        "UPDATE shares SET deep = ? WHERE page = ?",
+        params![i64::from(deep), page],
+    )?;
+    Ok(n.changes > 0)
+}
+
 pub fn stop(page: &str) -> db::Result<()> {
     db::run(
         &db::conn(),
@@ -55,17 +82,17 @@ pub fn stop(page: &str) -> db::Result<()> {
     Ok(())
 }
 
-/// 주소가 가리키는 페이지
-pub fn page(token: &str) -> db::Result<Option<String>> {
+/// 주소가 가리키는 공유
+pub fn find(token: &str) -> db::Result<Option<Share>> {
     if !valid(token) {
         return Ok(None);
     }
     let row = db::get(
         &db::conn(),
-        "SELECT page FROM shares WHERE token = ?",
+        "SELECT page, token, deep FROM shares WHERE token = ?",
         params![token],
     )?;
-    Ok(row.and_then(|r| db::text(&r, "page").map(String::from)))
+    Ok(row.as_ref().and_then(share_of))
 }
 
 #[cfg(test)]

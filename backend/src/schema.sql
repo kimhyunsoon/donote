@@ -111,7 +111,8 @@ CREATE TABLE IF NOT EXISTS visits (
 CREATE TABLE IF NOT EXISTS shares (
   page  TEXT PRIMARY KEY,
   token TEXT NOT NULL UNIQUE,
-  at    INTEGER NOT NULL                -- ms
+  at    INTEGER NOT NULL,               -- ms
+  deep  INTEGER NOT NULL DEFAULT 0      -- 1 이면 하위 페이지도 읽는다
 );
 
 -- 외부 AI 가 MCP 로 붙는 키. 키 글은 만들 때 한 번만 보이고 여기에는 해시만 둔다

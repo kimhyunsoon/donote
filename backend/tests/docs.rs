@@ -1063,3 +1063,29 @@ fn snapshot_answers_the_screens() {
     }
     assert!(s.uses_file("f1") && s.uses_file("f2") && !s.uses_file("f3"));
 }
+
+#[test]
+fn within_follows_the_page_tree() {
+    let s = snapshot();
+    assert!(s.within("p_house", "p_house"));
+    assert!(s.within("p_house", "p_work"));
+    assert!(!s.within("p_work", "p_house"));
+    assert!(!s.within("p_house", "p_trip"));
+    assert!(!s.within("p_house", "p_none"));
+
+    // parent 만 적혀 있고 부모의 블럭이 가리키지 않으면 맨 위 페이지다
+    let mut files = files_of(&valid());
+    let house = String::from_utf8(files["/pages/p_house.jsonl"].clone()).unwrap();
+    let kept: Vec<&str> = house
+        .lines()
+        .filter(|l| !l.contains("\"p_work\""))
+        .collect();
+    assert!(kept.len() < house.lines().count());
+    files.insert(
+        "/pages/p_house.jsonl".into(),
+        format!("{}\n", kept.join("\n")).into_bytes(),
+    );
+    let loose = Snapshot::new(None, files.into_iter().map(|(p, b)| (p, Some(b))).collect());
+    assert!(loose.roots().contains(&"p_work"));
+    assert!(!loose.within("p_house", "p_work"));
+}

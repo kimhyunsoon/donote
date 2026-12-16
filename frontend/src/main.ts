@@ -19,8 +19,10 @@ if (token === null) {
 } else {
   startSharing(token);
   mount(ShareApp, { target, props: { token } });
-  // 공유 화면은 다른 주소를 그리지 않는다
-  window.addEventListener('hashchange', () => location.reload());
+  // 같은 공유 안의 페이지는 공유 화면이 바꾸고, 다른 주소는 새로 연다
+  window.addEventListener('hashchange', () => {
+    if (shareToken(location.hash) !== token) location.reload();
+  });
 }
 
 // 앱이 떴음을 guard.js 에 알린다

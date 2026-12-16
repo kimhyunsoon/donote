@@ -2,8 +2,10 @@
   import { onMount } from 'svelte';
   import { fade } from '../lib/motion';
   import { hiddenOf, marksOf } from '../lib/outline';
-  import { iconOf, own, titleOf, type Page } from '../lib/page';
+  import { iconOf, own, titleOf, type Page, type PageName } from '../lib/page';
+  import { sharedHref, sharePage, showShared } from '../lib/share';
   import BlockView from '../parts/BlockView.svelte';
+  import Breadcrumb, { type Crumb } from '../ui/Breadcrumb.svelte';
   import Button from '../ui/Button.svelte';
   import Emoji from '../ui/Emoji.svelte';
   import Logo from '../ui/Logo.svelte';
@@ -13,6 +15,11 @@
   let { token }: { token: string } = $props();
 
   let page = $state.raw<Page | null>(null);
+  /** 하위 페이지까지 공유한 주소에서 공유한 페이지부터 이 페이지의 부모까지 */
+  let path = $state.raw<PageName[]>([]);
+  /** 지금 주소가 가리키는 하위 페이지. 공유한 페이지면 null */
+  let sub = $state<string | null>(sharePage(location.hash));
+  let scroller: HTMLElement | undefined = $state();
   let status = $state<'loading' | 'missing' | 'error' | 'ready'>('loading');
   /** 펼친 토글. 이 화면에서만 기억한다 */
   let opened = $state.raw<Set<string>>(new Set());
@@ -20,24 +27,45 @@
   const blocks = $derived(page?.blocks ?? []);
   const marks = $derived(marksOf(blocks));
   const hidden = $derived(hiddenOf(blocks, (id) => opened.has(id)));
+  const crumbs = $derived<Crumb[]>(
+    path.length && page
+      ? [...path.map((p, i) => ({ label: titleOf(p), emoji: iconOf(p), href: sharedHref(i ? p.id : undefined) })), { label: titleOf(page), emoji: iconOf(page) }]
+      : [],
+  );
 
   async function load(): Promise<void> {
+    const at = sub;
     status = 'loading';
     try {
       // 로그인한 브라우저에서 열어도 로그인하지 않은 사람과 같게 본다
-      const res = await fetch(`/api/share/${token}`, { credentials: 'omit', cache: 'no-store' });
+      const url = at ? `/api/share/${token}/pages/${at}` : `/api/share/${token}`;
+      const res = await fetch(url, { credentials: 'omit', cache: 'no-store' });
+      if (at !== sub) return;
       if (res.status === 404) {
         status = 'missing';
         return;
       }
       if (!res.ok) throw new Error(String(res.status));
-      const got = (await res.json()) as Omit<Page, 'id' | 'rev' | 'at' | 'path'>;
-      page = { ...got, id: '', rev: '', at: null, path: [] };
+      const got = (await res.json()) as Omit<Page, 'id' | 'rev' | 'at' | 'path'> & { path?: PageName[] };
+      if (at !== sub) return;
+      // 파일 주소와 링크 모양은 그리기 전에 정한다
+      showShared(at, got.path !== undefined);
+      path = got.path ?? [];
+      page = { ...got, id: at ?? '', rev: '', at: null, path: [] };
+      opened = new Set();
       document.title = `${titleOf(page)} - donote`;
       status = 'ready';
+      scroller?.scrollTo(0, 0);
     } catch {
-      status = 'error';
+      if (at === sub) status = 'error';
     }
+  }
+
+  function moved(): void {
+    const next = sharePage(location.hash);
+    if (next === sub) return;
+    sub = next;
+    void load();
   }
 
   function fold(id: string): void {
@@ -46,14 +74,20 @@
     opened = next;
   }
 
-  onMount(() => void load());
+  onMount(() => {
+    void load();
+    window.addEventListener('hashchange', moved);
+    return () => window.removeEventListener('hashchange', moved);
+  });
 </script>
 
-<div class="scroll" data-scroll>
+<div class="scroll" data-scroll bind:this={scroller}>
 <div class="share">
   <header><Logo size={24} /></header>
   {#if status === 'ready' && page}
+    {#key page}
     <article in:fade>
+      {#if crumbs.length}<div class="crumbs"><Breadcrumb items={crumbs} /></div>{/if}
       <div class="top"><Emoji of={iconOf(page)} size={56} /></div>
       <h1 class="disp">{titleOf(page)}</h1>
       {#if page.blocks === null}
@@ -76,6 +110,7 @@
         </div>
       {/if}
     </article>
+    {/key}
   {:else if status === 'missing'}
     <p class="note" in:fade>열 수 없는 주소예요. 공유가 꺼졌거나 페이지가 없어졌어요.</p>
   {:else if status === 'error'}
@@ -92,6 +127,7 @@
   .scroll { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: contain; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   .share { width: min(100%, calc(var(--page) + 2 * var(--gutter))); margin: 0 auto; padding: 0 var(--gutter) 80px; }
   header { display: flex; align-items: center; height: 64px; }
+  .crumbs { min-width: 0; }
   .top { padding-top: 24px; }
   h1 { margin-top: 10px; font-size: var(--fs-title); overflow-wrap: anywhere; }
   .body { margin-top: 12px; }

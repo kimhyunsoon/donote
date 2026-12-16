@@ -321,6 +321,26 @@ impl Snapshot {
         out
     }
 
+    /// root 이거나, 페이지 트리(부모의 page 블럭이나 표 칸이 가진 페이지)에서 root 아래인 페이지
+    pub fn within(&self, root: &str, id: &str) -> bool {
+        let mut at = id;
+        let mut seen: Vec<&str> = vec![];
+        while at != root {
+            let Some(up) = self.page(at).and_then(|p| p.parent.as_deref()) else {
+                return false;
+            };
+            let holds = self.page(up).is_some_and(|p| {
+                Self::children(p).any(|c| c == at) || self.cell_children(p).iter().any(|c| c == at)
+            });
+            if !holds || seen.contains(&up) {
+                return false;
+            }
+            seen.push(up);
+            at = up;
+        }
+        true
+    }
+
     pub fn named(&self, id: &str) -> Value {
         let p = self.page(id);
         json!({

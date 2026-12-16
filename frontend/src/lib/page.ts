@@ -68,6 +68,8 @@ export interface PageName {
   id: string;
   title: string;
   icon: string | null;
+  /** 공유 화면에서 열 수 있는 페이지 */
+  open?: boolean;
 }
 
 export interface Page extends PageName {

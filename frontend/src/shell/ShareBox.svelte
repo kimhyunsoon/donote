@@ -7,10 +7,16 @@
   import Button from '../ui/Button.svelte';
   import Toggle from '../ui/Toggle.svelte';
 
-  // 페이지 메뉴의 공유. 켜면 로그인 없이 읽는 주소가 생기고 끄면 그 주소는 닫힌다
+  // 페이지 메뉴의 공유. 켜면 로그인 없이 읽는 주소가 생기고 끄면 그 주소는 닫힌다. 하위 페이지까지 열지도 고른다
   let { id }: { id: string } = $props();
 
+  interface State {
+    token: string | null;
+    deep: boolean;
+  }
+
   let token = $state<string | null | undefined>(undefined);
+  let deep = $state(false);
   let busy = $state(false);
   let field: HTMLInputElement | undefined = $state();
 
@@ -22,17 +28,17 @@
 
   onMount(async () => {
     try {
-      token = (await api<{ token: string | null }>(`/api/pages/${id}/share`)).token;
+      ({ token, deep } = await api<State>(`/api/pages/${id}/share`));
     } catch (e) {
       toast.show(e instanceof ApiError ? e.message : '공유 상태를 불러오지 못했어요.');
     }
   });
 
-  async function set(on: boolean): Promise<void> {
+  async function set(change: { on: boolean } | { deep: boolean }): Promise<void> {
     busy = true;
-    toggled = true;
+    if ('on' in change) toggled = true;
     try {
-      token = (await api<{ token: string | null }>(`/api/pages/${id}/share`, { method: 'POST', body: JSON.stringify({ on }) })).token;
+      ({ token, deep } = await api<State>(`/api/pages/${id}/share`, { method: 'POST', body: JSON.stringify(change) }));
     } catch (e) {
       toast.show(e instanceof ApiError ? e.message : '바꾸지 못했어요.');
     } finally {
@@ -57,13 +63,20 @@
       <div class="label">공유 주소</div>
       <p class="sub small">{token ? '이 주소를 아는 사람은 로그인하지 않아도 이 페이지를 읽을 수 있어요.' : '켜면 로그인하지 않아도 이 페이지를 읽는 주소가 생겨요.'}</p>
     </div>
-    <Toggle label="공유 켜기" checked={!!token} disabled={busy || token === undefined} onchange={(on) => void set(on)} />
+    <Toggle label="공유 켜기" checked={!!token} disabled={busy || token === undefined} onchange={(on) => void set({ on })} />
   </div>
   {#if token}
     <div class="on" transition:grow>
       <div class="addr">
         <input bind:this={field} readonly value={url} aria-label="공유 주소" onfocus={(e) => e.currentTarget.select()} />
         <Button onclick={() => void copy()}>복사</Button>
+      </div>
+      <div class="row">
+        <div class="grow">
+          <div class="label">하위 페이지 함께 공유</div>
+          <p class="sub small">{deep ? '이 페이지 아래의 페이지도 같은 주소에서 열어 읽을 수 있어요.' : '켜면 이 페이지 아래의 페이지도 같은 주소에서 열 수 있어요.'}</p>
+        </div>
+        <Toggle label="하위 페이지 함께 공유" checked={deep} disabled={busy} onchange={(on) => void set({ deep: on })} />
       </div>
       <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요.</p>
     </div>
