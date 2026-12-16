@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import DesktopShell from './desktop/DesktopShell.svelte';
   import { checkSession } from './lib/auth';
+  import { hideSplash } from './lib/splash';
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './shell/Login.svelte';
   import OfflineScreen from './shell/OfflineScreen.svelte';
@@ -27,6 +28,11 @@
   import Viewer from './ui/Viewer.svelte';
 
   void checkSession();
+
+  // 로그인 확인이 끝나 보일 화면이 정해지면 시작 화면을 걷는다
+  $effect(() => {
+    if (session.state !== 'checking') untrack(hideSplash);
+  });
 
   // 연결이 돌아오면 끊긴 동안 못 한 로그인 확인을 이어서 한다
   $effect(() => {

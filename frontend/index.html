@@ -20,8 +20,14 @@
   <script src="/guard.js"></script>
   <!-- 첫 화면이 다른 테마로 깜빡이지 않게 먼저 적용한다 -->
   <script src="/theme.js"></script>
+  <!-- 앱이 뜨기 전까지 흰 화면 대신 시작 화면을 보인다 -->
+  <link rel="stylesheet" href="/splash.css">
+  <script src="/splash.js"></script>
 </head>
 <body>
+  <div id="splash" aria-hidden="true">
+    <svg viewBox="-5 -5.495 58 58"><path d="M6,33 C12,33 15,11 21,12 C26,13 18,34 23,35 C28,36 29,19 34,19 C38.5,19 36,31 40,31 C41.5,31 42,30 42,29" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
   <div id="app"></div>
   <script type="module" src="/src/main.ts"></script>
 </body>

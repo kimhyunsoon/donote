@@ -4,6 +4,7 @@ import App from './App.svelte';
 import { startDiag } from './lib/diag';
 import { listenEscape } from './lib/escape';
 import { shareToken, startSharing } from './lib/share';
+import { hideSplash } from './lib/splash';
 import { listenDownloads } from './stores/downloads.svelte';
 import { pages } from './stores/pages.svelte';
 import { session } from './stores/session.svelte';
@@ -19,6 +20,7 @@ if (token === null) {
 } else {
   startSharing(token);
   mount(ShareApp, { target, props: { token } });
+  hideSplash();
   // 같은 공유 안의 페이지는 공유 화면이 바꾸고, 다른 주소는 새로 연다
   window.addEventListener('hashchange', () => {
     if (shareToken(location.hash) !== token) location.reload();
