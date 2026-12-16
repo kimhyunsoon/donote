@@ -71,6 +71,7 @@
         <input bind:this={field} readonly value={url} aria-label="공유 주소" onfocus={(e) => e.currentTarget.select()} />
         <Button onclick={() => void copy()}>복사</Button>
       </div>
+      <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요.</p>
       <div class="row">
         <div class="grow">
           <div class="label">하위 페이지 함께 공유</div>
@@ -78,7 +79,6 @@
         </div>
         <Toggle label="하위 페이지 함께 공유" checked={deep} disabled={busy} onchange={(on) => void set({ deep: on })} />
       </div>
-      <p class="sub small">끄면 이 주소는 열리지 않고, 다시 켜면 새 주소가 생겨요.</p>
     </div>
   {/if}
 </div>
@@ -90,6 +90,7 @@
   .label { font-weight: 500; }
   .small { font-size: var(--fs-small); }
   .on { display: flex; flex-direction: column; gap: 10px; }
+  .on .row { margin-top: 6px; }
   .addr { display: flex; gap: 8px; }
   input { flex: 1; min-width: 0; min-height: var(--tap); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font-size: var(--fs-small); }
   input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
