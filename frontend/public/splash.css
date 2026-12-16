@@ -1,12 +1,9 @@
-/* 앱이 뜨기 전 흰 화면 대신 보이는 시작 화면. 앱 스타일보다 먼저 읽힌다 */
+/* 앱이 뜨기 전 빈 화면을 덮는 바탕. 앱 스타일보다 먼저 읽힌다 */
 #splash {
   position: fixed;
   inset: 0;
   z-index: 2147483000;
-  display: grid;
-  place-items: center;
   background: #fff;
-  color: #141516;
   transition: opacity 0.15s ease-out;
   touch-action: none;
   -webkit-user-select: none;
@@ -14,21 +11,8 @@
 }
 html[data-theme='dark'] #splash {
   background: #282828;
-  color: #f2f2f2;
 }
 #splash.gone {
   opacity: 0;
   pointer-events: none;
-}
-#splash svg {
-  width: 56px;
-  height: 56px;
-  animation: splash-pulse 1.6s ease-in-out 0.6s infinite;
-}
-@keyframes splash-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-@media (prefers-reduced-motion: reduce) {
-  #splash svg { animation: none; }
 }
