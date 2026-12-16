@@ -1,4 +1,4 @@
-# 서버 구커널 호환을 위해 glibc 기반(slim)을 쓴다
+# glibc 기반(slim)을 쓴다
 FROM node:22-slim AS build
 RUN corepack enable
 WORKDIR /app

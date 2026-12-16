@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# donote 서버 셋업 (CentOS 7, root 로 실행). 여러 번 실행해도 된다
+# donote 서버 셋업 (root 로 실행). 여러 번 실행해도 된다
 #   bash server-setup.sh
 #
 # 먼저 되어 있어야 하는 것
@@ -26,11 +26,11 @@ main() {
 
 [[ $EUID -eq 0 ]] || { echo "root 로 실행하세요"; exit 1; }
 docker network inspect gateway >/dev/null 2>&1 \
-  || { echo "gateway 네트워크가 없습니다. dogroo gateway/server-setup.sh 를 먼저 실행하세요"; exit 1; }
+  || { echo "gateway 네트워크가 없습니다. dogroo gateway/README.md 의 새 서버에 설치를 먼저 하세요"; exit 1; }
 
 step "1/6 저장소"
 ( cd "$DOGROO_DIR" && git fetch origin main && git reset --hard FETCH_HEAD )
-grep -q 'donote-backend' "$GATEWAY_DIR/Caddyfile" \
+grep -q 'donote-backend' "$GATEWAY_DIR/caddy/Caddyfile" \
   || { echo "    dogroo main 에 donote gateway 변경이 없습니다. dogroo 를 먼저 push 하세요"; exit 1; }
 if [[ -d "$DIR/.git" ]]; then
   ( cd "$DIR" && git fetch origin main && git reset --hard FETCH_HEAD )
@@ -70,7 +70,7 @@ step "5/6 빌드와 기동 (첫 빌드는 몇 분 걸립니다)"
 ( exec 9>/tmp/do-series-deploy.lock; flock 9; cd "$DIR/deploy" && docker compose up -d --build )
 
 step "6/6 게이트웨이와 웹훅"
-docker exec -i gateway-caddy caddy adapt --config - --adapter caddyfile --validate < "$GATEWAY_DIR/Caddyfile" >/dev/null
+docker exec -i gateway-caddy caddy adapt --config - --adapter caddyfile --validate < "$GATEWAY_DIR/caddy/Caddyfile" >/dev/null
 # git 이 파일을 새로 만들어 바꾸면 컨테이너에는 옛 Caddyfile 이 붙어 있다. 그때만 다시 띄운다(몇 초 끊긴다)
 if docker exec gateway-caddy grep -q donote-backend /etc/caddy/Caddyfile; then
   docker exec gateway-caddy caddy reload --config /etc/caddy/Caddyfile

@@ -1,4 +1,4 @@
-// donote, dogroo, docook 공통 사본 - 고칠 때 세 곳을 같이 고친다.
+// do 시리즈 앱들의 공통 사본(파일을 다루는 앱만) - 고칠 때 이 파일이 있는 앱에서 같이 고친다.
 //
 // @fastify/multipart 9 와 같은 동작:
 // - multipart 가 아니면 406 FST_INVALID_MULTIPART_CONTENT_TYPE 'the request is not multipart'

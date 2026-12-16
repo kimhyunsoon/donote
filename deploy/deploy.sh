@@ -24,7 +24,6 @@ main() {
 
   echo "[$(date '+%F %T')] 배포 시작"
   cd "$REPO_DIR"
-  # 서버의 git 이 1.8 이라 FETCH_HEAD 로 맞춘다
   git fetch origin main
   git reset --hard FETCH_HEAD
   local head; head=$(git rev-parse HEAD)

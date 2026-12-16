@@ -1,4 +1,4 @@
-// 다섯 앱(donote, dogroo, donoti, docook, doquiz) 공통 사본 - 고칠 때 다섯 곳을 같이 고친다.
+// do 시리즈 앱들의 공통 사본 - 고칠 때 모든 앱에서 같이 고친다.
 //
 // Fastify 5 처리 순서를 따른다:
 //   Origin 검사 → onRequest(쿠키 → 세션 복원) → 라우트 찾기(없으면 404) → preHandler(requireAuth 등)

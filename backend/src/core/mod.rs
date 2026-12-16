@@ -1,5 +1,5 @@
-// 다섯 앱(donote, dogroo, donoti, docook, doquiz) 공통 사본 - 고칠 때 다섯 곳을 같이 고친다.
-// 이 파일만 앱마다 모듈 목록이 다르다. multipart, static_files 는 donote, dogroo, docook, webpush 는 donote, dogroo, donoti 에만 있다.
+// do 시리즈 앱들의 공통 사본 - 고칠 때 모든 앱에서 같이 고친다.
+// 이 파일만 앱마다 모듈 목록이 다르다. multipart, static_files, webpush 는 그 기능을 쓰는 앱에만 둔다.
 pub mod app;
 pub mod config;
 pub mod dates;
