@@ -341,6 +341,34 @@ impl Snapshot {
         true
     }
 
+    /// 하위 페이지까지 공유한 root 로 열 수 있는 페이지: root 아래 페이지와, 그 페이지나 그 페이지에 놓인 표가
+    /// 참조하는 페이지. 참조한 페이지의 하위 페이지와 참조는 넣지 않는다
+    pub fn shared_from(&self, root: &str) -> HashSet<String> {
+        let tree: Vec<&Doc> = self
+            .docs
+            .values()
+            .filter(|d| d.kind == Kind::Page && self.within(root, &d.id))
+            .map(Arc::as_ref)
+            .collect();
+        let mut out: HashSet<String> = tree.iter().map(|d| d.id.clone()).collect();
+        for doc in tree {
+            let tables = doc
+                .page()
+                .into_iter()
+                .flat_map(|p| p.blocks.iter().filter_map(owned))
+                .filter(|(t, _)| *t == "table")
+                .filter_map(|(_, tid)| self.docs.get(&paths::table(tid)));
+            for t in doc.targets().chain(tables.flat_map(|d| d.targets())) {
+                if let Target::Page(p) = t
+                    && self.page(p).is_some()
+                {
+                    out.insert(p.clone());
+                }
+            }
+        }
+        out
+    }
+
     pub fn named(&self, id: &str) -> Value {
         let p = self.page(id);
         json!({

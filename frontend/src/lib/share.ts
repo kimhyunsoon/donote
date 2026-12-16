@@ -30,7 +30,7 @@ export function sharing(): boolean {
   return token !== null;
 }
 
-/** 하위 페이지까지 공유했는지. 그러면 트리 밖 페이지는 이름도 받지 않는다 */
+/** 하위 페이지까지 공유했는지. 그러면 열 수 없는 페이지는 이름도 받지 않는다 */
 export function sharingDeep(): boolean {
   return deep;
 }

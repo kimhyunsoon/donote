@@ -1,4 +1,6 @@
 //! 로그인 없이 주소로 읽는 페이지
+use std::collections::HashSet;
+
 use serde_json::{Map, Value, json};
 
 use crate::blocking::blocking;
@@ -72,7 +74,7 @@ async fn set(req: Req) -> HResult {
     })
 }
 
-/// 공유한 페이지나 그 하위 페이지(deep 일 때만)와 그 페이지가 가리키는 파일.
+/// 공유한 페이지나, deep 일 때 그 하위 페이지와 그 페이지들이 참조하는 페이지. 그 페이지가 가리키는 파일도 준다.
 /// 없어진 페이지의 주소는 지운다
 fn shared(token: &str, id: Option<&str>) -> Result<Option<(Value, Vec<String>)>, Error> {
     let Some(share) = shares::find(token)? else {
@@ -85,7 +87,12 @@ fn shared(token: &str, id: Option<&str>) -> Result<Option<(Value, Vec<String>)>,
         return Ok(None);
     }
     let target = id.unwrap_or(root);
-    if target != root && !(share.deep && now.within(root, target)) {
+    let open = if share.deep {
+        now.shared_from(root)
+    } else {
+        HashSet::new()
+    };
+    if target != root && !open.contains(target) {
         return Ok(None);
     }
     let Some(v) = now.view(target) else {
@@ -95,18 +102,19 @@ fn shared(token: &str, id: Option<&str>) -> Result<Option<(Value, Vec<String>)>,
     let full = with_names(v)?;
     let mut out = public(&full);
     if share.deep {
-        // 빵 부스러기는 공유한 페이지부터, 링크는 열 수 있는 페이지만
+        // 빵 부스러기는 공유한 페이지부터, 링크는 열 수 있는 페이지만. 트리 밖에서 참조한 페이지는 공유한 페이지 바로 아래로 보인다
         let path: Vec<Value> = match full["path"].as_array() {
-            Some(list) if target != root => list
+            _ if target == root => vec![],
+            Some(list) if now.within(root, target) => list
                 .iter()
                 .skip_while(|p| p["id"] != root)
                 .cloned()
                 .collect(),
-            _ => vec![],
+            _ => vec![now.named(root)],
         };
         out["path"] = Value::Array(path);
         if let Some(pages) = out["pages"].as_object_mut() {
-            pages.retain(|pid, _| now.within(root, pid));
+            pages.retain(|pid, _| open.contains(pid));
             for p in pages.values_mut() {
                 p["open"] = json!(true);
             }
