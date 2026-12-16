@@ -20,30 +20,15 @@ html[data-theme='dark'] #splash {
   opacity: 0;
   pointer-events: none;
 }
-/* 금방 뜨는 때는 마크가 깜빡이지 않게 조금 기다렸다 보인다 */
 #splash svg {
   width: 56px;
   height: 56px;
-  opacity: 0;
-  animation: splash-in 0.3s ease-out 0.3s forwards, splash-pulse 1.6s ease-in-out 0.6s infinite;
-}
-@keyframes splash-in {
-  to { opacity: 1; }
+  animation: splash-pulse 1.6s ease-in-out 0.6s infinite;
 }
 @keyframes splash-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
 }
-/* 설치 앱은 iOS 시작 이미지가 이미 마크를 보였으므로 끊기지 않게 바로 보인다 */
-@media (display-mode: standalone) {
-  #splash svg {
-    opacity: 1;
-    animation: splash-pulse 1.6s ease-in-out 0.6s infinite;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
-  #splash svg { animation: splash-in 0.3s ease-out 0.3s forwards; }
-}
-@media (prefers-reduced-motion: reduce) and (display-mode: standalone) {
   #splash svg { animation: none; }
 }
