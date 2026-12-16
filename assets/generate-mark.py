@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# 마크 생성기: 한 획이 내려가다 고리로 한 번 감기고 다시 솟는 모양(바뭄 문자 U+16929 의 흐름)
+# 마크 생성기: 펜으로 휘갈겨 쓴 서명 같은 한 획(오르내리며 두 번 솟고 끝이 살짝 들린다)
 # 48 격자, 선 굵기 6, 끝은 둥글게. 웹 아이콘과 파비콘, 화면 안 로고를 한 번에 만든다
 # 사용법: python3 assets/generate-mark.py   (저장소 어디서든, rsvg-convert 와 Pillow 필요)
 import io
@@ -12,11 +12,11 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INK = '#111111'
 PAPER = '#ffffff'
 STROKE = 6
-D = ('M8,8 C14,14 21,22 24.5,28 C27.5,33 27,43 21,43 C15,43 15,34 18,29 '
-     'C21,22 25,14 30,9 C35,14 39,24 42,33')
+D = ('M6,33 C12,33 15,11 21,12 C26,13 18,34 23,35 C28,36 29,19 34,19 '
+     'C38.5,19 36,31 40,31 C41.5,31 42,30 42,29')
 # 획 끝의 둥근 머리까지 넣은 실제 그림 범위(x, y, 너비, 높이)
-BOX = (5, 5, 40, 41)
-# 화면 안 로고의 틀: 마크가 틀 높이의 약 70% 를 차지하도록 둘레에 여백을 둔다.
+BOX = (3, 8.96, 42, 29.09)
+# 화면 안 로고의 틀: 마크의 긴 변이 틀의 약 70% 를 차지하도록 둘레에 여백을 둔다.
 # 여백이 없으면 한 획이 틀 끝까지 닿아 같은 높이의 다른 아이콘보다 크게 보인다
 FRAME = 58
 
@@ -33,10 +33,10 @@ def mark(color):
             f'viewBox="{fx:g} {fy:g} {FRAME} {FRAME}">{stroke(color)}</svg>\n')
 
 
-def placed(size, height, bg, rx=0, edge=None):
-    # 정사각 틀 가운데에 마크를 높이 height 로 놓는다. edge 는 틀 둘레 선 (색, 굵기)
+def placed(size, long, bg, rx=0, edge=None):
+    # 정사각 틀 가운데에 마크의 긴 변을 long 으로 놓는다. edge 는 틀 둘레 선 (색, 굵기)
     x, y, w, h = BOX
-    k = height / h
+    k = long / max(w, h)
     ox, oy = (size - w * k) / 2 - x * k, (size - h * k) / 2 - y * k
     frame = f'<rect width="{size}" height="{size}" rx="{rx}" fill="{bg}"/>' if bg else ''
     if edge:
