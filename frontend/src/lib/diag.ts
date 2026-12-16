@@ -175,6 +175,40 @@ function measure(hidden: number): () => void {
   return done;
 }
 
+function ms(v: number | undefined): number {
+  return v === undefined ? -1 : Math.round(v);
+}
+
+/**
+ * 켠 뒤 시작 화면을 걷기까지의 구간을 남긴다. 모든 값은 이 문서가 열린 때부터의 ms 다.
+ * hop 은 설치 앱이 옮겨 가기 전 문서가 쓴 ms(없으면 -1), sw 는 서비스 워커가 문서 요청을 받은 때,
+ * doc 은 문서를 다 받은 때, css 와 cssCached 는 앱 스타일을 다 받은 때와 캐시에서 왔는지, head 는 head 의 작은 파일들을 다 받은 때,
+ * fcp 는 처음 그린 때, main 은 앱 스크립트가 돈 때, shown 은 시작 화면을 걷은 때다
+ */
+export function reportStart(): void {
+  if (document.visibilityState !== 'visible') return;
+  const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+  const res = performance.getEntriesByType('resource') as PerformanceResourceTiming[];
+  const css = res.find((r) => /\/assets\/index-[^/]*\.css$/.test(r.name));
+  const head = res.filter((r) => /\/(launch|guard|theme|splash)\.(js|css)$/.test(r.name));
+  const fcp = performance.getEntriesByName('first-contentful-paint')[0];
+  const main = performance.getEntriesByName('donote-main')[0];
+  const hop = (window as Window & { donoteHop?: number }).donoteHop;
+  add({
+    kind: 'start',
+    hop: hop ?? -1,
+    type: nav?.type ?? '',
+    sw: ms(nav && nav.workerStart > 0 ? nav.workerStart : undefined),
+    doc: ms(nav?.responseEnd),
+    css: ms(css?.responseEnd),
+    cssCached: css ? css.transferSize === 0 : false,
+    head: head.length > 0 ? ms(Math.max(...head.map((r) => r.responseEnd))) : -1,
+    fcp: ms(fcp?.startTime),
+    main: ms(main?.startTime),
+    shown: ms(performance.now()),
+  }, true);
+}
+
 export function startDiag(hooks: DiagHooks): void {
   window.addEventListener('error', (e) => {
     if (!(e instanceof ErrorEvent) || !e.message) return;

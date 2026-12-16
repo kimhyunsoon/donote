@@ -10,6 +10,8 @@ import { pages } from './stores/pages.svelte';
 import { session } from './stores/session.svelte';
 import ShareApp from './share/ShareApp.svelte';
 
+// 켤 때 걸린 시간의 한 구간(앱 스크립트가 돌기 시작한 때)
+performance.mark('donote-main');
 const target = document.getElementById('app')!;
 const token = shareToken(location.hash);
 listenDownloads();
