@@ -2,7 +2,6 @@
   import { untrack } from 'svelte';
   import DesktopShell from './desktop/DesktopShell.svelte';
   import { checkSession } from './lib/auth';
-  import { reportStart } from './lib/diag';
   import { hideSplash } from './lib/splash';
   import MobileShell from './mobile/MobileShell.svelte';
   import Login from './shell/Login.svelte';
@@ -32,11 +31,7 @@
 
   // 로그인 확인이 끝나 보일 화면이 정해지면 시작 화면을 걷는다
   $effect(() => {
-    if (session.state === 'checking' || !document.getElementById('splash')) return;
-    untrack(() => {
-      hideSplash();
-      reportStart();
-    });
+    if (session.state !== 'checking') untrack(hideSplash);
   });
 
   // 연결이 돌아오면 끊긴 동안 못 한 로그인 확인을 이어서 한다
