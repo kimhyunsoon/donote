@@ -37,6 +37,8 @@ pub fn input_desktop_locked() -> bool {
 
 /// 알림과 아이콘에 쓰는 이름. .desktop 과 아이콘 파일 이름이고 Wayland 의 창 이름과 같다.
 const DESKTOP_ID: &str = "donote";
+/// 알림 아이콘 이름. 앱 아이콘은 어두운 바탕용 흰 마크라 밝은 알림 바탕에서도 보이는 기본 아이콘을 따로 깐다.
+const NOTIFY_ICON: &str = "donote-notify";
 
 /// 자리 비움 알림을 받은 때. 그 전 `IDLE_LIMIT_MS` 동안 입력이 없었다.
 static IDLE_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
@@ -332,7 +334,7 @@ pub fn toast(
             &(
                 DESKTOP_ID,
                 0u32,
-                DESKTOP_ID,
+                NOTIFY_ICON,
                 title,
                 body,
                 vec!["default", "열기"],

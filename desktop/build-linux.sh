@@ -19,7 +19,7 @@ refresh() {
 
 if [ "${1:-}" = "--uninstall" ]; then
   rm -f "$BIN" "$APPS/$ID.desktop"
-  rm -f "$ICONS"/*/apps/"$ID".png
+  rm -f "$ICONS"/*/apps/"$ID".png "$ICONS"/*/apps/"$ID"-notify.png
   refresh
   echo "지웠어요. 앱 데이터는 ~/.local/share/org.sudosoon.donote 에 남아 있어요."
   exit 0
@@ -43,9 +43,11 @@ if ! cargo tauri --version >/dev/null 2>&1; then
 fi
 
 # 리눅스는 판 없는 흰 마크를 쓴다. 트레이와 실행기가 어두운 것을 전제로 한다.
-# 실행기와 알림은 icons/source-linux.svg, 앱에 넣어 트레이에 쓰는 것은 마크가 더 큰 icons/source-linux-tray.svg
+# 실행기는 icons/source-linux.svg, 앱에 넣어 트레이에 쓰는 것은 마크가 더 큰 icons/source-linux-tray.svg
+# 알림은 바탕이 밝을 수 있어 흰 판이 있는 기본 아이콘 icons/source.svg 를 쓴다.
 cargo tauri icon icons/source-linux.svg -o icons/linux >/dev/null
 cargo tauri icon icons/source-linux-tray.svg -o icons/linux-tray >/dev/null
+cargo tauri icon icons/source.svg -o icons/linux-notify >/dev/null
 
 # 리눅스는 앱 이름을 donote 로 하고 새 버전을 받지 않는다. 주소를 바꾸면 창 주소와 원격 권한의 주소도 함께 바꾼다.
 # 권한을 설정에 직접 넣으면 capabilities/ 의 파일은 쓰이지 않는다.
@@ -92,9 +94,10 @@ mkdir -p "$(dirname "$BIN")" "$APPS"
 install -m 755 "$built" "$BIN.new"
 mv -f "$BIN.new" "$BIN"
 for size in 32 128 256; do
-  src="icons/linux/${size}x${size}.png"
-  if [ "$size" = 256 ]; then src="icons/linux/128x128@2x.png"; fi
-  install -Dm 644 "$src" "$ICONS/${size}x${size}/apps/$ID.png"
+  name="${size}x${size}.png"
+  if [ "$size" = 256 ]; then name="128x128@2x.png"; fi
+  install -Dm 644 "icons/linux/$name" "$ICONS/${size}x${size}/apps/$ID.png"
+  install -Dm 644 "icons/linux-notify/$name" "$ICONS/${size}x${size}/apps/$ID-notify.png"
 done
 sed -e "s|@BIN@|$BIN|g" -e "s|@ID@|$ID|g" linux/donote.desktop > "$APPS/$ID.desktop"
 refresh
