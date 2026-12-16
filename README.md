@@ -1,17 +1,17 @@
-# Donote
+# <img src="assets/readme/icon.svg" width="40" align="top" alt=""> donote
 
 AI 와 함께 쓰고, AI 가 기억하는 블럭 문서
 
-![Donote 둘러보기](assets/readme/donote.gif)
+![donote 둘러보기](assets/readme/donote.gif)
 
-Donote 는 내 서버에 설치해서 쓰는 문서 앱입니다. 회원가입 없이 운영자가 만든 계정으로만 쓸 수 있고, 모든 문서는 내 서버에만 저장됩니다.
+donote 는 내 서버에 설치해서 쓰는 문서 앱입니다. 회원가입 없이 운영자가 만든 계정으로만 쓸 수 있고, 모든 문서는 내 서버에만 저장됩니다.
 
 - 문서는 git 저장소의 파일로 저장되어 고친 기록이 모두 남습니다.
 - 브라우저, 아이폰, 안드로이드, 윈도우, 리눅스에서 같은 화면으로 쓸 수 있습니다.
 - Claude 같은 AI 를 MCP 로 연결해 문서를 읽고 고치게 할 수 있습니다.
 - 멘션과 리마인더는 지금 쓰고 있는 기기로 알려 줍니다.
 
-이 문서는 [Donote 로 쓴 페이지](https://donote.sudosoon.org/#/s/4J9BIPHi618ZGdY79kDTpsj8AAzTn8Ih)로도 볼 수 있습니다.
+이 문서는 [donote 로 쓴 페이지](https://donote.sudosoon.org/#/s/4J9BIPHi618ZGdY79kDTpsj8AAzTn8Ih)로도 볼 수 있습니다.
 
 ## 🧠 Pensieve
 

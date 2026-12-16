@@ -71,6 +71,8 @@ desktop = placed(512, 320, PAPER, rx=114.5, edge=('#d4d4d4', 10))
 
 write('assets/donote-mark.svg', mark(INK))
 write('assets/icon.svg', icon)
+# README 제목 옆 아이콘: 데스크톱 앱과 같은 둥근 판
+write('assets/readme/icon.svg', desktop)
 write('assets/icon-maskable.svg', maskable)
 write('assets/donote-favicon.svg', favicon)
 write('desktop/icons/source.svg', desktop)
