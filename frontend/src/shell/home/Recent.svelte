@@ -42,8 +42,9 @@
   section { margin-bottom: 28px; animation: in var(--t) var(--ease); }
   h2 { margin-bottom: 10px; font-size: var(--fs-small); font-weight: 500; }
   ul { display: flex; gap: 10px; margin: 0 -4px; padding: 4px 4px 8px; overflow-x: auto; scrollbar-width: thin; }
-  li { flex: 0 0 auto; }
-  a { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; width: 150px; height: 96px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
+  /* 카드 높이는 가장 긴 이름에 맞추고 한 줄에 선 카드끼리 같게 늘린다 */
+  li { display: flex; flex: 0 0 auto; }
+  a { display: flex; flex-direction: column; justify-content: space-between; gap: 14px; width: 150px; padding: 14px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); transition: border-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   a:active { transform: scale(var(--press)); }
   span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; font-size: var(--fs-menu); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
   @keyframes in { from { opacity: 0; } }
@@ -53,7 +54,7 @@
   @media (max-width: 1023.98px) {
     section { margin-bottom: 18px; }
     ul { gap: 8px; }
-    a { width: 128px; height: 84px; padding: 12px; }
+    a { width: 128px; padding: 12px; }
   }
   /* 꾹 누르면 페이지 메뉴가 뜬다. 기기의 링크 메뉴와 글 고르기는 띄우지 않는다 */
   @media (hover: none) {
