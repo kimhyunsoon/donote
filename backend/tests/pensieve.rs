@@ -122,12 +122,45 @@ fn start_text_cut() {
     assert!(text.contains("세션 처음에 한 번"));
     assert!(text.contains("[rule must] 지킬 것 (m_must): 꼭"));
     assert!(text.contains("[rule must, 기한 지남] 프로젝트 지킬 것 (m_pm)"));
-    assert!(!text.contains("사례 0"), "사례부터 뺀다");
+    assert!(!text.contains("사례 59 "), "뒤쪽 사례부터 뺀다");
     assert!(text.contains("줄을 뺐다"));
     assert!(text.contains("기한 지난 기억 3개"));
     let small = json!({ "global": [], "projects": [], "overdue": 0 });
     let text = store::start_text(&house, &small, Some("~/x"), today);
     assert!(text.contains("맞는 프로젝트 기억이 없다") && !text.contains("뺐다"));
+}
+
+#[test]
+fn start_text_cut_keeps_front_defaults() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 11).unwrap();
+    let house = vec![json!({ "id": "m_h", "title": "읽기", "text": "세션 처음에 한 번" })];
+    let global: Vec<_> = (0..400)
+        .map(|i| json!({ "id": format!("m_d{i}"), "kind": "rule", "subtype": "default", "title": format!("기본 규칙 {i}번"), "basis": "user", "status": "valid" }))
+        .collect();
+    let items = vec![
+        json!({ "id": "m_pd", "kind": "rule", "subtype": "default", "title": "프로젝트 기본", "basis": "user", "status": "valid" }),
+        json!({ "id": "m_pc", "kind": "case", "subtype": "fix", "title": "프로젝트 사례", "basis": "ai", "status": "valid" }),
+    ];
+    let start = json!({ "global": global, "projects": [{ "id": "m_p", "title": "앱", "items": items }], "overdue": 0 });
+    let text = store::start_text(&house, &start, Some("~/workspace/app"), today);
+    assert!(text.chars().count() <= store::START_MAX);
+    assert!(text.contains("(m_d0)"), "앞쪽 default 는 남는다");
+    assert!(!text.contains("(m_d399)"), "뒤쪽 default 부터 뺀다");
+    assert!(
+        text.contains("프로젝트 기본 (m_pd)"),
+        "프로젝트 default 는 전역 default 보다 오래 남는다"
+    );
+    assert!(!text.contains("프로젝트 사례"));
+    let n: usize = text
+        .split("길어서 ")
+        .nth(1)
+        .and_then(|t| t.split('줄').next())
+        .and_then(|t| t.parse().ok())
+        .unwrap();
+    let kept = (0..400)
+        .filter(|i| text.contains(&format!("(m_d{i})")))
+        .count();
+    assert_eq!(n, 400 - kept + 1, "뺀 줄 수가 맞다");
 }
 
 #[test]

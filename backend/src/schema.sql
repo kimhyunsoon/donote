@@ -165,6 +165,8 @@ CREATE TABLE IF NOT EXISTS pv_entries (
   layer       TEXT NOT NULL DEFAULT 'personal' -- personal(그 계정만), all(모든 계정이 읽음, user_id 는 계층 주인)
 );
 CREATE INDEX IF NOT EXISTS pv_entries_user ON pv_entries (user_id, kind, status);
+-- 보이는 기억 조건의 전체 계층 쪽
+CREATE INDEX IF NOT EXISTS pv_entries_layer ON pv_entries (layer);
 
 -- 개인이 아닌 Pensieve 계층과 그 주인. 주인만 그 계층의 기억을 바로 고친다
 CREATE TABLE IF NOT EXISTS pv_layers (
@@ -240,6 +242,8 @@ CREATE TABLE IF NOT EXISTS pv_reads (
   at      TEXT NOT NULL                   -- 한국 시각
 );
 CREATE INDEX IF NOT EXISTS pv_reads_user ON pv_reads (user_id, at);
+-- 오래된 줄 지우기
+CREATE INDEX IF NOT EXISTS pv_reads_at ON pv_reads (at);
 
 -- Pensieve 처음 설정. 줄이 없으면 아직 묻지 않았다
 CREATE TABLE IF NOT EXISTS pv_setup (

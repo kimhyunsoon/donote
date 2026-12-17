@@ -73,5 +73,7 @@ pub fn migrate() -> Result<()> {
         "DROP TABLE IF EXISTS job_events; DROP TABLE IF EXISTS jobs; \
          DROP TABLE IF EXISTS threads; DROP TABLE IF EXISTS claude_login",
     )?;
+    // 질의 계획이 색인을 고르게 통계를 채운다. 바뀐 표만 다시 재므로 기동마다 불러도 가볍다
+    db::exec(&c, "PRAGMA optimize=0x10002")?;
     Ok(())
 }

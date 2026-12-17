@@ -3008,9 +3008,10 @@ fn mark(v: &Value) -> String {
     format!("[{m}{tail}]")
 }
 
-/// 시작 훅이 그대로 내는 글. 넘치면 사례와 할 일, 그다음 default 규칙 줄을 뺀다
+/// 시작 훅이 그대로 내는 글. 넘치면 프로젝트의 사례와 할 일, 전역 default 규칙,
+/// 프로젝트 default 규칙 순으로 뒤에서부터 한 줄씩 뺀다
 pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: NaiveDate) -> String {
-    // (뺄 순서, 줄). 0 은 빼지 않는다
+    // (뺄 순서, 줄). 큰 것부터 빼고 0 은 빼지 않는다
     let mut lines: Vec<(u8, String)> = vec![
         (0, format!("# Pensieve 시작 묶음 ({})", today.format("%Y-%m-%d"))),
         (
@@ -3062,7 +3063,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         if must {
             line.push_str(&format!(": {}", g["line"].as_str().unwrap_or("")));
         }
-        lines.push((u8::from(!must), line));
+        lines.push((if must { 0 } else { 2 }, line));
     }
     let projects = start["projects"].as_array().cloned().unwrap_or_default();
     if cwd.is_some() && projects.is_empty() {
@@ -3083,10 +3084,11 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             ),
         ));
         for it in p["items"].as_array().into_iter().flatten() {
+            // 지금 프로젝트의 규칙이 전역 default 보다 오래 남는다
             let level = match item_rank(it) {
                 0 => 0,
                 1 => 1,
-                _ => 2,
+                _ => 3,
             };
             lines.push((
                 level,
@@ -3161,22 +3163,28 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     let size = |ls: &[(u8, String)]| ls.iter().map(|l| l.1.chars().count() + 1).sum::<usize>();
     // 잘림 안내 한 줄의 자리
     let room = START_MAX - 200;
-    let before = lines.len();
-    for level in [2, 1] {
-        if size(&lines) <= room {
-            break;
+    let mut dropped = 0;
+    let mut total = size(&lines);
+    for level in [3, 2, 1] {
+        while total > room {
+            let Some(i) = lines.iter().rposition(|l| l.0 == level) else {
+                break;
+            };
+            total -= lines[i].1.chars().count() + 1;
+            lines.remove(i);
+            dropped += 1;
         }
-        lines.retain(|l| l.0 < level);
     }
-    let dropped = before - lines.len();
+    // 그래도 넘치면 끝에서 줄 단위로 자른다
+    while total > room && lines.len() > 1 {
+        let l = lines.pop().unwrap_or_default();
+        total -= l.1.chars().count() + 1;
+        dropped += 1;
+    }
     let mut text: String = lines.iter().map(|l| format!("{}\n", l.1)).collect();
-    if text.chars().count() > room {
-        text = text.chars().take(room).collect();
-        text.push('\n');
-    }
-    if dropped > 0 || size(&lines) > room {
+    if dropped > 0 {
         text.push_str(&format!(
-            "\n(길어서 {dropped}줄을 뺐다. 프로젝트의 나머지는 pensieve_search 의 project 로 찾는다)\n"
+            "\n(길어서 {dropped}줄을 뺐다. 빠진 규칙은 pensieve_search 로, 프로젝트의 나머지는 그 project 로 찾는다)\n"
         ));
     }
     text
