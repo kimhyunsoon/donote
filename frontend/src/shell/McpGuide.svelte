@@ -18,10 +18,10 @@
   const address = `${location.origin}/api/mcp`;
 
   const steps: Step[] = [
-    { text: 'claude.ai 의 플러그인 화면에서 추가를 누르고 커스텀 커넥터 추가를 골라요.', image: menuShot, width: 300 },
-    { text: '서버 URL 칸에 이 주소를 붙여 넣고 계속을 눌러요.', copy: { label: '서버 주소', value: address }, image: urlShot, width: 560 },
-    { text: '이름은 donote, 로그인 방식은 API 키로 두고 만든 키를 붙여 넣은 뒤 추가를 눌러요.', image: keyShot, width: 560 },
-    { text: 'Claude 에게 이 문장을 보내면 처음 설정을 도와줘요.', copy: { label: '첫 문장', value: SETUP_ASK } },
+    { text: 'claude.ai 의 플러그인 화면에서 추가 > 커스텀 커넥터 추가.', image: menuShot, width: 300 },
+    { text: '서버 URL 칸에 이 주소를 붙여 넣고 계속.', copy: { label: '서버 주소', value: address }, image: urlShot, width: 560 },
+    { text: '이름은 donote, 로그인 방식은 API 키. 만든 키를 붙여 넣고 추가.', image: keyShot, width: 560 },
+    { text: 'Claude 에게 이 문장을 보내 처음 설정 받기.', copy: { label: '첫 문장', value: SETUP_ASK } },
   ];
 </script>
 
@@ -38,7 +38,7 @@
       </li>
     {/each}
   </ol>
-  <p class="sub">Claude 앱과 Claude Code 에 함께 연결돼요. 더 필요한 것이 있으면 Claude 가 알려 줘요.</p>
+  <p class="sub">Claude 앱과 Claude Code 에 함께 연결됨. 더 필요한 것은 Claude 가 안내.</p>
 </div>
 
 <style>
