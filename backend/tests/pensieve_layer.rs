@@ -184,6 +184,14 @@ async fn pensieve_layer() {
     let bob_own = rule(b, "계층시험 밥 개인 규칙", kw.clone());
     to_all(&all_house);
     to_all(&all_global);
+    // key pensieve 만 있는 전체 규칙은 안의 규칙이 아니고 전역 규칙으로 실린다. 오너가 표시하면 안의 규칙이다
+    assert!(!house(a).contains(&all_house) && global(a).contains(&all_house));
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET props = json_set(props, '$.house', json('true')) WHERE id = ?",
+        params![&all_house],
+    )
+    .unwrap();
 
     // 전체 기억은 세 계정 모두에게 보이고 layer 가 붙는다. 남의 개인 기억은 보이지 않는다
     let sa = seen(a, "계층시험");

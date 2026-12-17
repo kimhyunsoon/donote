@@ -100,6 +100,113 @@ pub fn record(c: &Connection, who: Who, r: &Read) {
     }
 }
 
+/// 쓰는 Pensieve 도구. 연결 기다림을 읽기와 쓰기로 나눠 본다
+const WRITE_TOOLS: [&str; 7] = [
+    "pensieve_write",
+    "pensieve_link",
+    "pensieve_retire",
+    "pensieve_extend",
+    "pensieve_forget",
+    "pensieve_cursor_set",
+    "pensieve_setup",
+];
+/// 연결 기다림 p95 가 이 값(ms) 이상인 날을 따로 센다. 이어지면 Pensieve 전용 읽기 연결을 검토한다
+const WAIT_SLOW_MS: f64 = 50.0;
+
+/// 도구 하나가 DB 연결을 기다린 시간과 쥔 시간. 남기기가 실패해도 도구 결과는 그대로 준다
+pub fn waited(c: &Connection, tool: &str, wait: std::time::Duration, held: std::time::Duration) {
+    let saved = db::run(
+        c,
+        "INSERT INTO pv_waits (tool, wait_us, held_us, at) VALUES (?, ?, ?, ?)",
+        params![
+            tool,
+            wait.as_micros() as i64,
+            held.as_micros() as i64,
+            kst(Utc::now())
+        ],
+    )
+    .and_then(|_| {
+        db::run(
+            c,
+            "DELETE FROM pv_waits WHERE at < ?",
+            params![ago(KEEP_DAYS)],
+        )
+    });
+    if let Err(e) = saved {
+        tracing::error!("pensieve wait log: {e}");
+    }
+}
+
+/// ms 를 소수 한 자리로. 글로 보낸 결과를 다시 읽어도 같은 값이 되도록 정수는 정수로 준다
+fn ms_value(x: f64) -> Value {
+    let x = (x * 10.0).round() / 10.0;
+    if x.fract() == 0.0 {
+        json!(x as i64)
+    } else {
+        json!(x)
+    }
+}
+
+/// 정렬된 값의 p 분위(ms)
+fn quantile(sorted: &[f64], p: f64) -> Value {
+    if sorted.is_empty() {
+        return json!(0);
+    }
+    let i = ((sorted.len() as f64 - 1.0) * p).round() as usize;
+    ms_value(sorted[i])
+}
+
+/// 기간 안의 연결 기다림: 읽기와 쓰기마다 횟수, 기다림 p50, p95, 가장 긴 것, 쥔 시간 p95, 날마다 기다림 p95
+fn waits(c: &Connection, since: &str) -> Result<Value> {
+    let rows = db::all(
+        c,
+        "SELECT tool, wait_us, held_us, substr(at, 1, 10) AS day FROM pv_waits WHERE at >= ? ORDER BY id",
+        params![since],
+    )?;
+    let ms = |r: &Row, k: &str| db::int(r, k).unwrap_or(0) as f64 / 1000.0;
+    let mut out = Map::new();
+    for (name, write) in [("read", false), ("write", true)] {
+        let part: Vec<&Row> = rows
+            .iter()
+            .filter(|r| WRITE_TOOLS.contains(&text(r, "tool")) == write)
+            .collect();
+        let mut wait: Vec<f64> = part.iter().map(|r| ms(r, "wait_us")).collect();
+        let mut held: Vec<f64> = part.iter().map(|r| ms(r, "held_us")).collect();
+        wait.sort_by(f64::total_cmp);
+        held.sort_by(f64::total_cmp);
+        let mut days: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        for r in &part {
+            days.entry(text(r, "day"))
+                .or_default()
+                .push(ms(r, "wait_us"));
+        }
+        let by_day: Vec<Value> = days
+            .into_iter()
+            .map(|(day, mut v)| {
+                v.sort_by(f64::total_cmp);
+                json!({ "day": day, "n": v.len(), "wait_p95_ms": quantile(&v, 0.95) })
+            })
+            .collect();
+        let slow = by_day
+            .iter()
+            .filter(|d| d["wait_p95_ms"].as_f64().unwrap_or(0.0) >= WAIT_SLOW_MS)
+            .count();
+        out.insert(
+            name.into(),
+            json!({
+                "n": part.len(),
+                "wait_p50_ms": quantile(&wait, 0.5),
+                "wait_p95_ms": quantile(&wait, 0.95),
+                "wait_max_ms": ms_value(wait.last().copied().unwrap_or(0.0)),
+                "held_p95_ms": quantile(&held, 0.95),
+                "slow_days": slow,
+                "by_day": by_day,
+            }),
+        );
+    }
+    Ok(Value::Object(out))
+}
+
 fn text<'a>(row: &'a Row, k: &str) -> &'a str {
     db::text(row, k).unwrap_or("")
 }
@@ -312,7 +419,7 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
         }
     }
 
-    Ok(json!({
+    let mut out = json!({
         "days": days,
         "since": since,
         "calls": tools,
@@ -341,7 +448,12 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             "by_stage": stages,
             "by_memory": top(about, TOP_SHOWN),
         },
-    }))
+    });
+    // 연결 기다림은 모든 계정의 호출을 합친 것이라 전체 계층의 오너에게만 준다
+    if store::owns_all(c, who.user)? {
+        out["db_wait"] = waits(c, &since)?;
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

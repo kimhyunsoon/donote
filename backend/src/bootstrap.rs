@@ -34,6 +34,15 @@ pub async fn app() -> db::Result<App> {
     initial_user().await?;
     crate::pensieve::store::own_layer(&db::conn(), &CONFIG.pensieve_all_owner)
         .map_err(|e| db::DbError::msg(e.to_string()))?;
+    let marked = crate::pensieve::store::mark_house(&db::conn()).map_err(|e| match e {
+        crate::pensieve::store::Error::Db(e) => e,
+        crate::pensieve::store::Error::Bad(m) | crate::pensieve::store::Error::Changed(m, _) => {
+            db::DbError::msg(m)
+        }
+    })?;
+    if marked > 0 {
+        tracing::info!("pensieve 전체 안의 규칙 표시: {marked}");
+    }
     if CONFIG.pensieve_seed {
         use crate::pensieve::store::Error as PvError;
         let seeded = crate::pensieve::store::seed_all(&db::conn(), crate::pensieve::today())

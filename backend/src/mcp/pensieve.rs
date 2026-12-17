@@ -1,4 +1,6 @@
 //! 외부 AI 의 Pensieve 도구. 키 오너의 기억과 전체 기억을 읽고, 전체 기억 쓰기는 오너가 아니면 제안이 된다
+use std::time::Instant;
+
 use chrono::NaiveDate;
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -21,14 +23,22 @@ fn fail(e: Error) -> Fail {
     }
 }
 
-/// 연결 하나를 잡고 키 오너로 부른다
-fn with(key: &Key, f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<Value>) -> Out {
+/// 연결 하나를 잡고 키 오너로 부른다. 연결을 기다린 시간과 쥔 시간을 남긴다
+fn with(
+    key: &Key,
+    tool: &'static str,
+    f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<Value>,
+) -> Out {
     let who = Who {
         user: key.user_id,
         key: Some(key.id),
     };
+    let asked = Instant::now();
     let c = db::conn();
-    f(&c, who, today()).map_err(fail)
+    let got = Instant::now();
+    let out = f(&c, who, today()).map_err(fail);
+    reads::waited(&c, tool, got - asked, got.elapsed());
+    out
 }
 
 /// 안내 글, Pensieve 안의 규칙, 전역 규칙, 작업 폴더의 프로젝트. `brief` 면 시작 훅이 그대로 낼 글 하나,
@@ -50,7 +60,7 @@ pub fn guide(key: &Key, args: &Value) -> Out {
         .filter(|x| !x.is_empty());
     let brief = args.get("brief").and_then(Value::as_bool).unwrap_or(false);
     let writable = key.allows(Scope::PensieveWrite);
-    with(key, |c, who, today| {
+    with(key, "pensieve_guide", |c, who, today| {
         let rules = store::house_rules(c, who, today)?;
         let mut start = store::start(c, who, cwd, today)?;
         reads::record(
@@ -75,26 +85,59 @@ pub fn guide(key: &Key, args: &Value) -> Out {
                 "text": store::start_text(&rules, &start, cwd, today),
             }));
         }
+        let (global, global_more) = capped(&start["global"], GUIDE_GLOBAL_MAX);
         let mut v = json!({
             "guide": GUIDE,
             "today": day,
             "kinds": KINDS,
             "areas": AREAS,
             "rules": rules,
-            "global": start["global"],
+            "global": global,
             "overdue": start["overdue"],
             "improve": start["improve"],
             "improve_ripe": start["improve_ripe"],
             "rejected": start["rejected"],
         });
+        if global_more > 0 {
+            v["global_more"] = json!(global_more);
+        }
         if cwd.is_some() {
-            v["projects"] = start["projects"].clone();
+            let mut projects = start["projects"].clone();
+            for p in projects.as_array_mut().into_iter().flatten() {
+                let (items, more) = capped(&p["items"], GUIDE_ITEMS_MAX);
+                p["items"] = items;
+                if more > 0 {
+                    p["more"] = json!(more);
+                }
+            }
+            v["projects"] = projects;
         }
         if let Some(text) = store::setup_text(start["setup"].as_str()) {
             v["setup"] = json!(text);
         }
         Ok(v)
     })
+}
+
+/// 전체 안내에 싣는 전역 규칙과 프로젝트마다의 항목 수. 시작 묶음과 같은 순서로 앞의 것을 싣는다
+const GUIDE_GLOBAL_MAX: usize = 40;
+const GUIDE_ITEMS_MAX: usize = 30;
+
+/// 목록의 앞 `max` 개와 남은 수. keys 는 시작 묶음의 주제 색인에만 쓰므로 뺀다
+fn capped(list: &Value, max: usize) -> (Value, usize) {
+    let all = list.as_array().cloned().unwrap_or_default();
+    let more = all.len().saturating_sub(max);
+    let kept: Vec<Value> = all
+        .into_iter()
+        .take(max)
+        .map(|mut v| {
+            if let Some(m) = v.as_object_mut() {
+                m.remove("keys");
+            }
+            v
+        })
+        .collect();
+    (json!(kept), more)
 }
 
 /// 시작 묶음에 실린 기억: 안의 규칙, 전역 규칙, 맞은 프로젝트와 그 안의 것
@@ -120,7 +163,7 @@ fn start_ids(rules: &[Value], start: &Value) -> Vec<String> {
 }
 
 fn write_guide(key: &Key) -> Out {
-    with(key, |c, who, today| {
+    with(key, "pensieve_guide", |c, who, today| {
         let rules: Vec<Value> = store::house_rules(c, who, today)?
             .into_iter()
             .filter(|r| r["phase"] == store::PHASE_WRITE)
@@ -153,7 +196,9 @@ fn write_guide(key: &Key) -> Out {
 
 /// 처음 설정: AI 도구에 붙일 글 보기, 마친 것 적기, 하지 않기
 pub fn setup(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, _| store::setup(c, who, args))
+    with(key, "pensieve_setup", |c, who, _| {
+        store::setup(c, who, args)
+    })
 }
 
 /// 결과에 나온 기억 id. 같은 것은 한 번
@@ -181,7 +226,7 @@ fn reading(
     fields: &[&str],
     f: impl FnOnce(&Connection, Who, NaiveDate) -> store::Result<Value>,
 ) -> Out {
-    with(key, |c, who, today| {
+    with(key, tool, |c, who, today| {
         let v = f(c, who, today)?;
         let mut ids = vec![];
         match tool {
@@ -241,7 +286,9 @@ pub fn due(key: &Key, args: &Value) -> Out {
 
 /// 쓰임 신호. 자기 호출은 읽기 기록에 남기지 않는다
 pub fn usage(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| reads::usage(c, who, args, today))
+    with(key, "pensieve_usage", |c, who, today| {
+        reads::usage(c, who, args, today)
+    })
 }
 
 /// 목록이나 객체 칸을 JSON 글로 감싸 보내는 클라이언트가 있어, 그 글이 같은 꼴의 JSON 이면 풀어서 받는다.
@@ -276,30 +323,44 @@ const WRITE_LISTS: &[&str] = &[
 
 pub fn write(key: &Key, args: &Value) -> Out {
     let args = unquoted(args, WRITE_LISTS);
-    with(key, |c, who, today| store::write(c, who, &args, today))
+    with(key, "pensieve_write", |c, who, today| {
+        store::write(c, who, &args, today)
+    })
 }
 
 pub fn link(key: &Key, args: &Value) -> Out {
     let args = unquoted(args, &["add", "close"]);
-    with(key, |c, who, today| store::link(c, who, &args, today))
+    with(key, "pensieve_link", |c, who, today| {
+        store::link(c, who, &args, today)
+    })
 }
 
 pub fn retire(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::retire(c, who, args, today))
+    with(key, "pensieve_retire", |c, who, today| {
+        store::retire(c, who, args, today)
+    })
 }
 
 pub fn extend(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, today| store::extend(c, who, args, today))
+    with(key, "pensieve_extend", |c, who, today| {
+        store::extend(c, who, args, today)
+    })
 }
 
 pub fn forget(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, _| store::forget(c, who, args))
+    with(key, "pensieve_forget", |c, who, _| {
+        store::forget(c, who, args)
+    })
 }
 
 pub fn cursor(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, _| store::cursors(c, who, args))
+    with(key, "pensieve_cursor", |c, who, _| {
+        store::cursors(c, who, args)
+    })
 }
 
 pub fn cursor_set(key: &Key, args: &Value) -> Out {
-    with(key, |c, who, _| store::set_cursor(c, who, args))
+    with(key, "pensieve_cursor_set", |c, who, _| {
+        store::set_cursor(c, who, args)
+    })
 }

@@ -123,11 +123,19 @@ fn start_text_cut() {
     assert!(text.contains("[rule must] 지킬 것 (m_must): 꼭"));
     assert!(text.contains("[rule must, 기한 지남] 프로젝트 지킬 것 (m_pm)"));
     assert!(!text.contains("사례 59 "), "뒤쪽 사례부터 뺀다");
-    assert!(text.contains("줄을 뺐다"));
+    assert!(text.contains("를 뺐다"));
     assert!(text.contains("기한 지난 기억 3개"));
     let small = json!({ "global": [], "projects": [], "overdue": 0 });
     let text = store::start_text(&house, &small, Some("~/x"), today);
     assert!(text.contains("맞는 프로젝트 기억이 없다") && !text.contains("뺐다"));
+    // 쓰기 쪽 안의 규칙은 제목과 첫 줄만, 읽기 쪽은 전문
+    let house = vec![
+        json!({ "id": "m_r", "title": "읽기 규칙", "text": "첫 줄 읽기\n둘째 줄 읽기", "phase": "read" }),
+        json!({ "id": "m_w", "title": "쓰기 규칙", "text": "첫 줄 쓰기\n둘째 줄 쓰기", "phase": "write" }),
+    ];
+    let text = store::start_text(&house, &small, None, today);
+    assert!(text.contains("둘째 줄 읽기") && text.contains("첫 줄 쓰기"));
+    assert!(!text.contains("둘째 줄 쓰기"));
 }
 
 #[test]
@@ -152,15 +160,15 @@ fn start_text_cut_keeps_front_defaults() {
     );
     assert!(!text.contains("프로젝트 사례"));
     let n: usize = text
-        .split("길어서 ")
+        .split("길어서 기억 ")
         .nth(1)
-        .and_then(|t| t.split('줄').next())
+        .and_then(|t| t.split('개').next())
         .and_then(|t| t.parse().ok())
         .unwrap();
     let kept = (0..400)
         .filter(|i| text.contains(&format!("(m_d{i})")))
         .count();
-    assert_eq!(n, 400 - kept + 1, "뺀 줄 수가 맞다");
+    assert_eq!(n, 400 - kept + 1, "뺀 기억 수가 맞다");
 }
 
 #[test]
@@ -1530,11 +1538,11 @@ async fn pensieve_tools() {
         "{text}"
     );
 
-    // 쓰기 쪽 안의 규칙은 시작 때도 전문이 보이고, topic write 로 다시 받는다
+    // 쓰기 쪽 안의 규칙은 시작 때 제목과 첫 줄이 보이고, topic write 로 전문을 다시 받는다
     let mut later = rule_of("Pensieve 쓰기 전에 같은 주제를 찾기", "must", "user");
     later["keys"] = json!(["pensieve", "펜시브", "쓰기", "write"]);
     later["props"] = json!({ "phase": "write" });
-    later["body"] = body::of_text("쓰기 쪽 전문 문장");
+    later["body"] = body::of_text("쓰기 쪽 전문 문장\n쓰기 쪽 둘째 문장");
     let later = id_of(tool(&app, w, "pensieve_write", later).await);
     let brief = tool(&app, r, "pensieve_guide", json!({ "brief": true }))
         .await
@@ -1544,6 +1552,7 @@ async fn pensieve_tools() {
         bt.contains("Pensieve 쓰기 전에 같은 주제를 찾기") && bt.contains("쓰기 쪽 전문 문장"),
         "{bt}"
     );
+    assert!(!bt.contains("쓰기 쪽 둘째 문장"), "{bt}");
     let full = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
     let seen = full["rules"]
         .as_array()
@@ -1552,7 +1561,7 @@ async fn pensieve_tools() {
         .find(|x| x["id"] == later)
         .unwrap();
     assert!(
-        seen["text"] == "쓰기 쪽 전문 문장" && seen["phase"] == "write",
+        seen["text"] == "쓰기 쪽 전문 문장\n쓰기 쪽 둘째 문장" && seen["phase"] == "write",
         "{seen}"
     );
     assert!(!full["guide"].as_str().unwrap().contains("## 관계"));
@@ -1562,7 +1571,7 @@ async fn pensieve_tools() {
     assert!(wg["guide"].as_str().unwrap().contains("## 관계"));
     let rules = wg["rules"].as_array().unwrap();
     assert_eq!(rules.len(), 1);
-    assert_eq!(rules[0]["text"], "쓰기 쪽 전문 문장");
+    assert_eq!(rules[0]["text"], "쓰기 쪽 전문 문장\n쓰기 쪽 둘째 문장");
     assert!(wg.get("global").is_none());
     let bad = err(tool(&app, r, "pensieve_guide", json!({ "topic": "read" })).await);
     assert!(bad.contains("topic"), "{bad}");

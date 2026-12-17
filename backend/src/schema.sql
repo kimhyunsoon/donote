@@ -245,6 +245,16 @@ CREATE INDEX IF NOT EXISTS pv_reads_user ON pv_reads (user_id, at);
 -- 오래된 줄 지우기
 CREATE INDEX IF NOT EXISTS pv_reads_at ON pv_reads (at);
 
+-- Pensieve 도구가 DB 연결을 기다린 시간과 쥔 시간(마이크로초). 연결을 늘릴지 판단하는 데 보고 90일 뒤 지운다
+CREATE TABLE IF NOT EXISTS pv_waits (
+  id      INTEGER PRIMARY KEY,
+  tool    TEXT NOT NULL,
+  wait_us INTEGER NOT NULL,
+  held_us INTEGER NOT NULL,
+  at      TEXT NOT NULL                   -- 한국 시각
+);
+CREATE INDEX IF NOT EXISTS pv_waits_at ON pv_waits (at);
+
 -- Pensieve 처음 설정. 줄이 없으면 아직 묻지 않았다
 CREATE TABLE IF NOT EXISTS pv_setup (
   user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
