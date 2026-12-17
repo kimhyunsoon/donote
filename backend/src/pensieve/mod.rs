@@ -3,6 +3,7 @@
 pub mod body;
 pub mod fields;
 pub mod reads;
+pub mod recall;
 pub mod secret;
 pub mod store;
 

@@ -465,6 +465,44 @@ fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
     )?)
 }
 
+/// 떠올리기가 맞춰 볼 기억 하나. 글은 모두 소문자다
+pub struct RecallDoc {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub subtype: String,
+    /// 띄어쓰기를 뺀 keys
+    pub keys: Vec<String>,
+    pub title_l: String,
+    pub body_l: String,
+}
+
+/// 이 계정에 보이는 지금 기억 중 규칙과 사례. 프로젝트와 할 일은 시작 묶음과 찾기가 맡는다
+pub fn recall_docs(c: &Connection, user: i64, today: NaiveDate) -> Result<Vec<RecallDoc>> {
+    let mut out = vec![];
+    for row in entries_of_user(c, user)? {
+        let st = status(&row, today);
+        let kind = s(&row, "kind");
+        if !(st == VALID || st == super::OVERDUE) || !matches!(kind, "rule" | "case") {
+            continue;
+        }
+        let (_, text) = search_text(&row);
+        out.push(RecallDoc {
+            id: s(&row, "id").to_string(),
+            title: s(&row, "title").to_string(),
+            kind: kind.to_string(),
+            subtype: subtype(&row).to_string(),
+            keys: strings(&row, "keys")
+                .iter()
+                .map(|k| squash(k).into_iter().collect::<String>().to_lowercase())
+                .collect(),
+            title_l: s(&row, "title").to_lowercase(),
+            body_l: text.to_lowercase(),
+        });
+    }
+    Ok(out)
+}
+
 /// 이 계정이 오너인 기억
 fn entries_owned(c: &Connection, user: i64) -> Result<Vec<Row>> {
     Ok(db::all(

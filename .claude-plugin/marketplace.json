@@ -1,0 +1,32 @@
+{
+  "name": "donote",
+  "owner": { "name": "kimhyunsoon" },
+  "description": "donote 를 Claude Code 에 붙이는 플러그인",
+  "plugins": [
+    {
+      "name": "donote",
+      "description": "donote MCP(페이지와 Pensieve)와 Pensieve 떠올리기 훅. donote 도구가 아직 붙지 않은 기기용",
+      "source": "./claude-plugin",
+      "userConfig": {
+        "url": { "type": "string", "title": "donote 주소", "description": "donote 를 여는 주소", "default": "https://donote.sudosoon.org" },
+        "key": { "type": "string", "title": "donote MCP 키", "description": "donote 설정의 MCP 연결에서 만든 키. 페이지와 Pensieve 범위를 고른다", "required": true, "sensitive": true }
+      },
+      "mcpServers": {
+        "donote": {
+          "type": "http",
+          "url": "${user_config.url}/api/mcp",
+          "headers": { "Authorization": "Bearer ${user_config.key}" }
+        }
+      }
+    },
+    {
+      "name": "pensieve-hooks",
+      "description": "Pensieve 떠올리기 훅만. claude.ai 커넥터 등으로 donote 도구가 이미 붙은 기기용",
+      "source": "./claude-plugin",
+      "userConfig": {
+        "url": { "type": "string", "title": "donote 주소", "description": "donote 를 여는 주소", "default": "https://donote.sudosoon.org" },
+        "key": { "type": "string", "title": "떠올리기 키", "description": "donote 설정의 MCP 연결에서 Pensieve 를 떠올리기만으로 만든 키", "required": true, "sensitive": true }
+      }
+    }
+  ]
+}

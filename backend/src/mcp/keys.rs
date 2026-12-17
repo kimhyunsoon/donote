@@ -21,14 +21,17 @@ pub enum Scope {
     PagesWrite,
     PensieveRead,
     PensieveWrite,
+    /// Claude Code 훅의 떠올리기와 압축 뒤 시작 묶음만. MCP 도구는 쓰지 못한다
+    PensieveRecall,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 4] = [
+    pub const ALL: [Scope; 5] = [
         Scope::PagesRead,
         Scope::PagesWrite,
         Scope::PensieveRead,
         Scope::PensieveWrite,
+        Scope::PensieveRecall,
     ];
 
     pub fn name(self) -> &'static str {
@@ -37,6 +40,7 @@ impl Scope {
             Scope::PagesWrite => "pages:write",
             Scope::PensieveRead => "pensieve:read",
             Scope::PensieveWrite => "pensieve:write",
+            Scope::PensieveRecall => "pensieve:recall",
         }
     }
 
@@ -250,6 +254,10 @@ mod tests {
         assert_eq!(
             names(normalize(&["pages:write", "pages:write"])),
             Some(vec!["pages:read", "pages:write"])
+        );
+        assert_eq!(
+            names(normalize(&["pensieve:recall"])),
+            Some(vec!["pensieve:recall"])
         );
         assert_eq!(names(normalize(&[])), None);
         assert_eq!(names(normalize(&["pages:read", "admin"])), None);

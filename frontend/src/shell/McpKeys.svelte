@@ -21,7 +21,7 @@
     last_used_at: string | null;
   }
 
-  type Level = 'none' | 'read' | 'write';
+  type Level = 'none' | 'read' | 'write' | 'recall';
   type Area = 'pages' | 'pensieve';
   type Levels = Record<Area, Level>;
 
@@ -30,10 +30,13 @@
     { value: 'read', label: '읽기' },
     { value: 'write', label: '읽고 쓰기' },
   ];
-  const AREAS: { id: Area; label: string }[] = [
-    { id: 'pages', label: '페이지' },
-    { id: 'pensieve', label: 'Pensieve' },
+  // 떠올리기는 Claude Code 훅만 쓰는 Pensieve 키다. 도구는 쓰지 못하고 명령이 실패할 때 기억 제목만 받는다
+  const RECALL = { value: 'recall' as Level, label: '떠올리기만' };
+  const AREAS: { id: Area; label: string; levels: { value: Level; label: string }[] }[] = [
+    { id: 'pages', label: '페이지', levels: LEVELS },
+    { id: 'pensieve', label: 'Pensieve', levels: [...LEVELS, RECALL] },
   ];
+  const LABELS: Record<Level, string> = { none: '안 씀', read: '읽기', write: '읽고 쓰기', recall: '떠올리기만' };
 
   const NAME_MAX = 40;
   const address = `${location.origin}/api/mcp`;
@@ -61,13 +64,14 @@
   const ready = $derived(name.trim() !== '' && any(levels));
 
   function levelsOf(k: Key): Levels {
-    const one = (area: Area): Level => (k.scopes.includes(`${area}:write`) ? 'write' : k.scopes.includes(`${area}:read`) ? 'read' : 'none');
+    const one = (area: Area): Level =>
+      k.scopes.includes(`${area}:write`) ? 'write' : k.scopes.includes(`${area}:read`) ? 'read' : k.scopes.includes(`${area}:recall`) ? 'recall' : 'none';
     return { pages: one('pages'), pensieve: one('pensieve') };
   }
 
   function chips(k: Key): string[] {
     const l = levelsOf(k);
-    return AREAS.flatMap((a) => (l[a.id] === 'none' ? [] : [`${a.label} ${l[a.id] === 'write' ? '읽고 쓰기' : '읽기'}`]));
+    return AREAS.flatMap((a) => (l[a.id] === 'none' ? [] : [`${a.label} ${LABELS[l[a.id]]}`]));
   }
 
   const scopesOf = (l: Levels): string[] => AREAS.flatMap((a) => (l[a.id] === 'none' ? [] : [`${a.id}:${l[a.id]}`]));
@@ -164,7 +168,7 @@
   {#each AREAS as a (a.id)}
     <div class="field">
       <span>{a.label}</span>
-      <Segmented label={a.label} options={LEVELS} value={value[a.id]} onchange={(v) => (value[a.id] = v)} />
+      <Segmented label={a.label} options={a.levels} value={value[a.id]} onchange={(v) => (value[a.id] = v)} />
     </div>
   {/each}
 {/snippet}

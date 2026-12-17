@@ -9,6 +9,7 @@ use crate::core::db;
 use crate::mcp::keys::{Key, Scope};
 use crate::mcp::pages::{Fail, Out};
 use crate::pensieve::reads::{self, Read};
+use crate::pensieve::recall;
 use crate::pensieve::store::{self, Error, Who};
 use crate::pensieve::{AREAS, KINDS, today};
 
@@ -192,6 +193,102 @@ fn write_guide(key: &Key) -> Out {
             "rules": rules,
         }))
     })
+}
+
+const COMPACT_HEAD: &str =
+    "대화가 압축되어 Pensieve 시작 묶음을 다시 싣는다. 처음에 읽은 것과 같으면 그대로 따른다.";
+
+/// 훅이 할 일이 없을 때의 출력
+fn quiet() -> Out {
+    Ok(json!({}))
+}
+
+fn hook_output(event: &str, text: String) -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": event, "additionalContext": text } })
+}
+
+/// Claude Code 훅. 입력은 훅이 받은 JSON 이고 돌려주는 것은 훅 출력 JSON 이다.
+/// Bash 가 실패하거나 출력에 오류 모양이 있으면 맞는 기억의 제목을, 압축 뒤 시작에는 시작 묶음을 준다.
+/// 읽기 기록에는 명령과 오류 글을 남기지 않고 hook_ 도구 이름으로 따로 남긴다
+pub fn hook(key: &Key, input: &Value) -> Out {
+    let event = input["hook_event_name"].as_str().unwrap_or("");
+    let session = format!("{}:{}", key.id, input["session_id"].as_str().unwrap_or(""));
+    match event {
+        "SessionStart" => {
+            recall::forget_session(&session);
+            if input["source"] != "compact" {
+                return quiet();
+            }
+            let cwd = input["cwd"].as_str().filter(|x| !x.is_empty());
+            with(key, "hook_start", |c, who, today| {
+                let rules = store::house_rules(c, who, today)?;
+                let start = store::start(c, who, cwd, today)?;
+                reads::record(
+                    c,
+                    who,
+                    &Read {
+                        tool: "hook_start",
+                        args: reads::picked(&json!({ "cwd": cwd }), &["cwd"]),
+                        words: 0,
+                        ids: start_ids(&rules, &start),
+                        total: None,
+                        full: None,
+                    },
+                );
+                let text = store::start_text(&rules, &start, cwd, today);
+                Ok(hook_output(event, format!("{COMPACT_HEAD}\n\n{text}")))
+            })
+        }
+        "PostToolUse" | "PostToolUseFailure" => {
+            let failed = event == "PostToolUseFailure";
+            if input["tool_name"] != "Bash" || input["is_interrupt"] == true {
+                return quiet();
+            }
+            let command = input["tool_input"]["command"].as_str().unwrap_or("");
+            let output = if failed {
+                input["error"].as_str().unwrap_or("").to_string()
+            } else {
+                let r = &input["tool_response"];
+                format!(
+                    "{}\n{}",
+                    r["stdout"].as_str().unwrap_or(""),
+                    r["stderr"].as_str().unwrap_or("")
+                )
+            };
+            if !failed && !recall::looks_failed(&output) {
+                return quiet();
+            }
+            let cmd = recall::command_tokens(command);
+            let err = recall::error_tokens(&output, failed);
+            if err.is_empty() {
+                return quiet();
+            }
+            let seen = recall::seen(&session);
+            with(key, "hook_recall", |c, who, today| {
+                let docs = store::recall_docs(c, who.user, today)?;
+                let picks = recall::pick(&docs, &cmd, &err, &seen);
+                let ids: Vec<String> = picks.iter().map(|p| p.doc.id.clone()).collect();
+                reads::record(
+                    c,
+                    who,
+                    &Read {
+                        tool: "hook_recall",
+                        args: json!({ "event": event }),
+                        words: (cmd.len() + err.len()) as i64,
+                        ids: ids.clone(),
+                        total: Some(ids.len() as i64),
+                        full: None,
+                    },
+                );
+                if picks.is_empty() {
+                    return Ok(json!({}));
+                }
+                recall::remember(&session, &ids);
+                Ok(hook_output(event, recall::context_text(&picks)))
+            })
+        }
+        _ => quiet(),
+    }
 }
 
 /// 처음 설정: AI 도구에 붙일 글 보기, 마친 것 적기, 하지 않기

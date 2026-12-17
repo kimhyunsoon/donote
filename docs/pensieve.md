@@ -235,6 +235,30 @@ sequenceDiagram
 
 시작 묶음은 Claude Code 시작 훅에도 그대로 넣을 수 있는 크기의 글 하나입니다. 넘치면 사례와 할 일, 그다음 `default` 규칙 줄부터 뺍니다. 빠진 것은 `pensieve_search` 로 찾습니다.
 
+### 떠올리기 훅 (Claude Code)
+
+AI 는 막힌 순간에 기억을 찾지 않을 때가 많습니다. Claude Code 플러그인의 훅이 그 순간을 맡습니다.
+
+| 때 | 하는 일 |
+|---|---|
+| 셸 명령이 실패하거나, 성공했어도 출력에 오류 모양(HTTP 404, GraphQL 오류, Traceback 등)이 있을 때 | 명령과 오류 글의 비밀값을 가려 보내고, 맞는 기억의 제목을 최대 5개 넣습니다. 본문은 AI 가 `pensieve_get` 으로 엽니다 |
+| 대화가 압축된 뒤 | 시작 묶음을 다시 싣습니다 |
+
+- 명령 이름과 오류 줄의 낱말만 봅니다. 드문 낱말 둘이나 오류 서명(`exit144`, `404`, `ERR_...`)이 keys 와 제목에 맞을 때, 또는 명령 이름이 keys 와 맞고 오류 서명이 함께 맞을 때만 넣습니다. 맞는 것이 없으면 아무것도 넣지 않습니다.
+- 같은 세션에서 같은 기억은 한 번만 넣습니다. 압축되면 다시 넣을 수 있습니다.
+- 서버가 안 되거나 2초 안에 답이 없으면 조용히 지나갑니다. 명령 결과와 세션은 바뀌지 않습니다.
+- 읽기 기록에는 명령과 오류 글을 남기지 않고, 쓰임 통계(`pensieve_usage`)의 `hooks` 에 따로 셉니다.
+
+설치는 Claude Code 에서 이 저장소를 마켓으로 더한 뒤 플러그인 하나를 깝니다.
+
+```sh
+claude plugin marketplace add kimhyunsoon/donote
+claude plugin install donote@donote          # donote 도구가 아직 없는 기기: MCP 와 훅
+claude plugin install pensieve-hooks@donote  # claude.ai 커넥터 등으로 이미 있는 기기: 훅만
+```
+
+켤 때 donote 주소와 키를 묻습니다. 키는 설정의 MCP 연결에서 만들고, `pensieve-hooks` 에는 Pensieve 를 "떠올리기만"으로 고른 키를 씁니다. 그 기기에 node 가 있어야 합니다.
+
 ### 찾기와 읽기
 
 - `pensieve_search` 는 낱말 부분 일치입니다. 한글, 영어, 줄임말을 한 번에 적습니다(예: `배포 deploy 롤백`). 낱말 없이 종류, 영역, 프로젝트로 거르기만 해도 됩니다.

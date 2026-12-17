@@ -856,8 +856,28 @@ async fn revoke_key(req: Req) -> HResult {
     Ok(Reply::ok(json!({ "ok": true })))
 }
 
+/// Claude Code 훅. 키가 없거나 틀리면 401, 범위가 없으면 403, 그 밖의 실패는 훅이 조용히 지나가도록 빈 객체
+async fn hook(req: Req) -> HResult {
+    let Some(key) = authorized(&req).await? else {
+        return Ok(Reply::error(401, "unauthorized").header("WWW-Authenticate", "Bearer"));
+    };
+    if !(key.allows(Scope::PensieveRecall) || key.allows(Scope::PensieveRead)) {
+        return Ok(Reply::error(403, "forbidden"));
+    }
+    let input = req.body().unwrap_or(Value::Null);
+    let out = blocking(move || Ok(pensieve::hook(&key, &input))).await;
+    match out {
+        Ok(Ok(v)) => Ok(Reply::ok(v)),
+        Ok(Err(_)) | Err(_) => {
+            tracing::error!("pensieve hook failed");
+            Ok(Reply::ok(json!({})))
+        }
+    }
+}
+
 pub fn register(r: &mut Routes) {
     r.add("POST", "", "/api/mcp", None, post);
+    r.add("POST", "/api/mcp", "/hook", None, hook);
     r.add("GET", "/api/mcp", "/keys", Some(require_auth), list_keys);
     r.add("POST", "/api/mcp", "/keys", Some(require_auth), create_key);
     r.add(

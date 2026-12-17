@@ -287,6 +287,9 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let mut opened: HashMap<String, i64> = HashMap::new();
     let (mut searches, mut zero, mut no_full, mut filter_only) = (0, 0, 0, 0);
     let mut missed = vec![];
+    // 훅의 읽기는 AI 가 고른 찾기와 섞지 않고 따로 센다
+    let (mut hook_recalls, mut hook_starts) = (0, 0);
+    let mut hooked: HashMap<String, i64> = HashMap::new();
     for r in &rows {
         let tool = text(r, "tool");
         *tools.entry(tool.into()).or_default() += 1;
@@ -324,6 +327,13 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                     *opened.entry(id).or_default() += 1;
                 }
             }
+            "hook_recall" => {
+                hook_recalls += 1;
+                for id in ids {
+                    *hooked.entry(id).or_default() += 1;
+                }
+            }
+            "hook_start" => hook_starts += 1,
             _ => {}
         }
     }
@@ -437,6 +447,12 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             "missed": recent,
         },
         "opened": top(opened, TOP_SHOWN),
+        "hooks": {
+            "recall_calls": hook_recalls,
+            "injected": hooked.values().sum::<i64>(),
+            "injected_top": top(hooked, TOP_SHOWN),
+            "compact_starts": hook_starts,
+        },
         "found": top(found, TOP_SHOWN),
         "unread": {
             "start_only": start_only,
