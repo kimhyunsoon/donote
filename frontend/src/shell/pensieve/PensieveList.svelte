@@ -106,6 +106,7 @@
                 <span class="st">{PROPOSAL_ACTION_LABEL[p.action]}</span>
                 {#if p.status !== 'pending'}<span class="st" class:no={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
                 {#if p.by}<span class="sub">{p.by}</span>{/if}
+                {#if p.status !== 'pending' && p.decided_by}<span class="sub">정한 계정 {p.decided_by}</span>{/if}
                 <span class="sub num when">{dateLabel(p.created_at)}</span>
               </span>
             </a>

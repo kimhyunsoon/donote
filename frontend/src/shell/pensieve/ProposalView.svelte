@@ -88,6 +88,7 @@
         {#if p.by}<dt>요청한 계정</dt><dd>{p.by}</dd>{/if}
         <dt>올린 일시</dt><dd class="num">{dateLabel(p.created_at)}</dd>
         {#if p.decided_at}<dt>정한 일시</dt><dd class="num">{dateLabel(p.decided_at)}</dd>{/if}
+        {#if p.decided_by}<dt>정한 계정</dt><dd>{p.decided_by}</dd>{/if}
         {#if p.status === 'rejected' && p.decided_note}<dt>반려 사유</dt><dd class="wrap">{p.decided_note}</dd>{/if}
         {#if p.reason}<dt>이유</dt><dd class="wrap">{p.reason}</dd>{/if}
         {#if p.action === 'update' && p.fields.length > 0}<dt>바뀌는 칸</dt><dd>{p.fields.map((f) => fieldLabel(f.key)).join(', ')}</dd>{/if}

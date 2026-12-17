@@ -183,6 +183,8 @@ export interface ProposalSummary {
   title: string;
   created_at: string;
   decided_at: string | null;
+  /** 승인하거나 반려한 주인의 이름 */
+  decided_by: string | null;
 }
 
 export interface ProposalList {

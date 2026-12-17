@@ -148,6 +148,15 @@ pub fn migrate() -> Result<()> {
     {
         pensieve_owners(&c)?;
     }
+    if !db::columns(&c, "pv_proposals")?
+        .iter()
+        .any(|n| n == "decided_by")
+    {
+        db::exec(
+            &c,
+            "ALTER TABLE pv_proposals ADD COLUMN decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL",
+        )?;
+    }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
     // 옛 종류 alert 는 chore 로 둔다. 이력의 옛 줄도 같은 종류로 맞춘다
     db::exec(

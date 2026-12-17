@@ -222,7 +222,8 @@ CREATE TABLE IF NOT EXISTS pv_proposals (
   decided_at   TEXT,
   decided_note TEXT,                      -- 반려 사유
   result_id    TEXT,                      -- 승인으로 만든 기억
-  created_at   TEXT NOT NULL
+  created_at   TEXT NOT NULL,
+  decided_by   INTEGER REFERENCES users(id) ON DELETE SET NULL -- 승인하거나 반려한 주인
 );
 
 -- 기억 사이의 관계. 지우지 않고 닫는다

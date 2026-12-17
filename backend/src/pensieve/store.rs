@@ -998,7 +998,7 @@ fn propose_write(
     }
     let action = if row.is_some() { "update" } else { "create" };
     let pid = new_proposal(c, who, action, row.map(|r| s(r, "id")), base_rev, args)?;
-    let mut out = proposed(c, owner, &pid, action, false)?;
+    let mut out = proposed(c, &pid, action, false)?;
     if !near.is_empty() {
         out["similar"] = json!(near);
         out["similar_note"] = json!(
@@ -1036,7 +1036,6 @@ fn all_only(c: &Connection, who: Who, args: &Value, this: &str) -> Result<()> {
 /// 오너가 아닌 계정의 전체 기억 내리기는 그 계정에서 끄기 제안이 된다
 fn propose_off(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Value> {
     let id = s(row, "id");
-    let owner = owner_of(row);
     if !current(row) {
         return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
     }
@@ -1045,12 +1044,12 @@ fn propose_off(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Valu
         "SELECT id FROM pv_proposals WHERE user_id = ? AND entry_id = ? AND action = 'off' AND status = ?",
         params![who.user, id, PROPOSAL_PENDING],
     )? {
-        return proposed(c, owner, s(&p, "id"), "off", true);
+        return proposed(c, s(&p, "id"), "off", true);
     }
     // 끄기는 대상과 이유만 남긴다. 이유는 retire 에서 검사했다
     let kept = json!({ "id": id, "reason": args.get("reason") });
     let pid = new_proposal(c, who, "off", Some(id), Some(rev_of(row)), &kept)?;
-    let mut out = proposed(c, owner, &pid, "off", false)?;
+    let mut out = proposed(c, &pid, "off", false)?;
     if args.get("superseded_by").is_some_and(|v| !v.is_null()) {
         out["note"] = json!(format!(
             "{} superseded_by 는 전체 기억에 쓰지 않아요. 대체 관계는 만들지 않았어요",
@@ -1163,15 +1162,23 @@ fn username(c: &Connection, user: i64) -> Result<String> {
 }
 
 /// 제안을 쌓은 결과. 바뀐 기억은 없다
-fn proposed(c: &Connection, owner: i64, pid: &str, action: &str, again: bool) -> Result<Value> {
-    let name = username(c, owner)?;
+fn proposed(c: &Connection, pid: &str, action: &str, again: bool) -> Result<Value> {
+    // 주인 누구든 승인한다
+    let mut names = vec![];
+    for o in owners(c, LAYER_ALL)? {
+        names.push(username(c, o)?);
+    }
+    let name = match names.len() {
+        1 => format!("{} 계정이", names[0]),
+        _ => format!("주인 계정({}) 가운데 하나가", names.join(", ")),
+    };
     let mut note = if action == "off" {
         format!(
-            "전체 기억이라 이 계정에서 끄기 제안으로 올렸어요. {name} 계정이 승인하면 이 계정에서만 빠지고 다른 계정에는 그대로 보여요"
+            "전체 기억이라 이 계정에서 끄기 제안으로 올렸어요. {name} 승인하면 이 계정에서만 빠지고 다른 계정에는 그대로 보여요"
         )
     } else {
         format!(
-            "전체 기억이라 제안으로 올렸어요. {name} 계정이 승인하면 반영돼요. 승인 전에는 아무것도 바뀌지 않아요"
+            "전체 기억이라 제안으로 올렸어요. {name} 승인하면 반영돼요. 승인 전에는 아무것도 바뀌지 않아요"
         )
     };
     if again {
@@ -1196,6 +1203,10 @@ fn proposal_row(c: &Connection, pid: &str) -> Result<Option<Row>> {
 
 fn no_proposal(pid: &str) -> Error {
     bad(format!("{pid} 제안이 없어요"))
+}
+
+fn decided_already(pid: &str) -> Error {
+    bad(format!("{pid} 는 이미 끝난 제안이에요"))
 }
 
 /// 기다리는 제안. `owner` 면 그 계층의 오너만, 아니면 제안한 계정만 본다.
@@ -1299,11 +1310,24 @@ pub fn approve(
             None
         }
     };
-    db::run(
+    // 다른 주인이 먼저 정했으면 바꾼 것을 모두 되돌린다
+    let done = db::run(
         &tx,
-        "UPDATE pv_proposals SET status = ?, decided_at = ?, result_id = ? WHERE id = ?",
-        params![PROPOSAL_APPROVED, now(), result.clone(), pid],
+        "UPDATE pv_proposals SET status = ?, decided_at = ?, result_id = ?, decided_by = ? \
+         WHERE id = ? AND status IN (?, ?)",
+        params![
+            PROPOSAL_APPROVED,
+            now(),
+            result.clone(),
+            user,
+            pid,
+            PROPOSAL_PENDING,
+            PROPOSAL_REJECTED
+        ],
     )?;
+    if done.changes != 1 {
+        return Err(decided_already(pid));
+    }
     let line = proposal_line(&tx, &p)?;
     let n = tell(&tx, by, user, pid, "Pensieve 제안 승인", &line)?;
     tx.commit()?;
@@ -1318,11 +1342,22 @@ pub fn reject(c: &Connection, user: i64, pid: &str, note: Option<&str>) -> Resul
         .map_err(|e| bad(e.replace("reason", "반려 사유")))?;
     let by = db::int(&p, "user_id").unwrap_or(0);
     let tx = c.unchecked_transaction()?;
-    db::run(
+    let done = db::run(
         &tx,
-        "UPDATE pv_proposals SET status = ?, decided_at = ?, decided_note = ? WHERE id = ?",
-        params![PROPOSAL_REJECTED, now(), note.as_deref(), pid],
+        "UPDATE pv_proposals SET status = ?, decided_at = ?, decided_note = ?, decided_by = ? \
+         WHERE id = ? AND status = ?",
+        params![
+            PROPOSAL_REJECTED,
+            now(),
+            note.as_deref(),
+            user,
+            pid,
+            PROPOSAL_PENDING
+        ],
     )?;
+    if done.changes != 1 {
+        return Err(decided_already(pid));
+    }
     let mut line = proposal_line(&tx, &p)?;
     if let Some(n) = &note {
         line = format!("{line} (사유: {n})");
@@ -1336,11 +1371,14 @@ pub fn reject(c: &Connection, user: i64, pid: &str, note: Option<&str>) -> Resul
 /// 제안한 계정이 기다리는 제안을 거둔다
 pub fn withdraw(c: &Connection, user: i64, pid: &str) -> Result<Value> {
     pending_for(c, user, pid, false, false)?;
-    db::run(
+    let done = db::run(
         c,
-        "UPDATE pv_proposals SET status = ?, decided_at = ? WHERE id = ?",
-        params![PROPOSAL_WITHDRAWN, now(), pid],
+        "UPDATE pv_proposals SET status = ?, decided_at = ? WHERE id = ? AND status = ?",
+        params![PROPOSAL_WITHDRAWN, now(), pid, PROPOSAL_PENDING],
     )?;
+    if done.changes != 1 {
+        return Err(decided_already(pid));
+    }
     Ok(json!({ "proposal": pid, "status": PROPOSAL_WITHDRAWN }))
 }
 
@@ -1351,8 +1389,8 @@ const PROPOSALS_SHOWN: i64 = 100;
 /// 새것부터, 반려한 것은 아래로
 pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let owner = owns_all(c, user)?;
-    let base =
-        "SELECT p.*, u.name AS by_name FROM pv_proposals p LEFT JOIN users u ON u.id = p.user_id";
+    let base = "SELECT p.*, u.name AS by_name, d.name AS decided_name FROM pv_proposals p \
+         LEFT JOIN users u ON u.id = p.user_id LEFT JOIN users d ON d.id = p.decided_by";
     let rows = if owner {
         db::all(
             c,
@@ -1390,6 +1428,7 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
             "title": title,
             "created_at": s(p, "created_at"),
             "decided_at": p.get("decided_at"),
+            "decided_by": p.get("decided_name"),
         }));
     }
     let pending = list
@@ -1574,7 +1613,8 @@ pub fn screen_proposal(
 ) -> Result<Option<Value>> {
     let Some(p) = db::get(
         c,
-        "SELECT p.*, u.name AS by_name FROM pv_proposals p LEFT JOIN users u ON u.id = p.user_id WHERE p.id = ?",
+        "SELECT p.*, u.name AS by_name, d.name AS decided_name FROM pv_proposals p \
+         LEFT JOIN users u ON u.id = p.user_id LEFT JOIN users d ON d.id = p.decided_by WHERE p.id = ?",
         params![pid],
     )?
     else {
@@ -1625,6 +1665,7 @@ pub fn screen_proposal(
         "reason": p.get("reason"),
         "created_at": s(&p, "created_at"),
         "decided_at": p.get("decided_at"),
+        "decided_by": p.get("decided_name"),
         "decided_note": p.get("decided_note"),
         "result_id": p.get("result_id"),
         "entry": entry,
