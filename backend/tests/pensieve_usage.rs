@@ -94,6 +94,11 @@ fn rule(user: i64, title: &str, layer: Option<&str>) -> String {
 }
 
 fn read(user: i64, tool: &str, args: Value, ids: &[&str]) {
+    read_full(user, tool, args, ids, ids.len() as i64);
+}
+
+/// `full` 이 0 이면 빗나간 찾기로 남아 그 계정의 쓰임에 질의 글이 실린다
+fn read_full(user: i64, tool: &str, args: Value, ids: &[&str], full: i64) {
     reads::record(
         &db::conn(),
         who(user),
@@ -103,7 +108,7 @@ fn read(user: i64, tool: &str, args: Value, ids: &[&str]) {
             words: 1,
             ids: ids.iter().map(|x| x.to_string()).collect(),
             total: Some(ids.len() as i64),
-            full: Some(ids.len() as i64),
+            full: Some(full),
         },
     );
 }
@@ -205,6 +210,15 @@ async fn pensieve_usage() {
         json!({ "query": "보스질의" }),
         &[&boss_own],
     );
+    // 빗나간 찾기: 질의 글이 그 계정 자신의 쓰임에만 실린다
+    for (u, q) in [
+        (dan, "숨은질의dan"),
+        (eve, "숨은질의eve"),
+        (boss, "보스빗나감"),
+    ] {
+        read_full(u, "pensieve_search", json!({ "query": q }), &[], 0);
+    }
+    let boss_cold = rule(boss, "boss 개인 규칙 안 읽힘", None);
 
     let secrets = [
         "숨은질의dan",
@@ -222,7 +236,12 @@ async fn pensieve_usage() {
         assert!(!text.contains(x), "boss 쓰임에 {x}: {text}");
     }
     // 개인 쪽 신호는 지금처럼 자기 읽기만 센다
-    assert_eq!(u["searches"]["n"], 1);
+    assert!(
+        text.contains("보스빗나감"),
+        "자기 빗나간 질의는 보인다: {text}"
+    );
+    assert!(usage(dan).to_string().contains("숨은질의dan"));
+    assert_eq!(u["searches"]["n"], 2);
     assert_eq!(u["sessions"]["n"], 0);
     let a = used(&u, "all", &all_read).expect("전체 기억 횟수");
     assert_eq!(
@@ -239,7 +258,12 @@ async fn pensieve_usage() {
             .to_string()
             .contains(&all_cold)
     );
-    // 개인 쪽 안 읽힘에는 계층 기억이 섞이지 않는다
+    // 개인 쪽 안 읽힘에는 개인 기억만 있고 계층 기억이 섞이지 않는다
+    assert!(
+        u["unread"]["untouched_list"]
+            .to_string()
+            .contains(&boss_cold)
+    );
     assert!(
         !u["unread"]["untouched_list"]
             .to_string()
