@@ -362,7 +362,31 @@ async fn pensieve_team() {
     // 개인 기억에서 팀 기억으로는 이을 수 있다
     let mut args = rule("팀시험 개인에서 팀으로", None);
     args["links"] = json!([{ "rel": "related", "to": dev_rule }]);
-    ok(write(dan, args));
+    let mine = ok(write(dan, args))["id"].as_str().unwrap().to_string();
+    // 팀 기억은 개인 기억을 가리키지 못한다(오너의 바로 쓰기, 관계, 대체 모두)
+    let mut args = rule("팀시험 운영에서 개인으로", Some("ops"));
+    args["links"] = json!([{ "rel": "related", "to": mine }]);
+    let m = refused(write(dan, args));
+    assert!(m.contains("개인 기억이라"), "{m}");
+    let mut args = rule("팀시험 운영 본문 개인", Some("ops"));
+    args["body"] = json!([{ "t": "text", "c": ["본문 ", { "memory": mine }] }]);
+    let m = refused(write(dan, args));
+    assert!(m.contains("개인 기억이라"), "{m}");
+    let m = refused(store::link(
+        &db::conn(),
+        who(dan),
+        &json!({ "add": [{ "from": ops_rule, "rel": "related", "to": mine }] }),
+        today(),
+    ));
+    assert!(m.contains("개인 기억이라"), "{m}");
+    let m = refused(store::retire(
+        &db::conn(),
+        who(dan),
+        &json!({ "id": mine, "superseded_by": ops_rule, "reason": "팀으로 옮김" }),
+        today(),
+    ));
+    assert!(m.contains("개인 기억이라"), "{m}");
+    assert!(sees(dan, &mine));
 
     // 백업: 팀 기억은 team-<id> 폴더에만 있고 계정 폴더와 섞이지 않는다
     let files = sure(store::export(&db::conn()));

@@ -750,18 +750,28 @@ fn check_memories(c: &Connection, user: i64, from: &str, b: &Body) -> Result<()>
             )));
         };
         if crosses(from, layer(&r)) {
-            return Err(cross_team(m));
+            return Err(cross_team(m, layer(&r)));
         }
     }
     Ok(())
 }
 
-/// 계층 기억(`from`)이 다른 팀의 기억(`to`)을 가리키는지. 그 팀 밖 계정에 팀 기억이 새지 않게 막는다
+/// 계층 기억(`from`)이 가리킬 수 없는 기억(`to`)인지. 팀 기억은 그 팀 밖에 새지 않게 같은 팀에서만 가리키고,
+/// 팀 기억은 구성원이 함께 읽으므로 개인 기억을 가리키지 않는다
 fn crosses(from: &str, to: &str) -> bool {
-    from != LAYER_PERSONAL && to != LAYER_PERSONAL && to != LAYER_ALL && from != to
+    match from {
+        LAYER_PERSONAL => false,
+        LAYER_ALL => to != LAYER_PERSONAL && to != LAYER_ALL,
+        _ => to != LAYER_ALL && to != from,
+    }
 }
 
-fn cross_team(id: &str) -> Error {
+fn cross_team(id: &str, to: &str) -> Error {
+    if to == LAYER_PERSONAL {
+        return bad(format!(
+            "{id} 는 개인 기억이라 팀 기억에서 가리킬 수 없어요. 팀 기억은 같은 팀의 기억과 전체 기억만 가리켜요"
+        ));
+    }
     bad(format!(
         "{id} 는 팀 기억이라 다른 계층의 기억에서 가리킬 수 없어요. 팀 기억은 그 팀의 기억과 개인 기억에서만 가리켜요"
     ))
@@ -2421,7 +2431,7 @@ fn add_link(
     let a = need_write(c, who.user, &sp.src, LINK_FROM)?;
     let b = need(c, who.user, &sp.dst)?;
     if crosses(layer(&a), layer(&b)) {
-        return Err(cross_team(&sp.dst));
+        return Err(cross_team(&sp.dst, layer(&b)));
     }
     for r in [&a, &b] {
         if !current(r) {
@@ -2558,7 +2568,7 @@ fn retire_in(
     if let Some(by) = by {
         let other = need_own(tx, owner, by)?;
         if crosses(layer(&other), layer(row)) {
-            return Err(cross_team(id));
+            return Err(cross_team(id, layer(row)));
         }
         if by == id {
             return Err(bad("superseded_by 에 자기 자신을 적을 수 없어요"));
