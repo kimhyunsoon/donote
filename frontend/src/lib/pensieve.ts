@@ -78,8 +78,15 @@ export function relLabel(rel: string, dir: 'out' | 'in'): string {
   return dir === 'out' ? pair[0] : pair[1];
 }
 
-/** all 은 모든 계정이 함께 읽는 전체 기억, personal 은 이 계정만의 기억 */
-export type Layer = 'all' | 'personal';
+/** all 은 모든 계정이 함께 읽는 전체 기억, personal 은 이 계정만의 기억, 그 밖은 팀 id(구성원만 읽는 팀 기억) */
+export type Layer = string;
+
+/** 계층을 화면에 보이는 이름으로. 개인 기억은 없다 */
+export function layerLabel(layer: Layer | undefined, name?: string): string | null {
+  if (layer === 'all') return '전체';
+  if (!layer || layer === 'personal') return null;
+  return name ?? layer;
+}
 
 export interface MemoryName {
   id: string;
@@ -88,6 +95,8 @@ export interface MemoryName {
   status: MemoryStatus;
   subtype?: string;
   layer?: Layer;
+  /** 팀 기억의 팀 이름 */
+  layer_name?: string;
 }
 
 export interface MemorySummary extends MemoryName {
@@ -185,7 +194,7 @@ export interface ProposalSummary {
 
 export interface ProposalList {
   proposals: ProposalSummary[];
-  /** 이 계정이 전체 기억의 오너다 */
+  /** 이 계정이 오너인 계층(전체나 팀)이 있다 */
   owner: boolean;
   pending: number;
 }
@@ -200,6 +209,8 @@ export interface ProposalField {
 /** 기억이 걸리는 범위 */
 export interface Scope {
   layer: Layer;
+  /** 팀 기억의 팀 이름 */
+  layer_name?: string;
   kind: string;
   /** Pensieve 안의 규칙이다 */
   house: boolean;
@@ -209,7 +220,7 @@ export interface Scope {
 
 /** 범위를 화면 글 한 문장으로 */
 export function scopeText(s: Scope): string {
-  const who = s.layer !== 'all' ? '이 계정' : '모든 계정';
+  const who = s.layer === 'all' ? '모든 계정' : s.layer === 'personal' ? '이 계정' : `${s.layer_name ?? s.layer} 팀 구성원`;
   if (s.house) return `${who}의 Pensieve 사용에 적용돼요. 모든 세션에 본문까지 실려요.`;
   if (s.projects.length > 0) return `${who}의 프로젝트 ${s.projects.map((p) => p.title).join(', ')} 작업에 적용돼요.`;
   if (s.kind === 'rule') return `${who}의 모든 작업에 적용돼요. 모든 세션에 실려요.`;

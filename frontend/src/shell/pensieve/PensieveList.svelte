@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, layerLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
@@ -91,7 +91,7 @@
     {:else if pensieve.proposalsState === 'ready' && pensieve.proposals.length === 0}
       <p class="note" in:fade>{pensieve.owner ? '기다리는 제안이 없어요.' : '아직 올린 제안이 없어요.'}</p>
     {:else}
-      <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 전체 기억에 올린 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체 기억에 올린 제안이에요. 오너 계정이 승인하면 반영돼요.'}</p>
+      <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 이 계정이 오너인 전체나 팀 기억에 올린 제안과 이 계정의 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체나 팀 기억에 올린 제안이에요. 오너 계정이 승인하면 반영돼요.'}</p>
       <label class="pill">
         <Icon name="magnifying-glass" size={16} />
         <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={proposalQuery} />
@@ -141,7 +141,8 @@
               <span class="title">{m.title}</span>
               <span class="meta">
                 <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
-                {#if m.layer === 'all'}<span class="st all" title="모든 계정이 함께 읽는 기억">전체</span>{/if}
+                {#if m.layer === 'all'}<span class="st all" title="모든 계정이 함께 읽는 기억">전체</span>
+                {:else if layerLabel(m.layer, m.layer_name)}<span class="st all" title="팀 구성원이 함께 읽는 기억">{layerLabel(m.layer, m.layer_name)}</span>{/if}
                 {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
                 {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
                 {#if m.security}<span class="st sec">보안</span>{/if}

@@ -4,7 +4,7 @@
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import { titleOf } from '../../lib/page';
-  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, relLabel, sourceLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
+  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, layerLabel, relLabel, sourceLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
   import { confirm } from '../../stores/confirm.svelte';
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
@@ -107,10 +107,13 @@
       {/if}
       {#if m.layer === 'all' && !m.mine}
         <p class="banner">모든 계정이 함께 읽는 전체 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 오너 계정이 승인해야 해요.</p>
+      {:else if m.layer !== 'all' && layerLabel(m.layer, m.layer_name) && !m.mine}
+        <p class="banner">팀 구성원이 함께 읽는 팀 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 그 팀의 오너 계정이 승인해야 해요.</p>
       {/if}
 
       <dl class="facts">
-        {#if m.layer === 'all'}<dt>계층</dt><dd>전체</dd>{/if}
+        {#if m.layer === 'all'}<dt>계층</dt><dd>전체</dd>
+        {:else if layerLabel(m.layer, m.layer_name)}<dt>계층</dt><dd>{layerLabel(m.layer, m.layer_name)} 팀</dd>{/if}
         <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
         {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}

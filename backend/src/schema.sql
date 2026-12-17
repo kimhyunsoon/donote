@@ -201,7 +201,7 @@ END;
 -- 주인이 아닌 계정이 계층 기억에 낸 덧붙이기, 고치기, 내리기. 주인이 승인하거나 반려한다
 CREATE TABLE IF NOT EXISTS pv_proposals (
   id           TEXT PRIMARY KEY,          -- p_ + 영숫자
-  layer        TEXT NOT NULL,             -- all
+  layer        TEXT NOT NULL,             -- all 이나 팀 id
   user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, -- 제안한 계정
   key_id       INTEGER,
   action       TEXT NOT NULL,             -- create, update, off
