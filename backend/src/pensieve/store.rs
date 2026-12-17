@@ -3656,6 +3656,8 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
     let has_house = rows.iter().any(|r| own_house(r, who.user));
     let setup = setup_offer(setup_state(c, who.user)?.as_deref(), has_house);
     let mut projects = vec![];
+    // 지금 프로젝트의 팀: 작업 폴더로 고른 프로젝트 기억이 팀 계층에 있으면 그 팀
+    let mut current_teams: Vec<&str> = vec![];
     if let Some(cwd) = cwd {
         let mut list: Vec<&Row> = rows
             .iter()
@@ -3670,6 +3672,10 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         list.sort_by_key(|r| s(r, "title").to_lowercase());
         for p in list {
             let id = s(p, "id");
+            let team = layer(p);
+            if team != LAYER_PERSONAL && team != LAYER_ALL && !current_teams.contains(&team) {
+                current_teams.push(team);
+            }
             let mut rows: Vec<&Row> = vec![];
             for l in &links {
                 let other = match l.rel.as_str() {
@@ -3703,6 +3709,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
     Ok(json!({
         "global": global,
         "projects": projects,
+        "current_teams": current_teams,
         "overdue": overdue,
         "improve": improve,
         "improve_ripe": ripe,
@@ -3778,7 +3785,7 @@ const SHARE_TOPICS: usize = 300;
 const SHARE_HOUSE: usize = 3100;
 const SHARE_GLOBAL_MUST: usize = 1900;
 const SHARE_PROJECT: usize = 1700;
-/// 팀 계층의 몫. 팀 기억이 아직 없어 다음 범위로 넘어간다
+/// 팀 규칙 절들의 몫. 팀 기억이 없는 계정은 다음 범위로 넘어간다
 const SHARE_TEAM: usize = 700;
 const SHARE_GLOBAL_DEFAULT: usize = 200;
 
@@ -3897,6 +3904,26 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         String::new(),
     ];
     let team_item = |v: &Value| v["layer_name"].is_string();
+    // 팀 규칙은 팀마다 절을 따로 두고, 지금 프로젝트의 팀을 먼저, 나머지는 이름순으로 싣는다
+    let current_teams: Vec<&str> = start["current_teams"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let mut teams: Vec<(String, String)> = vec![];
+    for g in start["global"].as_array().into_iter().flatten() {
+        if let (Some(id), Some(name)) = (g["layer"].as_str(), g["layer_name"].as_str())
+            && !manual(g)
+            && !teams.iter().any(|t| t.0 == id)
+        {
+            teams.push((id.to_string(), name.to_string()));
+        }
+    }
+    teams.sort_by_key(|t| {
+        let at = current_teams.iter().position(|c| *c == t.0);
+        (at.is_none(), at, t.1.clone(), t.0.clone())
+    });
     let has_team = start["global"]
         .as_array()
         .into_iter()
@@ -3910,7 +3937,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     if has_team {
         head.insert(
             2,
-            "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다.".into(),
+            "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다. 규칙이 부딪히면 개인, 지금 프로젝트의 팀, 다른 팀, 전체 순으로 앞의 것을 따르되 넓은 계층의 must 는 덮지 못한다. 두 팀의 규칙이 부딪히면 둘 다 밝히고 질문 창으로 묻는다.".into(),
         );
     }
     if let Some(text) = setup_text(start["setup"].as_str()) {
@@ -3962,9 +3989,14 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     let mut counts: HashMap<String, usize> = HashMap::new();
     let mut global_must: Vec<Item> = vec![];
     let mut global_default: Vec<Item> = vec![];
+    let mut team_must: Vec<Item> = vec![];
+    let mut team_default: Vec<Item> = vec![];
     let mut skipped: Vec<Item> = vec![];
     for g in &global {
         let line = item_line(g);
+        let team = teams
+            .iter()
+            .position(|t| g["layer_name"].is_string() && Some(t.0.as_str()) == g["layer"].as_str());
         if g["subtype"] == "must" {
             let layer = g["layer"].as_str().unwrap_or(LAYER_PERSONAL).to_string();
             let n = counts.entry(layer.clone()).or_default();
@@ -3979,21 +4011,46 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                 forms.push(format!("{line}: {}", g["line"].as_str().unwrap_or("")));
             }
             forms.push(line);
-            let it = Item::new(forms, true, true, keys_of(g));
+            let mut it = Item::new(forms, true, true, keys_of(g));
+            it.group = team.unwrap_or(0);
             if manual(g) {
                 skipped.push(Item { shown: false, ..it });
+            } else if team.is_some() {
+                team_must.push(it);
             } else {
                 global_must.push(it);
             }
         } else {
-            let it = Item::new(vec![line], false, false, keys_of(g));
+            let mut it = Item::new(vec![line], false, false, keys_of(g));
+            it.group = team.unwrap_or(0);
             if manual(g) {
                 skipped.push(Item { shown: false, ..it });
+            } else if team.is_some() {
+                team_default.push(it);
             } else {
                 global_default.push(it);
             }
         }
     }
+    // 몫이 모자라면 뒤의 것부터 줄이므로, 다른 팀 것이 지금 프로젝트의 팀 것보다 먼저 줄어든다
+    team_must.sort_by_key(|i| i.group);
+    team_default.sort_by_key(|i| i.group);
+    let team_heads: Vec<Vec<String>> = teams
+        .iter()
+        .map(|(id, name)| {
+            let now = if current_teams.contains(&id.as_str()) {
+                ", 지금 프로젝트의 팀"
+            } else {
+                ""
+            };
+            vec![String::new(), format!("## 팀: {name} ({id}{now})")]
+        })
+        .collect();
+    let team_fixed: usize = team_heads
+        .iter()
+        .map(|h| h.iter().map(|l| l.chars().count() + 1).sum::<usize>())
+        .sum();
+    let team_count = team_must.len() + team_default.len();
 
     // 지금 프로젝트: 규칙(must 는 상한까지 첫 줄), 그다음 사례와 할 일
     let projects = start["projects"].as_array().cloned().unwrap_or_default();
@@ -4054,7 +4111,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         project_fixed += 1 + no_project_line.chars().count() + 1;
     }
 
-    let global_head = format!("## 전역 규칙 {}개", global.len());
+    let global_head = format!("## 전역 규칙 {}개", global.len() - team_count);
     let global_fixed = 1 + global_head.chars().count() + 1;
     let house_fixed = "## 안의 규칙".chars().count() + 1;
 
@@ -4069,7 +4126,9 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     take(&mut project_rules, project_fixed, SHARE_PROJECT);
     take(&mut house_items, house_fixed, SHARE_HOUSE);
     take(&mut global_must, global_fixed, SHARE_GLOBAL_MUST);
-    take(&mut [], 0, SHARE_TEAM);
+    // 팀 몫은 must 를 먼저 맞추고 남은 것을 팀의 default 가 쓴다
+    take(&mut team_must, team_fixed, SHARE_TEAM);
+    take(&mut team_default, 0, 0);
     take(&mut global_default, 0, SHARE_GLOBAL_DEFAULT);
     take(&mut project_rest, 0, 0);
     // 프로젝트 must 의 첫 줄은 남은 몫이 있을 때 앞의 것부터 붙인다
@@ -4106,6 +4165,16 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             .filter(|i| i.shown)
             .map(|i| i.text().to_string()),
     );
+    for (gi, h) in team_heads.into_iter().enumerate() {
+        out.extend(h);
+        for list in [&team_must, &team_default] {
+            out.extend(
+                list.iter()
+                    .filter(|i| i.shown && i.group == gi)
+                    .map(|i| i.text().to_string()),
+            );
+        }
+    }
     if no_project {
         out.push(String::new());
         out.push(no_project_line.into());
@@ -4128,6 +4197,8 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             .iter()
             .chain(&global_must)
             .chain(&global_default)
+            .chain(&team_must)
+            .chain(&team_default)
             .chain(&project_rules)
             .chain(&project_rest)
             .chain(&skipped)
