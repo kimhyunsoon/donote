@@ -3937,7 +3937,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     if has_team {
         head.insert(
             2,
-            "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다. 규칙이 부딪히면 개인, 지금 프로젝트의 팀, 다른 팀, 전체 순으로 앞의 것을 따르되 넓은 계층의 must 는 덮지 못한다. 두 팀의 규칙이 부딪히면 둘 다 밝히고 질문 창으로 묻는다.".into(),
+            "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다. 규칙이 부딪혀 안의 규칙의 우선순위로 가려지지 않으면 개인, 지금 프로젝트의 팀, 다른 팀, 전체 순으로 앞의 것을 따르되 넓은 계층의 must 는 덮지 못한다. 지금 프로젝트의 팀이 아닌 두 팀의 규칙끼리 부딪히면 둘 다 밝히고 질문 창으로 묻는다.".into(),
         );
     }
     if let Some(text) = setup_text(start["setup"].as_str()) {
@@ -4050,7 +4050,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
         .iter()
         .map(|h| h.iter().map(|l| l.chars().count() + 1).sum::<usize>())
         .sum();
-    let team_count = team_must.len() + team_default.len();
+    let team_count = global.iter().filter(|g| team_item(g)).count();
 
     // 지금 프로젝트: 규칙(must 는 상한까지 첫 줄), 그다음 사례와 할 일
     let projects = start["projects"].as_array().cloned().unwrap_or_default();
@@ -4126,10 +4126,10 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     take(&mut project_rules, project_fixed, SHARE_PROJECT);
     take(&mut house_items, house_fixed, SHARE_HOUSE);
     take(&mut global_must, global_fixed, SHARE_GLOBAL_MUST);
-    // 팀 몫은 must 를 먼저 맞추고 남은 것을 팀의 default 가 쓴다
+    // 팀의 default 는 개인과 전체의 default 가 쓰고 남은 몫만 쓴다
     take(&mut team_must, team_fixed, SHARE_TEAM);
-    take(&mut team_default, 0, 0);
     take(&mut global_default, 0, SHARE_GLOBAL_DEFAULT);
+    take(&mut team_default, 0, 0);
     take(&mut project_rest, 0, 0);
     // 프로젝트 must 의 첫 줄은 남은 몫이 있을 때 앞의 것부터 붙인다
     let mut left = carry.max(0) as usize;
@@ -4166,6 +4166,14 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             .map(|i| i.text().to_string()),
     );
     for (gi, h) in team_heads.into_iter().enumerate() {
+        // 몫이 모자라 다 빠진 팀은 절 머리도 싣지 않는다
+        if !team_must
+            .iter()
+            .chain(&team_default)
+            .any(|i| i.shown && i.group == gi)
+        {
+            continue;
+        }
         out.extend(h);
         for list in [&team_must, &team_default] {
             out.extend(

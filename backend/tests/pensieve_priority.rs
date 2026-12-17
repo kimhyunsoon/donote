@@ -74,9 +74,12 @@ fn rule(user: i64, title: &str, sub: &str, layer: Option<&str>) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
+/// 운영처럼 안의 규칙(시드)까지 실은 시작 묶음
 fn text(user: i64, cwd: Option<&str>) -> String {
-    let start = ok(store::start(&db::conn(), who(user), cwd, today()));
-    store::start_text(&[], &start, cwd, today())
+    let c = db::conn();
+    let house = ok(store::house_rules(&c, who(user), today()).map(Value::from));
+    let start = ok(store::start(&c, who(user), cwd, today()));
+    store::start_text(house.as_array().unwrap(), &start, cwd, today())
 }
 
 /// 팀 절 `name` 의 본문 줄들
@@ -98,7 +101,6 @@ async fn pensieve_priority() {
         std::env::set_var("INITIAL_USERNAME", "boss");
         std::env::set_var("INITIAL_PASSWORD", "secret-pw");
         std::env::set_var("PENSIEVE_ALL_OWNER", "boss");
-        std::env::set_var("PENSIEVE_SEED", "0");
     }
     let _app = bootstrap::app().await.unwrap();
     let boss = id_of(&db::conn(), "boss");
@@ -107,14 +109,27 @@ async fn pensieve_priority() {
     team("na", "나팀", boss);
     team("da", "다팀", boss);
 
+    // 운영과 비슷하게: 개인 must 8, 전체 must 3, 개인 default 10
     let mut musts = vec![];
-    for i in 0..3 {
+    for i in 0..8 {
         musts.push(rule(
             boss,
             &format!("우선시험 개인 지킬 규칙 {i}"),
             "must",
             None,
         ));
+    }
+    let personal: Vec<String> = (0..10)
+        .map(|i| {
+            rule(
+                boss,
+                &format!("우선시험 개인 기본 규칙 {i}"),
+                "default",
+                None,
+            )
+        })
+        .collect();
+    for i in 0..3 {
         musts.push(rule(
             boss,
             &format!("우선시험 전체 지킬 규칙 {i}"),
@@ -162,8 +177,14 @@ async fn pensieve_priority() {
     let at = |s: &str| t.find(s).unwrap_or_else(|| panic!("{s} 없음: {t}"));
     assert!(at("## 팀: 가팀 (ga)") < at("## 팀: 나팀 (na)"));
     assert!(at("## 팀: 나팀 (na)") < at("## 팀: 다팀 (da)"));
-    assert!(t.contains("## 전역 규칙 6개"), "{t}");
-    assert!(t.contains("두 팀의 규칙이 부딪히면"), "{t}");
+    let globals: Vec<&str> = t
+        .lines()
+        .skip_while(|l| !l.starts_with("## 전역 규칙 "))
+        .skip(1)
+        .take_while(|l| !l.is_empty())
+        .collect();
+    assert!(globals.iter().all(|l| !l.contains("팀 ")), "{t}");
+    assert!(t.contains("두 팀의 규칙끼리 부딪히면"), "{t}");
 
     // 작업 폴더가 다팀 프로젝트면 다팀이 먼저이고, 몫이 모자라면 다른 팀 것부터 줄어든다
     let t = text(boss, Some("~/work/pri"));
@@ -193,6 +214,11 @@ async fn pensieve_priority() {
     let (da, ga, na) = (shown("다팀"), shown("가팀"), shown("나팀"));
     assert!(da >= ga && ga >= na, "다팀 {da}, 가팀 {ga}, 나팀 {na}");
     assert!(na < 30, "몫이 모자라 다른 팀 것이 줄어야 한다: {na}");
+    // 개인 default 는 팀 default 보다 먼저 몫을 쓴다: 팀 default 가 빠질 때도 개인 default 는 남는다
+    assert!(da < 30, "팀 default 가 빠지는 조건이어야 한다: {da}");
+    for id in &personal {
+        assert!(t.contains(id.as_str()), "개인 default {id} 가 빠졌다: {t}");
+    }
     assert!(t.contains("길어서 기억"), "{t}");
 
     // 팀이 없는 계정의 묶음에는 팀 절과 팀 안내가 없다
