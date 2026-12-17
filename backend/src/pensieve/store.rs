@@ -59,6 +59,8 @@ pub const SETUP_OFFER: &str = "## 처음 설정 (제안)
 pub const SETUP_READ_ONLY: &str = "## 처음 설정
 이 계정은 Pensieve 를 AI 도구에 붙이는 처음 설정을 하지 않았다. 처음 설정은 Pensieve 쓰기 범위가 있는 연결에서 할 수 있다. 사용자가 Pensieve 를 쓰려 할 때만 알린다.";
 /// 처음 설정을 하지 않기로 한 계정에 붙이는 줄
+/// 기기에 떠올리기 훅이 없을 때 AI 가 한 번 권하는 안내
+pub const HOOK_OFFER: &str = "Claude Code 라면: 이 기기에 Pensieve 떠올리기 훅(플러그인 pensieve-hooks@donote, ~/.claude/settings.json 의 enabledPlugins)이 없고 자동 메모리에 거절이 없으면, 이 세션에서 한 번 질문 창으로 설치를 권한다. 훅은 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 설치: /plugin 에서 마켓 kimhyunsoon/donote 를 더하고 pensieve-hooks 를 깐 뒤, 사용자가 donote 키 화면에서 Pensieve 를 떠올리기만으로 고른 키를 만들어 직접 넣는다. 하지 않기로 하면 자동 메모리에 남기고 다시 묻지 않는다.";
 pub const SETUP_DECLINED_LINE: &str = "사용자가 Pensieve 처음 설정을 하지 않기로 했다. 다시 묻지 않는다. 사용자가 원하면 pensieve_setup(action preview)부터 한다.";
 
 pub enum Error {
@@ -3341,6 +3343,11 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     ];
     if let Some(text) = setup_text(start["setup"].as_str()) {
         head.extend(text.lines().map(String::from));
+        head.push(String::new());
+    }
+    // 작업 폴더를 주는 것은 Claude Code 같은 기기 쪽 AI 뿐이고, 훅은 기기마다 깔아야 하므로 그 AI 가 권한다
+    if cwd.is_some() {
+        head.push(HOOK_OFFER.into());
         head.push(String::new());
     }
     // 묶음만 읽은 AI 가 전체 안내 없이 처음 쓰기에서 형식으로 거절되지 않게 한다

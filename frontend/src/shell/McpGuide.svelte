@@ -37,12 +37,10 @@
       ];
     }
     return [
-      { text: '터미널에서 아래 명령을 실행해 donote 플러그인을 깔아요. 도구와 함께, 명령이 실패하면 맞는 기억을 AI 에게 알려 주는 기능도 들어와요.', copy: { label: '설치 명령', value: 'claude plugin marketplace add kimhyunsoon/donote && claude plugin install donote@donote', mono: true } },
-      { text: 'Claude Code 에서 아래 명령을 치고 주소와 키를 넣어요.', copy: { label: '설정 명령', value: '/plugin configure donote@donote', mono: true } },
-      { text: '주소 칸에는 이 주소를 넣어요.', copy: { label: 'donote 주소', value: location.origin } },
-      secret ? { text: '키 칸에는 이 키를 붙여 넣어요.', copy: { label: '키', value: secret, mono: true } } : { text: '키 칸에는 만들 때 복사한 키를 붙여 넣어요.' },
-      { text: 'claude.ai 에 donote 커넥터를 이미 추가했다면 Claude Code 의 /mcp 에서 claude.ai donote 를 꺼요. 도구가 두 벌 생기지 않고, claude.ai 채팅에서는 그대로 쓸 수 있어요.' },
-      { text: 'Claude Code 를 다시 열고 /mcp 에서 donote 연결을 확인해요. 윈도우는 Git for Windows 가 있어야 기억 알림이 동작해요.' },
+      { text: 'claude.ai 에 커넥터를 추가했다면 Claude Code 에도 자동으로 붙어요. 이 순서는 건너뛰어도 돼요.' },
+      { text: '커넥터 없이 Claude Code 에만 붙이려면 터미널에서 아래 명령을 실행해요.', copy: { label: '연결 명령', value: `claude mcp add --transport http donote ${address} --header "Authorization: Bearer ${secret ?? '<키>'}"`, mono: true } },
+      { text: '명령이 실패할 때 맞는 기억을 알려 주는 기능은 기기마다 깔아요. Claude Code 의 /plugin 에서 아래 마켓을 더하고 pensieve-hooks 를 깔아요. Claude Code 가 먼저 권하기도 해요.', copy: { label: '마켓', value: 'kimhyunsoon/donote', mono: true } },
+      { text: '깔 때 묻는 키 칸에는 Pensieve 를 떠올리기만으로 골라 만든 키를 넣어요. 윈도우는 Git for Windows 가 있어야 동작해요.' },
       firstAsk,
     ];
   });

@@ -249,14 +249,14 @@ AI 는 막힌 순간에 기억을 찾지 않을 때가 많습니다. Claude Code
 - 서버가 안 되거나 2초 안에 답이 없으면 조용히 지나갑니다. 명령 결과와 세션은 바뀌지 않습니다.
 - 읽기 기록에는 명령과 오류 글을 남기지 않고, 쓰임 통계(`pensieve_usage`)의 `hooks` 에 따로 셉니다.
 
-설치는 Claude Code 에서 이 저장소를 마켓으로 더한 뒤 플러그인 하나를 깝니다. donote 도구(MCP)와 훅이 함께 들어옵니다.
+donote 도구는 claude.ai 커넥터로 붙입니다. 계정에 한 번 등록하면 Claude 앱과 모든 기기의 Claude Code 에 붙습니다. 훅은 기기에서 도는 장치라 Claude Code 기기마다 플러그인을 깝니다. 시작 묶음이 Claude Code 의 AI 에게 이 기기에 훅이 없으면 한 번 권하라고 알립니다.
 
 ```sh
 claude plugin marketplace add kimhyunsoon/donote
-claude plugin install donote@donote
+claude plugin install pensieve-hooks@donote
 ```
 
-켤 때 donote 주소와 키를 묻습니다(나중에는 `/plugin configure donote@donote`). 키는 설정의 MCP 연결에서 만들고 Pensieve 를 읽기 이상으로 고릅니다. 그 기기의 Claude Code 에 claude.ai 커넥터로 donote 가 이미 붙어 있으면 `/mcp` 에서 그 커넥터를 끕니다(claude.ai 채팅에서는 그대로 씁니다).
+Claude Code 의 `/plugin` 화면에서도 같은 일을 할 수 있습니다. 켤 때 donote 주소와 키를 묻습니다(나중에는 `/plugin configure pensieve-hooks@donote`). 키는 설정의 MCP 연결에서 Pensieve 를 "떠올리기만"으로 골라 만듭니다. 이 키로는 도구가 보이지 않고 훅만 씁니다.
 
 훅은 sh 와 curl 로 돕니다. 맥과 리눅스는 따로 깔 것이 없고, 윈도우는 Git for Windows 가 있어야 합니다. 없으면 훅만 돌지 않습니다.
 

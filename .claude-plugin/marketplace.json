@@ -6,8 +6,8 @@
   "description": "donote 를 Claude Code 에 붙이는 플러그인",
   "plugins": [
     {
-      "name": "donote",
-      "description": "donote MCP(페이지와 Pensieve)와 Pensieve 떠올리기 훅. donote 도구가 아직 붙지 않은 기기용",
+      "name": "pensieve-hooks",
+      "description": "셸 명령이 실패하면 맞는 Pensieve 기억의 제목을 넣고, 대화가 압축되면 시작 묶음을 다시 싣는 훅. donote 도구는 claude.ai 커넥터로 붙인다",
       "source": "./claude-plugin",
       "userConfig": {
         "url": {
@@ -18,19 +18,10 @@
         },
         "key": {
           "type": "string",
-          "title": "donote MCP 키",
-          "description": "donote 설정의 MCP 연결에서 만든 키. 페이지와 Pensieve 범위를 고른다",
+          "title": "Pensieve 떠올리기 키",
+          "description": "donote 설정의 MCP 연결에서 Pensieve 를 떠올리기만으로 고른 키",
           "required": true,
           "sensitive": true
-        }
-      },
-      "mcpServers": {
-        "donote": {
-          "type": "http",
-          "url": "${user_config.url}/api/mcp",
-          "headers": {
-            "Authorization": "Bearer ${user_config.key}"
-          }
         }
       }
     }
