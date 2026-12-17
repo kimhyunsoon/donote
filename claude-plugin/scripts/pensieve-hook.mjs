@@ -26,6 +26,9 @@ const SECRETS = [
   [/(\w+:\/\/)[^/\s:@]+:[^@\s]+@/g, '$1***@'],
   [/\b([A-Za-z0-9_]*(?:TOKEN|SECRET|PASSWORD|PASSWD|PASS|API_?KEY|PRIVATE_?KEY|ACCESS_?KEY|CREDENTIALS?)[A-Za-z0-9_]*)(\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)/gi, '$1$2***'],
   [/(--?(?:password|passwd|token|secret|api-?key|key)[= ])("[^"]*"|'[^']*'|\S+)/gi, '$1***'],
+  [/((?:^|\s)-u\s*|--user[= ])("[^"]*"|'[^']*'|[^\s:]+:\S+)/g, '$1***'],
+  [/\b((?:X-)?[A-Za-z-]*(?:Api-?Key|Auth[A-Za-z-]*|Token|Secret|Cookie)\s*:\s*)("[^"]*"|'[^']*'|[^\s"']+)/gi, '$1***'],
+  [/(\s-p)(?!\s)("[^"]*"|'[^']*'|\S+)/g, '$1***'],
   [/\b\d{6}-[1-4]\d{6}\b/g, '***'],
   [/[A-Za-z0-9+/_-]{40,}={0,2}/g, '***'],
 ];

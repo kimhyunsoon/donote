@@ -11,8 +11,9 @@ use super::store::RecallDoc;
 
 /// 넣는 기억의 최대 수
 pub const MAX_ITEMS: usize = 5;
-/// 이 수 이하의 기억에만 나오는 낱말을 드문 낱말로 본다
+/// 이 수 이하, 또는 전체의 이 몫 이하의 기억에만 나오는 낱말을 드문 낱말로 본다
 const RARE_DF: usize = 3;
+const RARE_SHARE: f64 = 0.02;
 const CMD_MAX: usize = 4000;
 const OUT_MAX: usize = 8000;
 const CMD_TOKENS: usize = 8;
@@ -353,6 +354,7 @@ pub fn pick<'a>(
             .or_insert_with(|| docs.iter().filter(|d| field(d, w) != (0, 0, 0)).count());
     }
     let idf = |w: &str| ((n + 1.0) / (df[w] as f64 + 0.5)).ln();
+    let rare = RARE_DF.max((n * RARE_SHARE) as usize);
     let mut out = vec![];
     for d in docs {
         if seen.contains(&d.id) || d.keys.iter().any(|k| k == SKIP_KEY) {
@@ -362,7 +364,7 @@ pub fn pick<'a>(
         let mut program = false;
         for w in cmd {
             let (k, t, b) = field(d, w);
-            if k == 4 && df[w.as_str()] <= RARE_DF {
+            if k == 4 && df[w.as_str()] <= rare {
                 program = true;
             }
             score += f64::from(k + t + b) * idf(w);
@@ -376,7 +378,7 @@ pub fn pick<'a>(
             score += f64::from(k + t + b) * idf(w);
             let signature = is_signature(w);
             sig |= signature;
-            if (k > 0 || t > 0) && df[w.as_str()] <= RARE_DF {
+            if (k > 0 || t > 0) && df[w.as_str()] <= rare {
                 strong += 1;
                 strong_sig |= signature;
             }
