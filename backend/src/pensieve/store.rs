@@ -178,13 +178,10 @@ pub(super) fn owned(a: &str, n: u8) -> String {
     )
 }
 
-/// 계정 `?n` 에게 보이는 기억의 조건: 그 계정의 기억과, 전체 기억 가운데 그 계정이 끄지 않은 것.
+/// 계정 `?n` 에게 보이는 기억의 조건: 그 계정의 기억과 전체 기억.
 /// `a` 는 pv_entries 의 별칭이다. 이 조각을 넣는 질의는 자리 표시를 모두 번호(`?1`)로 쓴다
 fn visible(a: &str, n: u8) -> String {
-    format!(
-        "({a}.user_id = ?{n} OR ({a}.layer = '{LAYER_ALL}' AND NOT EXISTS \
-         (SELECT 1 FROM pv_off o WHERE o.user_id = ?{n} AND o.entry_id = {a}.id)))"
-    )
+    format!("({a}.user_id = ?{n} OR {a}.layer = '{LAYER_ALL}')")
 }
 
 /// 보이는 기억 하나
@@ -230,6 +227,8 @@ pub const PROPOSAL_PENDING: &str = "pending";
 pub const PROPOSAL_APPROVED: &str = "approved";
 pub const PROPOSAL_REJECTED: &str = "rejected";
 pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
+/// 오너가 아닌 계정이 전체 기억을 내리자고 한 제안
+const ACTION_RETIRE: &str = "retire";
 /// 제안 알림 줄의 글자 수
 const NOTICE_LINE: usize = 200;
 
@@ -1033,23 +1032,23 @@ fn all_only(c: &Connection, who: Who, args: &Value, this: &str) -> Result<()> {
     Ok(())
 }
 
-/// 오너가 아닌 계정의 전체 기억 내리기는 그 계정에서 끄기 제안이 된다
-fn propose_off(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Value> {
+/// 오너가 아닌 계정의 전체 기억 내리기는 내리기 제안이 된다. 승인되면 모든 계정에서 내려진다
+fn propose_retire(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<Value> {
     let id = s(row, "id");
     if !current(row) {
         return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
     }
     if let Some(p) = db::get(
         c,
-        "SELECT id FROM pv_proposals WHERE user_id = ? AND entry_id = ? AND action = 'off' AND status = ?",
-        params![who.user, id, PROPOSAL_PENDING],
+        "SELECT id FROM pv_proposals WHERE user_id = ? AND entry_id = ? AND action = ? AND status = ?",
+        params![who.user, id, ACTION_RETIRE, PROPOSAL_PENDING],
     )? {
-        return proposed(c, s(&p, "id"), "off", true);
+        return proposed(c, s(&p, "id"), ACTION_RETIRE, true);
     }
-    // 끄기는 대상과 이유만 남긴다. 이유는 retire 에서 검사했다
+    // 내리기는 대상과 이유만 남긴다. 이유는 retire 에서 검사했다
     let kept = json!({ "id": id, "reason": args.get("reason") });
-    let pid = new_proposal(c, who, "off", Some(id), Some(rev_of(row)), &kept)?;
-    let mut out = proposed(c, &pid, "off", false)?;
+    let pid = new_proposal(c, who, ACTION_RETIRE, Some(id), Some(rev_of(row)), &kept)?;
+    let mut out = proposed(c, &pid, ACTION_RETIRE, false)?;
     if args.get("superseded_by").is_some_and(|v| !v.is_null()) {
         out["note"] = json!(format!(
             "{} superseded_by 는 전체 기억에 쓰지 않아요. 대체 관계는 만들지 않았어요",
@@ -1119,6 +1118,7 @@ fn action_label(action: &str) -> &'static str {
     match action {
         "create" => "덧붙이기",
         "update" => "고치기",
+        ACTION_RETIRE => "내리기",
         _ => "끄기",
     }
 }
@@ -1172,9 +1172,9 @@ fn proposed(c: &Connection, pid: &str, action: &str, again: bool) -> Result<Valu
         1 => format!("{} 계정이", names[0]),
         _ => format!("오너 계정({}) 가운데 하나가", names.join(", ")),
     };
-    let mut note = if action == "off" {
+    let mut note = if action == ACTION_RETIRE {
         format!(
-            "전체 기억이라 이 계정에서 끄기 제안으로 올렸어요. {name} 승인하면 이 계정에서만 빠지고 다른 계정에는 그대로 보여요"
+            "전체 기억이라 내리기 제안으로 올렸어요. {name} 승인하면 모든 계정에서 내려져요. 승인 전에는 아무것도 바뀌지 않아요"
         )
     } else {
         format!(
@@ -1182,7 +1182,7 @@ fn proposed(c: &Connection, pid: &str, action: &str, again: bool) -> Result<Valu
         )
     };
     if again {
-        note = format!("같은 끄기 제안이 이미 기다리고 있어요. {note}");
+        note = format!("같은 내리기 제안이 이미 기다리고 있어요. {note}");
     }
     Ok(json!({
         "proposal": pid,
@@ -1298,16 +1298,21 @@ pub fn approve(
             }
             Some(id)
         }
-        _ => {
+        ACTION_RETIRE => {
             let id = s(&p, "entry_id");
-            need_own(&tx, user, id)?;
-            db::run(
-                &tx,
-                "INSERT INTO pv_off (user_id, entry_id, proposal, at) VALUES (?, ?, ?, ?) \
-                 ON CONFLICT (user_id, entry_id) DO NOTHING",
-                params![by, id, pid, now()],
-            )?;
-            None
+            let row = need_own(&tx, user, id)?;
+            // 내린 이력은 제안한 계정의 것으로 남긴다
+            let proposer = Who {
+                user: by,
+                key: None,
+            };
+            retire_in(&tx, proposer, user, &row, None, Some(&reason))?;
+            Some(id.to_string())
+        }
+        other => {
+            return Err(bad(format!(
+                "{other} 제안은 승인할 수 없어요. 반려해 주세요"
+            )));
         }
     };
     // 다른 주인이 먼저 정했으면 바꾼 것을 모두 되돌린다
@@ -1635,7 +1640,7 @@ pub fn screen_proposal(
         params![user, s(&p, "entry_id")],
     )?;
     let payload = parsed(&p, "payload");
-    let fields = if action == "off" {
+    let fields = if action != "create" && action != "update" {
         vec![]
     } else {
         proposal_fields(c, user, &payload, row.as_ref())?
@@ -1649,11 +1654,11 @@ pub fn screen_proposal(
     let base_rev = db::int(&p, "base_rev");
     let now_rev = row.as_ref().map(rev_of);
     let current = match &row {
-        Some(r) => Some((sheet(c, user, r, today)?, scope_of(c, user, r, owner)?)),
+        Some(r) => Some((sheet(c, user, r, today)?, scope_of(c, user, r)?)),
         None => None,
     };
-    let after = if open && action != "off" {
-        tried(c, user, owner, action, &payload, row.as_ref(), today)?
+    let after = if open && (action == "create" || action == "update") {
+        tried(c, user, action, &payload, row.as_ref(), today)?
     } else {
         None
     };
@@ -1694,8 +1699,8 @@ fn sheet(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value
     Ok(v)
 }
 
-/// 기억이 걸리는 범위: 계층, 안의 규칙인지, applies_to 프로젝트, 끈 계정 수(오너에게만)
-fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> {
+/// 기억이 걸리는 범위: 계층, 안의 규칙인지, applies_to 프로젝트
+fn scope_of(c: &Connection, user: i64, row: &Row) -> Result<Value> {
     let projects = db::all(
         c,
         &format!(
@@ -1705,23 +1710,11 @@ fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> 
         ),
         params![s(row, "id"), user],
     )?;
-    let off = if owner {
-        db::get(
-            c,
-            "SELECT COUNT(*) AS n FROM pv_off WHERE entry_id = ?",
-            params![s(row, "id")],
-        )?
-        .and_then(|r| db::int(&r, "n"))
-        .unwrap_or(0)
-    } else {
-        0
-    };
     Ok(json!({
         "layer": layer(row),
         "kind": s(row, "kind"),
         "house": is_house(row),
         "projects": projects.into_iter().map(Value::Object).collect::<Vec<_>>(),
-        "off": off,
     }))
 }
 
@@ -1730,7 +1723,6 @@ fn scope_of(c: &Connection, user: i64, row: &Row, owner: bool) -> Result<Value> 
 fn tried(
     c: &Connection,
     user: i64,
-    owner: bool,
     action: &str,
     payload: &Value,
     row: Option<&Row>,
@@ -1766,7 +1758,7 @@ fn tried(
             } else {
                 vec![]
             };
-            Some((v, scope_of(&tx, user, &r, owner)?, near))
+            Some((v, scope_of(&tx, user, &r)?, near))
         }
         Err(Error::Db(e)) => return Err(Error::Db(e)),
         Err(_) => None,
@@ -2367,6 +2359,56 @@ fn prefix(e: Error, at: &str) -> Error {
     }
 }
 
+/// 오너 `owner` 가 기억 `row` 를 내린다. 이력과 대체 관계는 `who` 의 것으로 남는다. 새 rev 를 돌려준다
+fn retire_in(
+    tx: &Connection,
+    who: Who,
+    owner: i64,
+    row: &Row,
+    by: Option<&str>,
+    reason: Option<&str>,
+) -> Result<i64> {
+    let id = s(row, "id");
+    if !current(row) {
+        return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
+    }
+    let next = if by.is_some() { SUPERSEDED } else { RETIRED };
+    if let Some(by) = by {
+        let other = need_own(tx, owner, by)?;
+        if by == id {
+            return Err(bad("superseded_by 에 자기 자신을 적을 수 없어요"));
+        }
+        if !current(&other) {
+            return Err(bad(format!("{by} 는 내린 기억이라 대체할 수 없어요")));
+        }
+        if s(&other, "kind") != s(row, "kind") {
+            return Err(bad(format!(
+                "대체는 같은 종류끼리만 해요({} 와 {}). 다른 종류면 superseded_by 없이 내려 주세요",
+                s(&other, "kind"),
+                s(row, "kind")
+            )));
+        }
+    }
+    let rev = rev_of(row) + 1;
+    db::run(
+        tx,
+        "UPDATE pv_entries SET status = ?, rev = ?, updated_at = ? WHERE id = ?",
+        params![next, rev, now(), id],
+    )?;
+    let action = if by.is_some() { "supersede" } else { "retire" };
+    history_add(tx, who, id, rev, action, Some(raw(row)), reason)?;
+    if let Some(by) = by {
+        let sp = Spec {
+            src: by.to_string(),
+            dst: id.to_string(),
+            rel: "supersedes".into(),
+            props: Map::new(),
+        };
+        insert_link(tx, who, &sp, reason)?;
+    }
+    Ok(rev)
+}
+
 /// 내리기. `superseded_by` 가 있으면 그것이 이것을 대체한다
 pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
@@ -2378,55 +2420,11 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     };
     let seen = need(c, who.user, &id)?;
     if owner_of(&seen) != who.user {
-        return propose_off(c, who, &seen, args);
+        return propose_retire(c, who, &seen, args);
     }
     let tx = c.unchecked_transaction()?;
     let row = need_own(&tx, who.user, &id)?;
-    if !current(&row) {
-        return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
-    }
-    let next = if by.is_some() { SUPERSEDED } else { RETIRED };
-    if let Some(by) = &by {
-        let other = need_own(&tx, who.user, by)?;
-        if *by == id {
-            return Err(bad("superseded_by 에 자기 자신을 적을 수 없어요"));
-        }
-        if !current(&other) {
-            return Err(bad(format!("{by} 는 내린 기억이라 대체할 수 없어요")));
-        }
-        if s(&other, "kind") != s(&row, "kind") {
-            return Err(bad(format!(
-                "대체는 같은 종류끼리만 해요({} 와 {}). 다른 종류면 superseded_by 없이 내려 주세요",
-                s(&other, "kind"),
-                s(&row, "kind")
-            )));
-        }
-    }
-    let rev = rev_of(&row) + 1;
-    db::run(
-        &tx,
-        "UPDATE pv_entries SET status = ?, rev = ?, updated_at = ? WHERE id = ?",
-        params![next, rev, now(), &id],
-    )?;
-    let action = if by.is_some() { "supersede" } else { "retire" };
-    history_add(
-        &tx,
-        who,
-        &id,
-        rev,
-        action,
-        Some(raw(&row)),
-        reason.as_deref(),
-    )?;
-    if let Some(by) = &by {
-        let sp = Spec {
-            src: by.clone(),
-            dst: id.clone(),
-            rel: "supersedes".into(),
-            props: Map::new(),
-        };
-        insert_link(&tx, who, &sp, reason.as_deref())?;
-    }
+    let rev = retire_in(&tx, who, who.user, &row, by.as_deref(), reason.as_deref())?;
     tx.commit()?;
     let row = need_own(c, who.user, &id)?;
     let mut changed = vec![id.clone()];
@@ -2928,7 +2926,7 @@ fn merge(list: &mut Vec<Value>, mut b: Value, rel: &str) {
 }
 
 /// 이 페이지를 가리키는 보이는 기억. 본문의 페이지 참조(`body`)와 출처(`source`)를 본다.
-/// 보관하거나 대체된 것과 이 계정이 끈 전체 기억은 빠진다. 종류 순서, 제목 순이다
+/// 보관하거나 대체된 것은 빠진다. 종류 순서, 제목 순이다
 pub fn pointing_to(c: &Connection, user: i64, page: &str, today: NaiveDate) -> Result<Vec<Value>> {
     let quoted = format!("\"{page}\"");
     let rows = db::all(
@@ -3104,31 +3102,7 @@ pub fn screen_list(
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
     let rows = entries_of_user(c, user)?;
-    let off_rows = db::all(
-        c,
-        &format!(
-            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id \
-             WHERE o.user_id = ?1 AND e.layer = '{LAYER_ALL}' ORDER BY e.title, e.id"
-        ),
-        params![user],
-    )?;
-    let stored = rows.len() + off_rows.len();
-    // 끈 전체 기억은 보관에서만 보인다
-    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
-    let off: Vec<Value> = off_rows
-        .iter()
-        .filter(|_| which == "retired")
-        .filter(|r| kind.is_none_or(|k| s(r, "kind") == k))
-        .filter(|r| {
-            let title = s(r, "title").to_lowercase();
-            words.iter().all(|w| title.contains(w.as_str()))
-        })
-        .map(|r| {
-            let mut v = summary(r, today);
-            v["off"] = json!(true);
-            v
-        })
-        .collect();
+    let stored = rows.len();
     for row in rows {
         let st = status(&row, today);
         if st != VALID && st != super::OVERDUE {
@@ -3143,27 +3117,10 @@ pub fn screen_list(
     }
     Ok(json!({
         "results": results,
-        "off": off,
         "counts": counts,
         "overdue": overdue,
         "stored": stored,
     }))
-}
-
-/// 화면이 여는 기억: 보이는 기억과, 이 계정이 끈 전체 기억(꺼짐으로 보인다)
-fn screen_row(c: &Connection, user: i64, id: &str) -> Result<Option<(Row, bool)>> {
-    if let Some(r) = entry_row(c, user, id)? {
-        return Ok(Some((r, false)));
-    }
-    Ok(db::get(
-        c,
-        &format!(
-            "SELECT {E_ALL2}, ?2 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id AND o.user_id = ?2 \
-             WHERE e.id = ?1 AND e.layer = '{LAYER_ALL}'"
-        ),
-        params![id, user],
-    )?
-    .map(|r| (r, true)))
 }
 
 /// 화면이 그리는 본문. 토글과 목록의 키로 블럭 id 를 남긴다
@@ -3193,7 +3150,7 @@ pub fn screen_entry(
     id: &str,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some((row, off)) = screen_row(c, user, id)? else {
+    let Some(row) = entry_row(c, user, id)? else {
         return Ok(None);
     };
     let mut v = view(c, user, &row, today)?;
@@ -3202,9 +3159,6 @@ pub fn screen_entry(
     }
     screen_body(c, user, &mut v, &row, today)?;
     v["mine"] = json!(owner_of(&row) == user);
-    if off {
-        v["off"] = json!(true);
-    }
     Ok(Some(v))
 }
 
@@ -3213,7 +3167,7 @@ const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
 
 /// 화면의 이력 전체. 최근 것이 먼저다
 pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
-    if screen_row(c, user, id)?.is_none() {
+    if entry_row(c, user, id)?.is_none() {
         return Ok(None);
     }
     let rows = db::all(
@@ -3275,7 +3229,7 @@ pub fn screen_at(
     rev: i64,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some((row, _)) = screen_row(c, user, id)? else {
+    let Some(row) = entry_row(c, user, id)? else {
         return Ok(None);
     };
     let then = if rev == rev_of(&row) {
@@ -4165,7 +4119,7 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
     let lines = |rows: Vec<Value>| -> String { rows.iter().map(|r| format!("{r}\n")).collect() };
     let users = db::all(
         c,
-        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup UNION SELECT user_id FROM pv_off UNION SELECT user_id FROM pv_proposals) WHERE user_id IS NOT NULL ORDER BY user_id",
+        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup UNION SELECT user_id FROM pv_proposals) WHERE user_id IS NOT NULL ORDER BY user_id",
         params![],
     )?;
     for u in users {
@@ -4196,11 +4150,6 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
             "SELECT state, at FROM pv_setup WHERE user_id = ?",
             params![user],
         )?;
-        let off = db::all(
-            c,
-            "SELECT entry_id, proposal, at FROM pv_off WHERE user_id = ? ORDER BY entry_id",
-            params![user],
-        )?;
         let proposals = db::all(
             c,
             "SELECT * FROM pv_proposals WHERE user_id = ? ORDER BY created_at, id",
@@ -4212,7 +4161,6 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
             ("history", history.into_iter().map(history_line).collect()),
             ("cursors", cursors.into_iter().map(Value::Object).collect()),
             ("setup", setup.into_iter().map(Value::Object).collect()),
-            ("off", off.into_iter().map(Value::Object).collect()),
             (
                 "proposals",
                 proposals

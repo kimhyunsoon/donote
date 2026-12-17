@@ -239,20 +239,11 @@ async fn pensieve_layer() {
     }
     assert!(!global(a).contains(&bob_own) && !global(a).contains(&boss_own));
 
-    // 끈 전체 규칙은 그 계정에서만 빠진다
-    db::run(
-        &db::conn(),
-        "INSERT INTO pv_off (user_id, entry_id, proposal, at) VALUES (?, ?, 'p_test', '2026-12-14 10:00')",
-        params![a, &all_global],
-    )
-    .unwrap();
-    assert!(!ids(&seen(a, "계층시험")).contains(&all_global.as_str()));
-    assert!(!can_get(a, &all_global));
-    assert!(!global(a).contains(&all_global));
-    assert!(ids(&seen(b, "계층시험")).contains(&all_global.as_str()));
-    assert!(ids(&seen(boss, "계층시험")).contains(&all_global.as_str()));
-    assert!(global(b).contains(&all_global));
-    assert!(house(a).contains(&all_house));
+    // 계층 기억은 계정마다 끄지 않는다
+    assert!(
+        db::columns(&db::conn(), "pv_off").unwrap().is_empty(),
+        "pv_off 표가 남음"
+    );
 
     // 오너는 props.layer all 로 전체 기억을 바로 쓴다. 규칙은 1년 기한이고 props 에 layer 는 남지 않는다
     let mut args = rule_args("계층시험 오너가 바로 쓴 전체 규칙", kw.clone());
@@ -448,7 +439,7 @@ async fn pensieve_layer() {
     assert_eq!(proposal(&p_withdraw).0, "withdrawn");
     assert_eq!(entry(&all_house).0, 3);
 
-    // 다른 계정의 내리기는 그 계정에서 끄기 제안이 된다. 같은 제안은 하나만 기다린다
+    // 다른 계정의 내리기는 내리기 제안이 된다. 같은 제안은 하나만 기다린다
     let v = ok(store::retire(
         &db::conn(),
         who(b),
@@ -456,7 +447,8 @@ async fn pensieve_layer() {
         today(),
     ));
     let p_off = v["proposal"].as_str().unwrap().to_string();
-    assert_eq!(v["action"], "off");
+    assert_eq!(v["action"], "retire");
+    assert_eq!(entry(&direct).1, "valid");
     assert!(
         v["note"]
             .as_str()
@@ -491,10 +483,47 @@ async fn pensieve_layer() {
     assert_eq!(v["proposal"], p_off.as_str());
     assert!(v["note"].as_str().unwrap().contains("이미 기다리고"), "{v}");
     assert!(can_get(b, &direct));
-    ok(store::approve(&db::conn(), boss, &p_off, None, today()));
-    assert!(!can_get(b, &direct));
-    assert!(can_get(a, &direct) && can_get(boss, &direct));
-    assert_eq!(entry(&direct).1, "valid");
+    let v = ok(store::approve(&db::conn(), boss, &p_off, None, today()));
+    assert_eq!(v["id"], direct.as_str());
+    // 승인하면 모든 계정에서 내려지고, 이력은 제안한 계정의 것으로 남는다
+    assert_eq!(entry(&direct).1, "retired");
+    for u in [a, b, boss] {
+        assert!(!ids(&seen(u, "계층시험")).contains(&direct.as_str()), "{u}");
+    }
+    let h = db::get(
+        &db::conn(),
+        "SELECT action, by_id, user_id, reason FROM pv_history WHERE entry_id = ? ORDER BY id DESC LIMIT 1",
+        params![&direct],
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(db::text(&h, "action"), Some("retire"));
+    assert_eq!(db::int(&h, "by_id"), Some(b));
+    assert_eq!(db::int(&h, "user_id"), None);
+    assert!(
+        db::text(&h, "reason")
+            .unwrap()
+            .starts_with(&format!("제안 {p_off}("))
+    );
+    // 이미 내린 기억의 내리기 제안은 승인할 수 없다
+    let v = ok(store::retire(
+        &db::conn(),
+        who(b),
+        &json!({ "id": all_global, "reason": "시험" }),
+        today(),
+    ));
+    let p_late = v["proposal"].as_str().unwrap().to_string();
+    let v = ok(store::retire(
+        &db::conn(),
+        who(a),
+        &json!({ "id": all_global, "reason": "시험" }),
+        today(),
+    ));
+    let p_late2 = v["proposal"].as_str().unwrap().to_string();
+    ok(store::approve(&db::conn(), boss, &p_late, None, today()));
+    let e = refused(store::approve(&db::conn(), boss, &p_late2, None, today()));
+    assert!(e.contains("이미 내린 기억"), "{e}");
+    assert_eq!(proposal(&p_late2).0, "pending");
 
     // 관계: 개인에서 전체로는 누구나, 전체에서 나가는 것은 오너만. 기한과 지우기는 오너만
     let v = ok(store::link(
@@ -546,12 +575,12 @@ async fn pensieve_layer() {
     ));
     assert!(e.contains("오너 계정만 지울"), "{e}");
 
-    // 백업에 끈 목록과 제안이 제안한 계정 폴더로 나간다
+    // 백업에 제안이 제안한 계정 폴더로 나간다. 끈 목록은 없다
     let files = store::export(&db::conn()).ok().unwrap();
     let dir_b = format!("u{b}");
-    assert!(files[&format!("{dir_b}/off.jsonl")].contains(&direct));
+    assert!(!files.keys().any(|k| k.ends_with("/off.jsonl")));
     let props = &files[&format!("{dir_b}/proposals.jsonl")];
-    assert_eq!(props.lines().count(), 6, "{props}");
+    assert_eq!(props.lines().count(), 7, "{props}");
 
     start_bundle(boss, &all_house);
     let _ = std::fs::remove_dir_all(&dir);
@@ -570,7 +599,7 @@ fn line_of<'a>(text: &'a str, id: &str) -> Option<&'a str> {
     text.lines().find(|l| l.contains(&format!("({id})")))
 }
 
-/// 오너, 다른 계정, 끈 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
+/// 오너, 다른 계정, 처음 설정을 한 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
 fn start_bundle(boss: i64, all_house: &str) {
     let carol = user("carol");
     let dan = user("dan");
@@ -581,12 +610,6 @@ fn start_bundle(boss: i64, all_house: &str) {
         &db::conn(),
         "UPDATE pv_entries SET review_due = '2020-01-01' WHERE id = ?",
         params![&late],
-    )
-    .unwrap();
-    db::run(
-        &db::conn(),
-        "INSERT INTO pv_off (user_id, entry_id, proposal, at) VALUES (?, ?, 'p_test2', '2026-12-14 10:00')",
-        params![dan, &late],
     )
     .unwrap();
     ok(store::setup(
@@ -619,7 +642,7 @@ fn start_bundle(boss: i64, all_house: &str) {
         "{lc}"
     );
     assert!(!tc.contains("기한 지난 기억"), "{tc}");
-    assert!(line_of(&td, &late).is_none(), "끈 계정에는 없다: {td}");
+    assert!(line_of(&td, &late).is_some(), "계정마다 끄지 않는다: {td}");
     // 찾기, get 도 같다
     let st = |u: i64| {
         ok(store::get(
@@ -650,18 +673,13 @@ fn start_bundle(boss: i64, all_house: &str) {
     assert!(store::setup_pending(&db::conn(), carol).ok().unwrap());
     assert!(!store::setup_pending(&db::conn(), dan).ok().unwrap());
 
-    // 같은 주제를 개인으로 쓰면 전체에 이미 있다고 알린다. 끈 계정에는 알리지 않는다
+    // 같은 주제를 개인으로 쓰면 전체에 이미 있다고 알린다
     let similar = rule_args("묶음시험 기한 지난 전체 규칙 개인판", kw.clone());
     let v = ok(store::write(&db::conn(), who(carol), &similar, today()));
     let note = v["all_note"].as_str().expect("all_note");
     assert!(
         note.starts_with("전체에 이미 있어요") && note.contains(&late),
         "{note}"
-    );
-    let v = ok(store::write(&db::conn(), who(dan), &similar, today()));
-    assert!(
-        !v.to_string().contains(&late),
-        "끈 전체 기억은 알리지 않는다: {v}"
     );
 
     // 개인 안의 규칙은 표시 없이 실리고, 그 계정은 처음 설정 제안을 받지 않는다

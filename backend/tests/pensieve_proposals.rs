@@ -310,7 +310,7 @@ async fn pensieve_proposals() {
     assert_eq!(v["after"]["title"], "제안화면 고친 제목");
     assert!(v["after"]["keys"].to_string().contains("먼저"));
     assert_eq!(v["after"]["id"], made.as_str());
-    assert_eq!(v["current_scope"]["off"], 0);
+    assert_eq!(v["current_scope"]["off"], Value::Null);
     let links = v["fields"]
         .as_array()
         .unwrap()
@@ -417,44 +417,40 @@ async fn pensieve_proposals() {
     let (_, v) = get(&app, &boss, "/api/pensieve/proposals").await;
     assert_eq!(v["pending"], 0);
 
-    // 끄기: 승인되면 그 계정의 보관에 꺼짐으로 보이고, 열어 볼 수 있다
-    let off = ok(store::retire(
+    // 내리기 제안: 승인하면 모든 계정에서 내려지고 보관에서 열어 볼 수 있다
+    let pid = ok(store::retire(
         &db::conn(),
         who(alice_id),
-        &json!({ "id": made, "reason": "이 계정에는 맞지 않음" }),
+        &json!({ "id": made, "reason": "더는 맞지 않음" }),
         today(),
     ))["proposal"]
         .as_str()
         .unwrap()
         .to_string();
-    let path = format!("/api/pensieve/proposals/{off}");
+    let path = format!("/api/pensieve/proposals/{pid}");
     let (_, v) = get(&app, &boss, &path).await;
-    assert_eq!(v["action"], "off");
+    assert_eq!(v["action"], "retire");
     assert_eq!(v["fields"], json!([]));
+    assert_eq!(v["after"], Value::Null);
+    assert_eq!(v["can_approve"], true);
     assert_eq!(v["entry"]["title"], "제안화면 고친 제목");
     assert!(v["entry"]["text"].as_str().unwrap().contains("본문"));
-    let (status, _) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
-    assert_eq!(status, 200);
-    let (_, v) = get(&app, &alice, "/api/pensieve").await;
-    assert!(!v.to_string().contains(&made), "꺼진 것은 목록에 없다");
-    assert_eq!(v["off"], json!([]));
-    let (_, v) = get(&app, &alice, "/api/pensieve?retired=1").await;
-    assert_eq!(v["off"][0]["id"], made.as_str());
-    assert_eq!(v["off"][0]["off"], true);
-    let (_, v) = get(&app, &alice, "/api/pensieve?retired=1&q=없는낱말").await;
-    assert_eq!(v["off"], json!([]));
-    let (status, v) = get(&app, &alice, &format!("/api/pensieve/{made}")).await;
-    assert_eq!(status, 200);
-    assert_eq!(v["off"], true);
-    assert_eq!(
-        get(&app, &alice, &format!("/api/pensieve/{made}/history"))
-            .await
-            .0,
-        200
-    );
-    assert_eq!(
-        get(&app, &bob, &format!("/api/pensieve/{made}")).await.1["off"],
-        Value::Null
-    );
+    let (status, v) = post(&app, &boss, &format!("{path}/approve"), json!({})).await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(v["id"], made.as_str());
+    for who in [&alice, &bob, &boss] {
+        let (_, v) = get(&app, who, "/api/pensieve").await;
+        assert!(!v.to_string().contains(&made), "내린 것은 목록에 없다");
+        assert_eq!(v["off"], Value::Null);
+        let (_, v) = get(&app, who, "/api/pensieve?retired=1").await;
+        assert!(v["results"].to_string().contains(&made), "보관에 있다: {v}");
+        let (status, v) = get(&app, who, &format!("/api/pensieve/{made}")).await;
+        assert_eq!(status, 200);
+        assert_eq!(v["status"], "retired");
+        assert_eq!(v["off"], Value::Null);
+    }
+    let (_, v) = get(&app, &boss, &path).await;
+    assert_eq!(v["status"], "approved");
+    assert_eq!(v["result_id"], made.as_str());
     let _ = std::fs::remove_dir_all(&dir);
 }

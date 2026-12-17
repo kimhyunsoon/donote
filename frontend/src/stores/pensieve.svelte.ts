@@ -24,8 +24,6 @@ class Pensieve {
   /** 기한 지난 것만 */
   due = $state(false);
   list = $state.raw<MemorySummary[]>([]);
-  /** 이 계정에서 끈 전체 기억. 보관에서만 채운다 */
-  off = $state.raw<MemorySummary[]>([]);
   /** 기한 지난 기억. 보관에서만 채운다(현재에도 함께 보인다) */
   late = $state.raw<MemorySummary[]>([]);
   listState = $state<State>('idle');
@@ -95,7 +93,6 @@ class Pensieve {
       if (seq !== this.#listSeq) return;
       this.list = got.results;
       this.late = lateGot?.results ?? [];
-      this.off = got.off;
       this.counts = got.counts;
       this.overdue = got.overdue;
       this.stored = got.stored;
@@ -272,7 +269,6 @@ class Pensieve {
     this.stored = 0;
     this.known = false;
     this.list = [];
-    this.off = [];
     this.late = [];
     this.listState = 'idle';
     this.#proposalsSeq += 1;

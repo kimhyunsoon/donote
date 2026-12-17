@@ -98,8 +98,6 @@ export interface MemorySummary extends MemoryName {
   updated_at: string;
   security?: boolean;
   snippet?: string;
-  /** 이 계정에서 끈 전체 기억 */
-  off?: boolean;
 }
 
 export interface Source {
@@ -129,7 +127,6 @@ export interface Memory extends Omit<MemorySummary, 'subtype' | 'security' | 'sn
   superseded_by?: string;
   /** 이 계정이 오너라 AI 가 바로 고칠 수 있다 */
   mine: boolean;
-  off?: boolean;
 }
 
 export interface HistoryLine {
@@ -144,18 +141,17 @@ export interface HistoryLine {
 
 export interface MemoryList {
   results: MemorySummary[];
-  /** 이 계정에서 끈 전체 기억. 보관에서만 온다 */
-  off: MemorySummary[];
   counts: Record<MemoryKind, number>;
   overdue: number;
   /** 내린 것과 대체된 것까지 센 기억 */
   stored: number;
 }
 
-export type ProposalAction = 'create' | 'update' | 'off';
+/** off 는 계정마다 끄던 옛 제안이라 지난 제안에만 있다 */
+export type ProposalAction = 'create' | 'update' | 'retire' | 'off';
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
-export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', off: '끄기' };
+export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', retire: '내리기', off: '끄기' };
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려', withdrawn: '철회됨' };
 
 /** 제안이 바꾸는 칸의 이름 */
@@ -209,13 +205,11 @@ export interface Scope {
   house: boolean;
   /** applies_to 로 이 프로젝트에만 걸린다 */
   projects: { id: string; title: string }[];
-  /** 끈 계정 수. 오너에게만 센다 */
-  off: number;
 }
 
 /** 범위를 화면 글 한 문장으로 */
 export function scopeText(s: Scope): string {
-  const who = s.layer !== 'all' ? '이 계정' : s.off > 0 ? `끈 계정 ${s.off}개를 빼고 모든 계정` : '모든 계정';
+  const who = s.layer !== 'all' ? '이 계정' : '모든 계정';
   if (s.house) return `${who}의 Pensieve 사용에 적용돼요. 모든 세션에 본문까지 실려요.`;
   if (s.projects.length > 0) return `${who}의 프로젝트 ${s.projects.map((p) => p.title).join(', ')} 작업에 적용돼요.`;
   if (s.kind === 'rule') return `${who}의 모든 작업에 적용돼요. 모든 세션에 실려요.`;
@@ -223,7 +217,7 @@ export function scopeText(s: Scope): string {
 }
 
 /** 제안 화면이 그리는 기억 한 장. 덧붙이기를 미리 본 것은 id 가 없다 */
-export type MemorySheetData = Omit<Memory, 'mine' | 'off' | 'id'> & { id: string | null };
+export type MemorySheetData = Omit<Memory, 'mine' | 'id'> & { id: string | null };
 
 export interface Proposal extends Omit<ProposalSummary, 'title'> {
   reason: string | null;

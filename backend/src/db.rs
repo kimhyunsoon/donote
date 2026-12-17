@@ -157,6 +157,16 @@ pub fn migrate() -> Result<()> {
             "ALTER TABLE pv_proposals ADD COLUMN decided_by INTEGER REFERENCES users(id) ON DELETE SET NULL",
         )?;
     }
+    // 계층 기억은 계정마다 끄지 않는다. 아직 정하지 않은 끄기 제안은 내리기 제안으로 둔다
+    if !db::columns(&c, "pv_off")?.is_empty() {
+        db::exec(
+            &c,
+            "BEGIN; \
+             UPDATE pv_proposals SET action = 'retire' WHERE action = 'off' AND status IN ('pending', 'rejected'); \
+             DROP TABLE pv_off; \
+             COMMIT",
+        )?;
+    }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
     // 옛 종류 alert 는 chore 로 둔다. 이력의 옛 줄도 같은 종류로 맞춘다
     db::exec(

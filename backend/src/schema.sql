@@ -198,16 +198,7 @@ BEGIN
   SELECT RAISE(ABORT, 'pensieve 계층의 마지막 주인');
 END;
 
--- 계정이 끈 전체 기억(승인된 것만). 그 계정의 읽기에서 빠진다
-CREATE TABLE IF NOT EXISTS pv_off (
-  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  entry_id TEXT NOT NULL REFERENCES pv_entries(id) ON DELETE CASCADE,
-  proposal TEXT NOT NULL,                 -- 승인된 제안 id
-  at       TEXT NOT NULL,                 -- 한국 시각
-  PRIMARY KEY (user_id, entry_id)
-);
-
--- 주인이 아닌 계정이 계층 기억에 낸 덧붙이기, 고치기, 끄기. 주인이 승인하거나 반려한다
+-- 주인이 아닌 계정이 계층 기억에 낸 덧붙이기, 고치기, 내리기. 주인이 승인하거나 반려한다
 CREATE TABLE IF NOT EXISTS pv_proposals (
   id           TEXT PRIMARY KEY,          -- p_ + 영숫자
   layer        TEXT NOT NULL,             -- all

@@ -80,7 +80,7 @@
       {:else if p.status === 'withdrawn'}
         <p class="banner">요청한 계정이 거둔 제안이에요.</p>
       {/if}
-      {#if p.can_approve && p.action !== 'off' && !p.after}
+      {#if p.can_approve && (p.action === 'create' || p.action === 'update') && !p.after}
         <p class="banner warn">지금은 이 제안을 반영할 수 없어요. 대상 기억이 보관됐거나 내용이 맞지 않아요.</p>
       {/if}
 
@@ -95,7 +95,9 @@
       </dl>
 
       <h2 class="disp">적용 범위</h2>
-      {#if p.action === 'off'}
+      {#if p.action === 'retire'}
+        <p class="scope">승인하면 모든 계정에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
+      {:else if p.action === 'off'}
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
         <p class="scope">{scopeText(p.after_scope)}</p>
@@ -122,8 +124,8 @@
             {/each}
           </ul>
         {/if}
-      {:else if p.action === 'off'}
-        {#if p.current}<div class="cards">{@render card('끌 규칙', p.current, false)}</div>{/if}
+      {:else if p.action === 'retire' || p.action === 'off'}
+        {#if p.current}<div class="cards">{@render card(p.action === 'retire' ? '내릴 규칙' : '끌 규칙', p.current, false)}</div>{/if}
       {:else if p.after && p.current}
         <div class="cards compare">
           {@render card('지금 규칙', p.current, false)}
@@ -146,7 +148,7 @@
         <div class="acts">
           {#if p.can_withdraw}<Button disabled={busy} onclick={() => void run('withdraw')}>제안 거두기</Button>{/if}
           {#if p.can_reject}<Button onclick={() => (rejecting = true)}>반려</Button>{/if}
-          {#if p.can_approve}<Button variant="primary" disabled={busy || (p.action !== 'off' && !p.after)} onclick={approve}>{p.status === 'rejected' ? '다시 승인' : '승인'}</Button>{/if}
+          {#if p.can_approve}<Button variant="primary" disabled={busy || ((p.action === 'create' || p.action === 'update') && !p.after)} onclick={approve}>{p.status === 'rejected' ? '다시 승인' : '승인'}</Button>{/if}
         </div>
       {/if}
     </article>

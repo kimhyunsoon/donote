@@ -55,7 +55,7 @@
   });
 
   /** 보관은 기한 지난 것, 이 계정에서 끈 전체 기억, 내린 것 차례로 둔다 */
-  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.off, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue'));
+  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue'));
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.stored === 0);
@@ -137,12 +137,12 @@
       <ul class="list">
         {#each shown as m (m.id)}
           <li>
-            <a href={href({ name: 'memory', id: m.id })} class:gone={m.off || m.status === 'retired' || m.status === 'superseded'}>
+            <a href={href({ name: 'memory', id: m.id })} class:gone={m.status === 'retired' || m.status === 'superseded'}>
               <span class="title">{m.title}</span>
               <span class="meta">
                 <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
                 {#if m.layer === 'all'}<span class="st all" title="모든 계정이 함께 읽는 기억">전체</span>{/if}
-                {#if m.off}<span class="st">꺼짐</span>{:else if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
+                {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
                 {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
                 {#if m.security}<span class="st sec">보안</span>{/if}
                 <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
