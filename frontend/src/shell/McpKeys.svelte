@@ -202,7 +202,7 @@
     <div class="box">
       <p class="small"><b>{made.name}</b> 키를 만들었어요. 키는 지금 한 번만 보여요.</p>
       <div class="field"><span>키</span><div class="wide"><CopyField label="키" value={made.secret} mono /></div></div>
-      <McpGuide secret={made.secret} />
+      <McpGuide />
       <div class="acts end"><Button small onclick={() => (made = null)}>닫기</Button></div>
     </div>
   {/if}
