@@ -355,7 +355,10 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
 
     let entries = db::all(
         c,
-        "SELECT * FROM pv_entries WHERE user_id = ? ORDER BY updated_at, id",
+        &format!(
+            "SELECT e.* FROM pv_entries e WHERE {} ORDER BY e.updated_at, e.id",
+            super::store::owned("e", 1)
+        ),
         params![who.user],
     )?;
     let mut start_only: BTreeMap<String, i64> = BTreeMap::new();

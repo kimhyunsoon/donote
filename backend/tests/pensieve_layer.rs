@@ -73,7 +73,7 @@ fn rule(user: i64, title: &str, keys: Value) -> String {
 fn to_all(id: &str) {
     db::run(
         &db::conn(),
-        "UPDATE pv_entries SET layer = 'all' WHERE id = ?",
+        "UPDATE pv_entries SET layer = 'all', user_id = NULL WHERE id = ?",
         params![id],
     )
     .unwrap();
@@ -161,7 +161,7 @@ async fn pensieve_layer() {
     let boss = id_of(&db::conn(), "boss");
     let layer = db::get(
         &db::conn(),
-        "SELECT name, owner_id FROM pv_layers WHERE id = 'all'",
+        "SELECT l.name, m.user_id AS owner_id FROM pv_layers l JOIN pv_members m ON m.layer = l.id AND m.role = 'owner' WHERE l.id = 'all'",
         params![],
     )
     .unwrap()

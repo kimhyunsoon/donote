@@ -7,6 +7,87 @@ pub fn open() -> Result<()> {
     db::open(&format!("{}/donote.db", CONFIG.data_dir))
 }
 
+/// schema.sql 에 있는 표 하나의 CREATE 문을 다른 이름으로
+fn table_sql(name: &str, as_name: &str) -> Result<String> {
+    let head = format!("CREATE TABLE IF NOT EXISTS {name} (");
+    let start = SCHEMA
+        .find(&head)
+        .ok_or_else(|| db::DbError::msg(format!("schema 에 {name} 표가 없음")))?;
+    let len = SCHEMA[start..]
+        .find("\n);")
+        .ok_or_else(|| db::DbError::msg(format!("schema 의 {name} 표가 닫히지 않음")))?;
+    Ok(SCHEMA[start..start + len + 3].replacen(&head, &format!("CREATE TABLE {as_name} ("), 1))
+}
+
+/// Pensieve 계층 기억의 주인을 기억 줄이 아니라 계층의 소속(pv_members)에서 읽게 옮긴다.
+/// 계층 기억과 그 이력의 user_id 를 비워 계정을 지워도 함께 지워지지 않게 하고, 쓴 계정을 author_id, by_id 에 둔다.
+/// 칸의 NOT NULL 과 ON DELETE 를 바꾸려면 표를 다시 만들어야 하고, 그동안 가리키는 표가 지워지지 않게 외래 키를 끈다
+fn pensieve_owners(c: &rusqlite::Connection) -> Result<()> {
+    let entries = table_sql("pv_entries", "pv_entries_new")?;
+    let history = table_sql("pv_history", "pv_history_new")?;
+    let layers = table_sql("pv_layers", "pv_layers_new")?;
+    let cols = "kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at, layer";
+    // 승인으로 반영된 쓰기는 이력 reason 이 '제안 p_..(이름)' 으로 시작한다
+    let sql = format!(
+        "BEGIN;
+         {entries};
+         INSERT INTO pv_entries_new (id, user_id, author_id, {cols})
+           SELECT e.id,
+                  CASE WHEN e.layer = 'personal' THEN e.user_id END,
+                  CASE WHEN e.layer = 'personal' THEN e.user_id
+                       ELSE COALESCE((SELECT p.user_id FROM pv_proposals p
+                                      WHERE p.result_id = e.id AND p.action = 'create' AND p.status = 'approved'),
+                                     e.user_id) END,
+                  {cols}
+           FROM pv_entries e;
+         {history};
+         INSERT INTO pv_history_new (id, user_id, layer, by_id, entry_id, rev, action, before, reason, key_id, at)
+           SELECT h.id,
+                  CASE WHEN x.layer = 'personal' THEN h.user_id END,
+                  x.layer,
+                  COALESCE((SELECT p.user_id FROM pv_proposals p
+                            WHERE substr(h.reason, 1, length(p.id) + 4) = '제안 ' || p.id || '('),
+                           h.user_id),
+                  h.entry_id, h.rev, h.action, h.before, h.reason, h.key_id, h.at
+           FROM pv_history h
+           JOIN (SELECT h2.id,
+                        COALESCE(e.layer,
+                                 CASE WHEN json_valid(h2.before) THEN json_extract(h2.before, '$.layer') END,
+                                 'personal') AS layer
+                 FROM pv_history h2 LEFT JOIN pv_entries e ON e.id = h2.entry_id) x ON x.id = h.id;
+         INSERT INTO pv_members (layer, user_id, role, at)
+           SELECT id, owner_id, 'owner', strftime('%Y-%m-%dT%H:%M:%S', 'now', '+9 hours') FROM pv_layers WHERE true
+           ON CONFLICT (layer, user_id) DO NOTHING;
+         {layers};
+         INSERT INTO pv_layers_new (id, name, kind) SELECT id, name, 'all' FROM pv_layers;
+         DROP TABLE pv_layers;
+         ALTER TABLE pv_layers_new RENAME TO pv_layers;
+         DROP TABLE pv_entries;
+         ALTER TABLE pv_entries_new RENAME TO pv_entries;
+         DROP TABLE pv_history;
+         ALTER TABLE pv_history_new RENAME TO pv_history;
+         CREATE INDEX IF NOT EXISTS pv_entries_user ON pv_entries (user_id, kind, status);
+         CREATE INDEX IF NOT EXISTS pv_entries_layer ON pv_entries (layer);
+         CREATE INDEX IF NOT EXISTS pv_history_entry ON pv_history (entry_id, id);"
+    );
+    db::exec(c, "PRAGMA foreign_keys = OFF")?;
+    let done = db::exec(c, &sql).and_then(|_| {
+        let broken = db::all(c, "PRAGMA foreign_key_check", &[])?;
+        if !broken.is_empty() {
+            return Err(db::DbError::msg(format!(
+                "pensieve 옮기기 뒤 외래 키가 맞지 않음: {}",
+                broken.len()
+            )));
+        }
+        db::exec(c, "COMMIT")
+    });
+    if done.is_err() {
+        let _ = db::exec(c, "ROLLBACK");
+    }
+    db::exec(c, "PRAGMA foreign_keys = ON")?;
+    done
+}
+
 // 스키마 적용 (IF NOT EXISTS 기반이라 기동할 때마다 실행해도 안전하다)
 pub fn migrate() -> Result<()> {
     let c = db::conn();
@@ -60,6 +141,12 @@ pub fn migrate() -> Result<()> {
     }
     if db::columns(&c, "pv_entries")?.iter().any(|n| n == "tags") {
         db::exec(&c, "ALTER TABLE pv_entries RENAME COLUMN tags TO keys")?;
+    }
+    if !db::columns(&c, "pv_entries")?
+        .iter()
+        .any(|n| n == "author_id")
+    {
+        pensieve_owners(&c)?;
     }
     db::exec(&c, "UPDATE users SET name = username WHERE name = ''")?;
     // 옛 종류 alert 는 chore 로 둔다. 이력의 옛 줄도 같은 종류로 맞춘다

@@ -149,7 +149,8 @@ async fn pensieve_seed() {
     let template: Value = serde_json::from_str(include_str!("../src/pensieve/setup.json")).unwrap();
     let due = after_days(today(), 365);
     for r in &rows {
-        assert_eq!(db::int(r, "user_id"), Some(boss));
+        assert_eq!(db::int(r, "user_id"), None);
+        assert_eq!(db::int(r, "author_id"), Some(boss));
         assert_eq!(db::text(r, "status"), Some("valid"));
         assert_eq!(db::text(r, "subtype"), Some("must"));
         assert_eq!(db::text(r, "basis"), Some("user"));

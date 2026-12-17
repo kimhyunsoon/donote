@@ -182,7 +182,7 @@ async fn pensieve_house() {
     );
     db::run(
         &db::conn(),
-        "UPDATE pv_entries SET layer = 'team_x' WHERE id = ?",
+        "UPDATE pv_entries SET layer = 'team_x', user_id = NULL WHERE id = ?",
         params![&team],
     )
     .unwrap();

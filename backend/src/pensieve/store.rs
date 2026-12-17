@@ -152,6 +152,32 @@ pub const LAYER_PERSONAL: &str = "personal";
 /// 보이는 기억을 읽을 때 보는 계정을 담는 칸. 기한 지남 표시를 오너에게만 보이는 데 쓴다
 const SEER: &str = "seer";
 
+/// 기억 줄과 함께 읽는 오너 칸. 개인 기억은 user_id, 계층 기억은 그 계층의 오너다
+const OWNER: &str = "owner";
+
+/// 별칭 e 의 모든 칸과, 보는 계정(자리 표시 번호 `$n`)에게 그 기억의 오너인 칸. 계층 기억은 보는 계정이
+/// 오너 가운데 하나면 그 계정, 아니면 가장 먼저 만든 오너다
+macro_rules! e_all {
+    ($n:literal) => {
+        concat!(
+            "e.*, CASE WHEN e.user_id IS NOT NULL THEN e.user_id ",
+            "WHEN EXISTS (SELECT 1 FROM pv_members y WHERE y.layer = e.layer AND y.user_id = ?", $n,
+            " AND y.role = 'owner') THEN ?", $n,
+            " ELSE (SELECT MIN(y.user_id) FROM pv_members y WHERE y.layer = e.layer AND y.role = 'owner') END AS owner"
+        )
+    };
+}
+const E_ALL1: &str = e_all!("1");
+const E_ALL2: &str = e_all!("2");
+
+/// 계정 `?n` 이 오너인 기억의 조건
+pub(super) fn owned(a: &str, n: u8) -> String {
+    format!(
+        "({a}.user_id = ?{n} OR ({a}.user_id IS NULL AND EXISTS \
+         (SELECT 1 FROM pv_members y WHERE y.layer = {a}.layer AND y.user_id = ?{n} AND y.role = '{ROLE_OWNER}')))"
+    )
+}
+
 /// 계정 `?n` 에게 보이는 기억의 조건: 그 계정의 기억과, 전체 기억 가운데 그 계정이 끄지 않은 것.
 /// `a` 는 pv_entries 의 별칭이다. 이 조각을 넣는 질의는 자리 표시를 모두 번호(`?1`)로 쓴다
 fn visible(a: &str, n: u8) -> String {
@@ -166,7 +192,7 @@ fn entry_row(c: &Connection, user: i64, id: &str) -> Result<Option<Row>> {
     Ok(db::get(
         c,
         &format!(
-            "SELECT e.*, ?2 AS {SEER} FROM pv_entries e WHERE e.id = ?1 AND {}",
+            "SELECT {E_ALL2}, ?2 AS {SEER} FROM pv_entries e WHERE e.id = ?1 AND {}",
             visible("e", 2)
         ),
         params![id, user],
@@ -181,7 +207,10 @@ fn need(c: &Connection, user: i64, id: &str) -> Result<Row> {
 fn need_own(c: &Connection, user: i64, id: &str) -> Result<Row> {
     db::get(
         c,
-        "SELECT * FROM pv_entries WHERE id = ? AND user_id = ?",
+        &format!(
+            "SELECT {E_ALL2} FROM pv_entries e WHERE e.id = ?1 AND {}",
+            owned("e", 2)
+        ),
         params![id, user],
     )?
     .ok_or_else(|| missing(id))
@@ -204,19 +233,29 @@ pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
 /// 제안 알림 줄의 글자 수
 const NOTICE_LINE: usize = 200;
 
-/// 전체 계층의 오너
+/// 계층 오너 역할
+const ROLE_OWNER: &str = "owner";
+
+/// 전체 계층의 오너 가운데 하나(가장 먼저 만든 계정). 오너 권한으로 해 보는 검사에 쓴다
 fn layer_owner(c: &Connection) -> Result<Option<i64>> {
-    Ok(db::get(
+    Ok(owners(c, LAYER_ALL)?.first().copied())
+}
+
+/// 계층의 오너들
+fn owners(c: &Connection, layer: &str) -> Result<Vec<i64>> {
+    Ok(db::all(
         c,
-        "SELECT owner_id FROM pv_layers WHERE id = ?",
-        params![LAYER_ALL],
+        "SELECT user_id FROM pv_members WHERE layer = ? AND role = ? ORDER BY user_id",
+        params![layer, ROLE_OWNER],
     )?
-    .and_then(|r| db::int(&r, "owner_id")))
+    .iter()
+    .filter_map(|r| db::int(r, "user_id"))
+    .collect())
 }
 
 /// 이 계정이 전체 계층의 오너인지
 pub fn owns_all(c: &Connection, user: i64) -> Result<bool> {
-    Ok(layer_owner(c)? == Some(user))
+    Ok(owners(c, LAYER_ALL)?.contains(&user))
 }
 
 /// 고칠 수 있는 기억. 보이지만 오너가 아니면(전체 기억) `why` 로 거절한다
@@ -228,29 +267,30 @@ fn need_write(c: &Connection, user: i64, id: &str, why: &str) -> Result<Row> {
     Ok(row)
 }
 
-/// 전체 계층의 오너를 정한다. 이미 정했으면 그대로 두고, 그 이름의 계정이 아직 없으면 건너뛴다
+/// 전체 계층을 만들고, 오너가 하나도 없으면 그 이름의 계정을 처음 오너로 둔다. 오너가 있으면 그대로 둔다
 pub fn own_layer(c: &Connection, username: &str) -> db::Result<Option<i64>> {
-    if let Some(r) = db::get(
-        c,
-        "SELECT owner_id FROM pv_layers WHERE id = ?",
-        params![LAYER_ALL],
-    )? {
-        return Ok(db::int(&r, "owner_id"));
-    }
-    let Some(owner) = db::get(
-        c,
-        "SELECT id FROM users WHERE username = ?",
-        params![username],
-    )?
-    .and_then(|r| db::int(&r, "id")) else {
-        return Ok(None);
-    };
     db::run(
         c,
-        "INSERT INTO pv_layers (id, name, owner_id) VALUES (?, '전체', ?)",
-        params![LAYER_ALL, owner],
+        "INSERT INTO pv_layers (id, name, kind) VALUES (?1, '전체', ?1) ON CONFLICT (id) DO NOTHING",
+        params![LAYER_ALL],
     )?;
-    Ok(Some(owner))
+    let first = |c: &Connection| -> db::Result<Option<i64>> {
+        Ok(db::get(
+            c,
+            "SELECT MIN(user_id) AS id FROM pv_members WHERE layer = ? AND role = ?",
+            params![LAYER_ALL, ROLE_OWNER],
+        )?
+        .and_then(|r| db::int(&r, "id")))
+    };
+    if let Some(o) = first(c)? {
+        return Ok(Some(o));
+    }
+    db::run(
+        c,
+        "INSERT INTO pv_members (layer, user_id, role, at) SELECT ?, id, ?, ? FROM users WHERE username = ?",
+        params![LAYER_ALL, ROLE_OWNER, now(), username],
+    )?;
+    first(c)
 }
 
 /// 전체 계층에 안의 규칙이 하나도 없으면(내린 것 포함) setup.json 의 기본 규칙으로 오너 계정에 채운다.
@@ -353,6 +393,7 @@ fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
 fn raw(row: &Row) -> Value {
     let mut m = row.clone();
     m.remove(SEER);
+    m.remove(OWNER);
     for k in ["areas", "keys", "sources", "props", "body"] {
         m.insert(k.into(), parsed(row, k));
     }
@@ -400,6 +441,7 @@ fn entry(row: &Row, today: NaiveDate) -> Value {
     v
 }
 
+/// 기억 `id` 의 이력 한 줄. 기억이 있을 때 부른다(그 계층과 개인 오너를 기억에서 읽는다)
 fn history_add(
     c: &Connection,
     who: Who,
@@ -411,7 +453,9 @@ fn history_add(
 ) -> Result<()> {
     db::run(
         c,
-        "INSERT INTO pv_history (user_id, entry_id, rev, action, before, reason, key_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO pv_history (user_id, layer, by_id, entry_id, rev, action, before, reason, key_id, at) \
+         VALUES ((SELECT user_id FROM pv_entries WHERE id = ?2), \
+         COALESCE((SELECT layer FROM pv_entries WHERE id = ?2), 'personal'), ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             who.user,
             id,
@@ -472,7 +516,7 @@ fn entries_where(c: &Connection, user: i64, more: &str) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
         &format!(
-            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
+            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
             visible("e", 1)
         ),
         params![user],
@@ -521,7 +565,10 @@ pub fn recall_docs(c: &Connection, user: i64, today: NaiveDate) -> Result<Vec<Re
 fn entries_owned(c: &Connection, user: i64) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
-        "SELECT * FROM pv_entries WHERE user_id = ? ORDER BY updated_at DESC, id",
+        &format!(
+            "SELECT {E_ALL1} FROM pv_entries e WHERE {} ORDER BY e.updated_at DESC, e.id",
+            owned("e", 1)
+        ),
         params![user],
     )?)
 }
@@ -554,7 +601,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     let rows = db::all(
         c,
         &format!(
-            "SELECT e.*, ?2 AS {SEER}, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
+            "SELECT {E_ALL2}, ?2 AS {SEER}, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
              JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
              WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND {} \
              ORDER BY l.created_at",
@@ -588,16 +635,18 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
         c,
         "SELECT h.rev, h.action, h.reason, h.at, k.name AS key FROM pv_history h \
          LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = ?2 \
-         WHERE h.entry_id = ?1 AND h.user_id = ?3 ORDER BY h.id DESC LIMIT ?4",
-        params![id, user, owner_of(row), HISTORY_SHOWN],
+         WHERE h.entry_id = ?1 ORDER BY h.id DESC LIMIT ?3",
+        params![id, user, HISTORY_SHOWN],
     )?;
     v["history"] = Value::Array(history.into_iter().map(Value::Object).collect());
     Ok(v)
 }
 
-/// 기억의 오너. 이력은 오너 계정의 줄로 남는다
+/// 기억의 오너. 오너 칸 없이 읽은 계층 기억은 아무의 것도 아니다(0)
 fn owner_of(row: &Row) -> i64 {
-    db::int(row, "user_id").unwrap_or(0)
+    db::int(row, OWNER)
+        .or_else(|| db::int(row, "user_id"))
+        .unwrap_or(0)
 }
 
 /// 본문이 가리키는 기억이 모두 이 계정에 보이는지
@@ -678,11 +727,9 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let args = &args;
     match args.get("id") {
         None | Some(Value::Null) => {
-            if want == Some(LAYER_ALL) {
+            if want == Some(LAYER_ALL) && !owns_all(c, who.user)? {
                 let owner = layer_owner(c)?;
-                if owner != Some(who.user) {
-                    return propose_write(c, who, owner, None, args, today);
-                }
+                return propose_write(c, who, owner, None, args, today);
             }
         }
         Some(_) => {
@@ -1052,11 +1099,14 @@ fn new_proposal(
             now()
         ],
     )?;
-    if let Some(owner) = layer_owner(c)? {
+    let to = owners(c, LAYER_ALL)?;
+    if !to.is_empty() {
         let p = proposal_row(c, &pid)?.ok_or_else(|| no_proposal(&pid))?;
         let line = proposal_line(c, &p)?;
-        let n = tell(c, owner, who.user, &pid, "Pensieve 제안", &line)?;
-        crate::socket::notice(owner, n);
+        for owner in to {
+            let n = tell(c, owner, who.user, &pid, "Pensieve 제안", &line)?;
+            crate::socket::notice(owner, n);
+        }
     }
     Ok(pid)
 }
@@ -1153,7 +1203,7 @@ fn no_proposal(pid: &str) -> Error {
 fn pending_for(c: &Connection, user: i64, pid: &str, owner: bool, again: bool) -> Result<Row> {
     let p = proposal_row(c, pid)?.ok_or_else(|| no_proposal(pid))?;
     let allowed = if owner {
-        s(&p, "layer") == LAYER_ALL && layer_owner(c)? == Some(user)
+        s(&p, "layer") == LAYER_ALL && owns_all(c, user)?
     } else {
         db::int(&p, "user_id") == Some(user)
     };
@@ -1214,7 +1264,28 @@ pub fn approve(
                 args["rev"] = json!(now_rev);
             }
             args["reason"] = json!(reason);
-            Some(apply(&tx, owner, &args, LAYER_ALL, today)?.id)
+            let last = db::get(
+                &tx,
+                "SELECT COALESCE(MAX(id), 0) AS n FROM pv_history",
+                params![],
+            )?
+            .and_then(|r| db::int(&r, "n"))
+            .unwrap_or(0);
+            let id = apply(&tx, owner, &args, LAYER_ALL, today)?.id;
+            // 반영한 쓰기는 제안한 계정의 것으로 남긴다
+            db::run(
+                &tx,
+                "UPDATE pv_history SET by_id = ? WHERE id > ?",
+                params![by, last],
+            )?;
+            if action == "create" {
+                db::run(
+                    &tx,
+                    "UPDATE pv_entries SET author_id = ? WHERE id = ?",
+                    params![by, &id],
+                )?;
+            }
+            Some(id)
         }
         _ => {
             let id = s(&p, "entry_id");
@@ -1279,7 +1350,7 @@ const PROPOSALS_SHOWN: i64 = 100;
 /// 화면의 제안 목록. 오너는 기다리는 제안과 반려한 제안(다시 승인할 수 있다), 다른 계정은 자기 제안(끝난 것까지).
 /// 새것부터, 반려한 것은 아래로
 pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
-    let owner = layer_owner(c)? == Some(user);
+    let owner = owns_all(c, user)?;
     let base =
         "SELECT p.*, u.name AS by_name FROM pv_proposals p LEFT JOIN users u ON u.id = p.user_id";
     let rows = if owner {
@@ -1509,7 +1580,7 @@ pub fn screen_proposal(
     else {
         return Ok(None);
     };
-    let owner = s(&p, "layer") == LAYER_ALL && layer_owner(c)? == Some(user);
+    let owner = s(&p, "layer") == LAYER_ALL && owns_all(c, user)?;
     let mine = db::int(&p, "user_id") == Some(user);
     if !owner && !mine {
         return Ok(None);
@@ -1520,7 +1591,7 @@ pub fn screen_proposal(
     let action = s(&p, "action");
     let row = db::get(
         c,
-        &format!("SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE e.id = ?2"),
+        &format!("SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE e.id = ?2"),
         params![user, s(&p, "entry_id")],
     )?;
     let payload = parsed(&p, "payload");
@@ -1887,10 +1958,11 @@ fn create(
     let at = now();
     db::run(
         c,
-        "INSERT INTO pv_entries (id, user_id, kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at, layer) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?, ?)",
+        "INSERT INTO pv_entries (id, user_id, author_id, kind, subtype, title, body, areas, keys, sources, basis, security, props, review_due, status, rev, created_at, updated_at, layer) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'valid', 1, ?, ?, ?)",
         params![
             &id,
+            (layer == LAYER_PERSONAL).then_some(who.user),
             who.user,
             &kind,
             sub,
@@ -2003,7 +2075,7 @@ fn update(
     db::run(
         c,
         "UPDATE pv_entries SET subtype = ?, title = ?, body = ?, areas = ?, keys = ?, sources = ?, basis = ?, security = ?, props = ?, review_due = ?, rev = ?, updated_at = ? \
-         WHERE id = ? AND user_id = ?",
+         WHERE id = ?",
         params![
             sub,
             next_title,
@@ -2017,8 +2089,7 @@ fn update(
             next_due,
             rev,
             now(),
-            id,
-            who.user
+            id
         ],
     )?;
     history_add(c, who, id, rev, "update", Some(old), reason)?;
@@ -2293,8 +2364,8 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let rev = rev_of(&row) + 1;
     db::run(
         &tx,
-        "UPDATE pv_entries SET status = ?, rev = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-        params![next, rev, now(), &id, who.user],
+        "UPDATE pv_entries SET status = ?, rev = ?, updated_at = ? WHERE id = ?",
+        params![next, rev, now(), &id],
     )?;
     let action = if by.is_some() { "supersede" } else { "retire" };
     history_add(
@@ -2358,8 +2429,8 @@ pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let rev = rev_of(&row) + 1;
     db::run(
         &tx,
-        "UPDATE pv_entries SET review_due = ?, rev = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-        params![&due, rev, now(), &id, who.user],
+        "UPDATE pv_entries SET review_due = ?, rev = ?, updated_at = ? WHERE id = ?",
+        params![&due, rev, now(), &id],
     )?;
     history_add(
         &tx,
@@ -2394,15 +2465,11 @@ pub fn forget(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     )?;
     db::run(
         &tx,
-        "DELETE FROM pv_history WHERE entry_id = ? AND user_id = ?",
-        params![&id, who.user],
-    )?;
-    db::run(
-        &tx,
-        "DELETE FROM pv_entries WHERE id = ? AND user_id = ?",
-        params![&id, who.user],
+        "DELETE FROM pv_history WHERE entry_id = ?",
+        params![&id],
     )?;
     history_add(&tx, who, &id, rev, "forget", None, reason.as_deref())?;
+    db::run(&tx, "DELETE FROM pv_entries WHERE id = ?", params![&id])?;
     tx.commit()?;
     Ok(json!({ "id": id, "forgotten": true, "changed": [id] }))
 }
@@ -2826,7 +2893,7 @@ pub fn pointing_to(c: &Connection, user: i64, page: &str, today: NaiveDate) -> R
     let rows = db::all(
         c,
         &format!(
-            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.status = '{VALID}' \
+            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.status = '{VALID}' \
              AND (instr(e.body, ?2) > 0 OR instr(e.sources, ?2) > 0)",
             visible("e", 1)
         ),
@@ -2922,7 +2989,10 @@ pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<V
     let before = after_days(today, within + u64::from(within > 0));
     let rows = db::all(
         c,
-        "SELECT * FROM pv_entries WHERE user_id = ? AND status = 'valid' AND review_due < ? ORDER BY review_due, id",
+        &format!(
+            "SELECT {E_ALL1} FROM pv_entries e WHERE {} AND e.status = 'valid' AND e.review_due < ?2 ORDER BY e.review_due, e.id",
+            owned("e", 1)
+        ),
         params![who.user, &before],
     )?;
     let today_s = today.format("%Y-%m-%d").to_string();
@@ -2996,7 +3066,7 @@ pub fn screen_list(
     let off_rows = db::all(
         c,
         &format!(
-            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id \
+            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id \
              WHERE o.user_id = ?1 AND e.layer = '{LAYER_ALL}' ORDER BY e.title, e.id"
         ),
         params![user],
@@ -3047,7 +3117,7 @@ fn screen_row(c: &Connection, user: i64, id: &str) -> Result<Option<(Row, bool)>
     Ok(db::get(
         c,
         &format!(
-            "SELECT e.*, ?2 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id AND o.user_id = ?2 \
+            "SELECT {E_ALL2}, ?2 AS {SEER} FROM pv_entries e JOIN pv_off o ON o.entry_id = e.id AND o.user_id = ?2 \
              WHERE e.id = ?1 AND e.layer = '{LAYER_ALL}'"
         ),
         params![id, user],
@@ -3102,15 +3172,15 @@ const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
 
 /// 화면의 이력 전체. 최근 것이 먼저다
 pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
-    let Some((row, _)) = screen_row(c, user, id)? else {
+    if screen_row(c, user, id)?.is_none() {
         return Ok(None);
-    };
+    }
     let rows = db::all(
         c,
         "SELECT h.rev, h.action, h.before, h.reason, h.at, k.name AS key FROM pv_history h \
-         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = h.user_id AND k.user_id = ?2 \
-         WHERE h.entry_id = ?1 AND h.user_id = ?3 ORDER BY h.id DESC",
-        params![id, user, owner_of(&row)],
+         LEFT JOIN mcp_keys k ON k.id = h.key_id AND k.user_id = h.by_id AND k.user_id = ?2 \
+         WHERE h.entry_id = ?1 ORDER BY h.id DESC",
+        params![id, user],
     )?;
     let mut out = vec![];
     for r in &rows {
@@ -3173,10 +3243,10 @@ pub fn screen_at(
         db::get(
             c,
             &format!(
-                "SELECT before FROM pv_history WHERE entry_id = ? AND user_id = ? AND rev = ? \
+                "SELECT before FROM pv_history WHERE entry_id = ? AND rev = ? \
                  AND action IN {BUMPS} ORDER BY id LIMIT 1"
             ),
-            params![id, owner_of(&row), rev + 1],
+            params![id, rev + 1],
         )?
         .and_then(|h| unraw(parsed(&h, "before")))
         .filter(|r| rev_of(r) == rev)
@@ -3194,7 +3264,7 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
     let rows = db::all(
         c,
         &format!(
-            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.kind = 'rule' AND e.status = 'valid' \
+            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.kind = 'rule' AND e.status = 'valid' \
              ORDER BY e.created_at, e.rowid",
             visible("e", 1)
         ),
@@ -4054,7 +4124,7 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
     let lines = |rows: Vec<Value>| -> String { rows.iter().map(|r| format!("{r}\n")).collect() };
     let users = db::all(
         c,
-        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup UNION SELECT user_id FROM pv_off UNION SELECT user_id FROM pv_proposals) ORDER BY user_id",
+        "SELECT DISTINCT user_id FROM (SELECT user_id FROM pv_entries UNION SELECT user_id FROM pv_history UNION SELECT user_id FROM pv_cursors UNION SELECT user_id FROM pv_setup UNION SELECT user_id FROM pv_off UNION SELECT user_id FROM pv_proposals) WHERE user_id IS NOT NULL ORDER BY user_id",
         params![],
     )?;
     for u in users {
@@ -4072,7 +4142,7 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
         )?;
         let history = db::all(
             c,
-            "SELECT id, entry_id, rev, action, before, reason, key_id, at FROM pv_history WHERE user_id = ? ORDER BY id",
+            "SELECT id, entry_id, rev, action, before, reason, key_id, by_id, at FROM pv_history WHERE user_id = ? ORDER BY id",
             params![user],
         )?;
         let cursors = db::all(
@@ -4097,32 +4167,8 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
         )?;
         let files = [
             ("entries", entries.iter().map(raw).collect::<Vec<_>>()),
-            (
-                "links",
-                links
-                    .into_iter()
-                    .map(|mut l| {
-                        let p = parsed(&l, "props");
-                        l.insert("props".into(), p);
-                        Value::Object(l)
-                    })
-                    .collect(),
-            ),
-            (
-                "history",
-                history
-                    .into_iter()
-                    .map(|mut h| {
-                        let b = h
-                            .get("before")
-                            .and_then(Value::as_str)
-                            .and_then(|t| serde_json::from_str(t).ok())
-                            .unwrap_or(Value::Null);
-                        h.insert("before".into(), b);
-                        Value::Object(h)
-                    })
-                    .collect(),
-            ),
+            ("links", links.into_iter().map(link_line).collect()),
+            ("history", history.into_iter().map(history_line).collect()),
             ("cursors", cursors.into_iter().map(Value::Object).collect()),
             ("setup", setup.into_iter().map(Value::Object).collect()),
             ("off", off.into_iter().map(Value::Object).collect()),
@@ -4144,5 +4190,60 @@ pub fn export(c: &Connection) -> Result<BTreeMap<String, String>> {
             }
         }
     }
+    // 계층 기억은 계정이 아니라 계층 폴더로
+    for l in db::all(c, "SELECT id FROM pv_layers ORDER BY id", params![])? {
+        let layer = s(&l, "id").to_string();
+        let entries = db::all(
+            c,
+            "SELECT * FROM pv_entries WHERE layer = ? AND user_id IS NULL ORDER BY id",
+            params![&layer],
+        )?;
+        let links = db::all(
+            c,
+            "SELECT l.* FROM pv_links l JOIN pv_entries e ON e.id = l.src \
+             WHERE e.layer = ? AND e.user_id IS NULL ORDER BY l.src, l.dst, l.rel",
+            params![&layer],
+        )?;
+        let history = db::all(
+            c,
+            "SELECT id, entry_id, rev, action, before, reason, key_id, by_id, at FROM pv_history \
+             WHERE layer = ? AND user_id IS NULL ORDER BY id",
+            params![&layer],
+        )?;
+        let members = db::all(
+            c,
+            "SELECT user_id, role, at FROM pv_members WHERE layer = ? ORDER BY user_id",
+            params![&layer],
+        )?;
+        let files = [
+            ("entries", entries.iter().map(raw).collect::<Vec<_>>()),
+            ("links", links.into_iter().map(link_line).collect()),
+            ("history", history.into_iter().map(history_line).collect()),
+            ("members", members.into_iter().map(Value::Object).collect()),
+        ];
+        for (name, rows) in files {
+            if !rows.is_empty() {
+                out.insert(format!("{layer}/{name}.jsonl"), lines(rows));
+            }
+        }
+    }
     Ok(out)
+}
+
+/// 백업의 관계 한 줄
+fn link_line(mut l: Row) -> Value {
+    let p = parsed(&l, "props");
+    l.insert("props".into(), p);
+    Value::Object(l)
+}
+
+/// 백업의 이력 한 줄
+fn history_line(mut h: Row) -> Value {
+    let b = h
+        .get("before")
+        .and_then(Value::as_str)
+        .and_then(|t| serde_json::from_str(t).ok())
+        .unwrap_or(Value::Null);
+    h.insert("before".into(), b);
+    Value::Object(h)
 }

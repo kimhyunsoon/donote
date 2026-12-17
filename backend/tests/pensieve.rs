@@ -1882,7 +1882,7 @@ async fn pensieve_tools() {
         .unwrap();
     assert_eq!(got["title"], "donote");
 
-    // 백업: 계정마다 폴더 하나, pensieve 브랜치에 이력이 쌓인다
+    // 백업: 계정마다 폴더 하나와 계층 폴더, pensieve 브랜치에 이력이 쌓인다
     let remote = dir.join("remote.git");
     let made = Command::new("git")
         .args(["init", "-q", "--bare", "-b", "main"])
@@ -1897,6 +1897,7 @@ async fn pensieve_tools() {
     assert_eq!(
         files.lines().collect::<Vec<_>>(),
         [
+            "all/members.jsonl",
             "u1/cursors.jsonl",
             "u1/entries.jsonl",
             "u1/history.jsonl",

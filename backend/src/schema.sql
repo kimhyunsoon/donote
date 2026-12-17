@@ -147,7 +147,8 @@ CREATE INDEX IF NOT EXISTS mcp_log_at ON mcp_log (at);
 -- Pensieve: 계정마다 외부 AI 가 쓰는 기억. 사람은 열람만 한다
 CREATE TABLE IF NOT EXISTS pv_entries (
   id          TEXT PRIMARY KEY,           -- m_ + 영숫자
-  user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE, -- 개인 기억의 주인. 계층 기억은 NULL 이고 주인은 pv_members 에 있다
+  author_id   INTEGER REFERENCES users(id) ON DELETE SET NULL, -- 처음 쓴 계정(승인된 제안이면 제안한 계정)
   kind        TEXT NOT NULL,              -- rule, case, project, chore
   subtype     TEXT,
   title       TEXT NOT NULL,
@@ -163,18 +164,39 @@ CREATE TABLE IF NOT EXISTS pv_entries (
   rev         INTEGER NOT NULL DEFAULT 1,
   created_at  TEXT NOT NULL,              -- 한국 시각
   updated_at  TEXT NOT NULL,
-  layer       TEXT NOT NULL DEFAULT 'personal' -- personal(그 계정만), all(모든 계정이 읽음, user_id 는 계층 주인)
+  layer       TEXT NOT NULL DEFAULT 'personal', -- personal(그 계정만), all(모든 계정이 읽음)
+  CHECK ((layer = 'personal') = (user_id IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS pv_entries_user ON pv_entries (user_id, kind, status);
 -- 보이는 기억 조건의 전체 계층 쪽
 CREATE INDEX IF NOT EXISTS pv_entries_layer ON pv_entries (layer);
 
--- 개인이 아닌 Pensieve 계층과 그 주인. 주인만 그 계층의 기억을 바로 고친다
+-- 개인이 아닌 Pensieve 계층
 CREATE TABLE IF NOT EXISTS pv_layers (
-  id       TEXT PRIMARY KEY,              -- all
-  name     TEXT NOT NULL,
-  owner_id INTEGER NOT NULL REFERENCES users(id)
+  id   TEXT PRIMARY KEY,                  -- all 이나 팀 id
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'all'        -- all(모든 계정이 읽음), team(구성원만)
 );
+
+-- 계층의 주인과 구성원. 주인은 여럿일 수 있고 그 계층의 기억을 바로 고친다
+CREATE TABLE IF NOT EXISTS pv_members (
+  layer   TEXT NOT NULL REFERENCES pv_layers(id) ON DELETE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role    TEXT NOT NULL,                  -- owner, member
+  at      TEXT NOT NULL,                  -- 한국 시각
+  PRIMARY KEY (layer, user_id)
+);
+CREATE INDEX IF NOT EXISTS pv_members_user ON pv_members (user_id);
+
+-- 어느 계층의 마지막 주인인 계정은 지울 수 없다(그 계층을 고칠 사람이 없어진다)
+CREATE TRIGGER IF NOT EXISTS pv_last_owner BEFORE DELETE ON users
+WHEN EXISTS (
+  SELECT 1 FROM pv_members m WHERE m.user_id = OLD.id AND m.role = 'owner'
+  AND NOT EXISTS (SELECT 1 FROM pv_members o WHERE o.layer = m.layer AND o.role = 'owner' AND o.user_id != OLD.id)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'pensieve 계층의 마지막 주인');
+END;
 
 -- 계정이 끈 전체 기억(승인된 것만). 그 계정의 읽기에서 빠진다
 CREATE TABLE IF NOT EXISTS pv_off (
@@ -218,7 +240,9 @@ CREATE INDEX IF NOT EXISTS pv_links_dst ON pv_links (dst);
 -- 기억의 모든 쓰기. 지운 기억은 지웠다는 줄과 이유만 남는다
 CREATE TABLE IF NOT EXISTS pv_history (
   id       INTEGER PRIMARY KEY,
-  user_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id  INTEGER REFERENCES users(id) ON DELETE CASCADE, -- 개인 기억의 주인. 계층 기억은 NULL
+  layer    TEXT NOT NULL DEFAULT 'personal', -- 그 기억의 계층
+  by_id    INTEGER REFERENCES users(id) ON DELETE SET NULL, -- 그 쓰기를 낸 계정(승인된 제안이면 제안한 계정)
   entry_id TEXT NOT NULL,
   rev      INTEGER NOT NULL,
   action   TEXT NOT NULL,                 -- create, update, link, unlink, retire, supersede, extend, forget
