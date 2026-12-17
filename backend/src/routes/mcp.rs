@@ -556,9 +556,9 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_setup",
                 "Pensieve 처음 설정",
-                "안의 규칙이 없는 계정의 처음 설정. preview 는 기본 안의 규칙 문구와 AI 도구에 붙일 글을 보이기만 한다. apply 는 사용자가 문구를 보고 고른 기본 규칙(pick, 없으면 모두)을 넣는다. decline 은 사용자가 하지 않기로 했을 때 적어 다시 묻지 않게 한다. preview 의 문구를 사용자에게 보이고 고르게 한 뒤에만 apply 한다.",
+                "안의 규칙이 없는 계정의 처음 설정. preview 는 기본 안의 규칙 문구와 AI 도구에 붙일 글을 보이기만 한다. apply 는 사용자가 문구를 보고 고른 기본 규칙(pick, 없으면 모두)을 넣는다. decline 은 사용자가 하지 않기로 했을 때 적어 다시 묻지 않게 한다. preview 의 문구를 사용자에게 보이고 고르게 한 뒤에만 apply 한다. hook 은 사용자가 이 기기에 Pensieve 떠올리기 훅을 깔기로 했을 때 부르고, 결과의 명령을 차례로 실행한다.",
                 json!({
-                    "action": { "type": "string", "enum": ["preview", "apply", "decline"], "x-required": true },
+                    "action": { "type": "string", "enum": ["preview", "apply", "decline", "hook"], "x-required": true },
                     "pick": { "type": "array", "items": { "type": "string" }, "description": "apply 할 기본 규칙 key 목록(preview 의 rules[].key)" },
                     "reason": { "type": "string", "description": REASON }
                 }),
@@ -607,7 +607,7 @@ async fn call(key: &Key, params: &Value, origin: &str) -> Result<Option<Value>, 
         None | Some(Value::Null) => json!({}),
         Some(a) => a.clone(),
     };
-    if tool.name == "pages_upload"
+    if matches!(tool.name, "pages_upload" | "pensieve_setup")
         && let Some(m) = args.as_object_mut()
     {
         m.insert(upload::ORIGIN_ARG.into(), json!(origin));
@@ -847,6 +847,34 @@ async fn set_scopes(req: Req) -> HResult {
     }
 }
 
+/// 일회용 코드를 기기 토큰으로 바꾼다. 몸은 `{"code", "device"}`, 돌려주는 것은
+/// `claude plugin configure --values-stdin` 이 그대로 받는 `{"url", "key"}` 다
+async fn claim_device(req: Req) -> HResult {
+    let addr = format!("mcp:{}", req.client_ip().unwrap_or_default());
+    let _turn = password::wait_turn(&addr).await;
+    let code = req
+        .field_opt("code")
+        .and_then(|v| v.as_str().map(str::trim).map(String::from))
+        .unwrap_or_default();
+    let device = req
+        .field_opt("device")
+        .and_then(|v| v.as_str().map(String::from))
+        .unwrap_or_default();
+    let Some((user, parent)) = keys::take_code(&code) else {
+        password::failed(&addr);
+        return Ok(Reply::error(404, "invalid_code"));
+    };
+    password::succeeded(&addr);
+    let url = origin(&req);
+    let secret = blocking(move || Ok(keys::issue_device(user, parent, &device)))
+        .await
+        .map_err(|e| AppError::internal(e.to_string()))??;
+    match secret {
+        Some(key) => Ok(Reply::ok(json!({ "url": url, "key": key }))),
+        None => Ok(Reply::error(404, "invalid_code")),
+    }
+}
+
 async fn revoke_key(req: Req) -> HResult {
     let user = req.user_id().unwrap_or(0);
     let id = req.param("id").parse::<i64>().unwrap_or(0);
@@ -878,6 +906,7 @@ async fn hook(req: Req) -> HResult {
 pub fn register(r: &mut Routes) {
     r.add("POST", "", "/api/mcp", None, post);
     r.add("POST", "/api/mcp", "/hook", None, hook);
+    r.add("POST", "/api/mcp", "/hook/claim", None, claim_device);
     r.add("GET", "/api/mcp", "/keys", Some(require_auth), list_keys);
     r.add("POST", "/api/mcp", "/keys", Some(require_auth), create_key);
     r.add(

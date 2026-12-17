@@ -42,6 +42,16 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "mcp_log")?.iter().any(|n| n == "why") {
         db::exec(&c, "ALTER TABLE mcp_log ADD COLUMN why TEXT")?;
     }
+    if !db::columns(&c, "mcp_keys")?
+        .iter()
+        .any(|n| n == "parent_id")
+    {
+        db::exec(&c, "ALTER TABLE mcp_keys ADD COLUMN parent_id INTEGER")?;
+    }
+    db::exec(
+        &c,
+        "CREATE INDEX IF NOT EXISTS mcp_keys_parent ON mcp_keys (parent_id) WHERE parent_id IS NOT NULL",
+    )?;
     if !db::columns(&c, "pv_entries")?.iter().any(|n| n == "layer") {
         db::exec(
             &c,

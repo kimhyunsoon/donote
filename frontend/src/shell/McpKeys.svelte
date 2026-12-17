@@ -19,6 +19,8 @@
     scopes: string[];
     created_at: string;
     last_used_at: string | null;
+    /** 이 키로 떠올리기 훅을 깐 기기 수 */
+    devices: number;
   }
 
   type Level = 'none' | 'read' | 'write' | 'recall';
@@ -134,7 +136,8 @@
   }
 
   async function revoke(k: Key): Promise<void> {
-    const detail = `${k.name} 키로 붙은 AI 는 더 이상 donote 를 쓰지 못해요. 되돌릴 수 없어요.`;
+    const devices = k.devices > 0 ? ' 이 키로 연결된 기기의 떠올리기 훅도 함께 멈춰요.' : '';
+    const detail = `${k.name} 키로 붙은 AI 는 더 이상 donote 를 쓰지 못해요.${devices} 되돌릴 수 없어요.`;
     if (!(await confirm.ask({ title: '이 키를 폐기할까요?', detail, action: '폐기', danger: true }))) return;
     try {
       await api(`/api/mcp/keys/${k.id}`, { method: 'DELETE' });
@@ -222,7 +225,7 @@
               <div class="chips">
                 {#each chips(k) as c (c)}<span class="chip">{c}</span>{/each}
               </div>
-              <div class="sub small meta"><span class="num">{k.prefix}…</span><span>{k.last_used_at ? `마지막 사용 ${dateLabel(k.last_used_at)}` : '아직 쓰지 않았어요'}</span></div>
+              <div class="sub small meta"><span class="num">{k.prefix}…</span><span>{k.last_used_at ? `마지막 사용 ${dateLabel(k.last_used_at)}` : '아직 쓰지 않았어요'}</span>{#if k.devices > 0}<span>연결된 기기 {k.devices}대</span>{/if}</div>
             </div>
             <div class="acts">
               <Button small aria-label="{k.name} 키 권한 바꾸기" aria-expanded={editing === k.id} onclick={() => (editing === k.id ? (editing = null) : edit(k))}>권한</Button>

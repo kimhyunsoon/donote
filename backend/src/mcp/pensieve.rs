@@ -6,8 +6,9 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::core::db;
-use crate::mcp::keys::{Key, Scope};
+use crate::mcp::keys::{self, Key, Scope};
 use crate::mcp::pages::{Fail, Out};
+use crate::mcp::upload;
 use crate::pensieve::reads::{self, Read};
 use crate::pensieve::recall;
 use crate::pensieve::store::{self, Error, Who};
@@ -291,10 +292,47 @@ pub fn hook(key: &Key, input: &Value) -> Out {
     }
 }
 
-/// 처음 설정: AI 도구에 붙일 글 보기, 마친 것 적기, 하지 않기
+/// 처음 설정: AI 도구에 붙일 글 보기, 마친 것 적기, 하지 않기, 이 기기에 떠올리기 훅 깔기
 pub fn setup(key: &Key, args: &Value) -> Out {
+    if args["action"] == "hook" {
+        return Ok(hook_steps(
+            key,
+            args[upload::ORIGIN_ARG].as_str().unwrap_or(""),
+        ));
+    }
     with(key, "pensieve_setup", |c, who, _| {
         store::setup(c, who, args)
+    })
+}
+
+/// 훅 플러그인이 있는 마켓과 플러그인
+const HOOK_MARKET: &str = "kimhyunsoon/donote";
+const HOOK_PLUGIN: &str = "pensieve-hooks@donote";
+
+/// 기기의 AI 가 차례로 실행할 훅 설치 명령. 키 글은 일회용 코드로 받아 바로 설정에 넘겨 대화에 남지 않는다
+fn hook_steps(key: &Key, origin: &str) -> Value {
+    let code = keys::new_code(key.user_id, key.id);
+    let claim = format!(
+        "curl -fsS -X POST '{origin}/api/mcp/hook/claim' -H 'content-type: application/json' \
+         -d \"{{\\\"code\\\":\\\"{code}\\\",\\\"device\\\":\\\"$(hostname | tr -cd 'A-Za-z0-9._-')\\\"}}\" \
+         | claude plugin configure {HOOK_PLUGIN} --values-stdin"
+    );
+    json!({
+        "steps": [
+            {
+                "why": "훅이 쓰는 도구 확인. 없으면 사용자 승인 뒤 깐다(sudo 가 필요하면 명령을 보이고 사용자가 실행)",
+                "run": "command -v sh && command -v curl"
+            },
+            {
+                "why": "플러그인 설치",
+                "run": format!("claude plugin install pensieve-hooks --marketplace {HOOK_MARKET} --json")
+            },
+            {
+                "why": "이 기기의 떠올리기 토큰을 받아 플러그인 설정에 넣기. 출력에 토큰은 나오지 않는다",
+                "run": claim
+            }
+        ],
+        "note": "steps 의 run 을 차례로 그대로 실행한다. 일회용 코드는 10분 동안 한 번만 쓰이고, 실패하면 hook 을 다시 불러 새 명령을 받는다. 마치면 Claude Code 를 다시 시작해야 훅이 켜진다고 사용자에게 알린다. 키 화면에는 이 연결의 키 하나에 기기 수로만 보이고, 그 키를 지우면 함께 지워진다."
     })
 }
 

@@ -1,5 +1,10 @@
 //! MCP 키. 계정마다 여러 개를 만들고 키마다 할 수 있는 일(범위)을 고른다.
 //! 키 글은 만들 때 한 번만 돌려주고, 저장과 찾기는 SHA-256 해시로 한다.
+//! 기기 토큰은 키에 딸린 떠올리기 전용 키다. 기기의 AI 가 일회용 코드로 받아 훅에 넣고,
+//! 목록에는 따로 보이지 않으며 딸린 키를 폐기하면 함께 폐기된다.
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
@@ -149,7 +154,8 @@ pub fn create(user_id: i64, name: &str, scopes: &[Scope]) -> db::Result<(Value, 
 
 const COLUMNS: &str = "id, name, prefix, scopes, \
     strftime('%Y-%m-%dT%H:%M', created_at, '+9 hours') AS created_at, \
-    strftime('%Y-%m-%dT%H:%M', last_used_at, '+9 hours') AS last_used_at";
+    strftime('%Y-%m-%dT%H:%M', last_used_at, '+9 hours') AS last_used_at, \
+    (SELECT COUNT(*) FROM mcp_keys d WHERE d.parent_id = mcp_keys.id AND d.revoked_at IS NULL) AS devices";
 
 fn shown(row: db::Row) -> Value {
     let scopes: Vec<&str> = scopes_of(&row).iter().map(|s| s.name()).collect();
@@ -159,14 +165,17 @@ fn shown(row: db::Row) -> Value {
 }
 
 fn one(c: &rusqlite::Connection, user_id: i64, id: i64) -> db::Result<Option<Value>> {
-    let sql = format!("SELECT {COLUMNS} FROM mcp_keys WHERE id = ? AND user_id = ?");
+    let sql = format!(
+        "SELECT {COLUMNS} FROM mcp_keys WHERE id = ? AND user_id = ? AND parent_id IS NULL"
+    );
     Ok(db::get(c, &sql, params![id, user_id])?.map(shown))
 }
 
-/// 이 계정의 폐기하지 않은 키. 새 것이 먼저. 시각은 한국 시각
+/// 이 계정의 폐기하지 않은 키. 새 것이 먼저. 시각은 한국 시각. 기기 토큰은 딸린 키의 devices 로 센다
 pub fn list(user_id: i64) -> db::Result<Vec<Value>> {
     let sql = format!(
-        "SELECT {COLUMNS} FROM mcp_keys WHERE user_id = ? AND revoked_at IS NULL ORDER BY id DESC"
+        "SELECT {COLUMNS} FROM mcp_keys \
+         WHERE user_id = ? AND parent_id IS NULL AND revoked_at IS NULL ORDER BY id DESC"
     );
     Ok(db::all(&db::conn(), &sql, params![user_id])?
         .into_iter()
@@ -180,7 +189,8 @@ pub fn set_scopes(user_id: i64, id: i64, scopes: &[Scope]) -> db::Result<Option<
     let c = db::conn();
     let r = db::run(
         &c,
-        "UPDATE mcp_keys SET scopes = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+        "UPDATE mcp_keys SET scopes = ? \
+         WHERE id = ? AND user_id = ? AND parent_id IS NULL AND revoked_at IS NULL",
         params![json!(names).to_string(), id, user_id],
     )?;
     if r.changes == 0 {
@@ -189,15 +199,130 @@ pub fn set_scopes(user_id: i64, id: i64, scopes: &[Scope]) -> db::Result<Option<
     one(&c, user_id, id)
 }
 
-/// 이 계정의 키를 폐기한다. 없거나 이미 폐기했으면 false
+/// 이 계정의 키를 딸린 기기 토큰과 함께 폐기한다. 없거나 이미 폐기했으면 false
 pub fn revoke(user_id: i64, id: i64) -> db::Result<bool> {
+    let c = db::conn();
     let r = db::run(
-        &db::conn(),
+        &c,
         "UPDATE mcp_keys SET revoked_at = datetime('now') \
-         WHERE id = ? AND user_id = ? AND revoked_at IS NULL",
+         WHERE id = ? AND user_id = ? AND parent_id IS NULL AND revoked_at IS NULL",
         params![id, user_id],
     )?;
-    Ok(r.changes > 0)
+    if r.changes == 0 {
+        return Ok(false);
+    }
+    db::run(
+        &c,
+        "UPDATE mcp_keys SET revoked_at = datetime('now') \
+         WHERE parent_id = ? AND user_id = ? AND revoked_at IS NULL",
+        params![id, user_id],
+    )?;
+    Ok(true)
+}
+
+/// 기기 토큰 이름의 앞. 뒤에 기기 이름을 붙인다
+const DEVICE_HEAD: &str = "Claude Code 훅";
+
+fn device_name(device: &str) -> String {
+    let device: String = device
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect::<String>()
+        .trim()
+        .to_string();
+    if device.is_empty() {
+        return DEVICE_HEAD.to_string();
+    }
+    let room = NAME_MAX - DEVICE_HEAD.chars().count() - 3;
+    let device: String = device.chars().take(room).collect();
+    format!("{DEVICE_HEAD} ({device})")
+}
+
+/// 키에 딸린 기기 토큰을 새로 만들고 키 글을 돌려준다. 같은 기기 이름의 이전 토큰은 폐기한다.
+/// 딸린 키가 폐기됐거나 Pensieve 읽기 범위가 없으면 None
+pub fn issue_device(user_id: i64, parent_id: i64, device: &str) -> db::Result<Option<String>> {
+    let c = db::conn();
+    let parent = db::get(
+        &c,
+        "SELECT scopes FROM mcp_keys \
+         WHERE id = ? AND user_id = ? AND parent_id IS NULL AND revoked_at IS NULL",
+        params![parent_id, user_id],
+    )?;
+    if !parent.is_some_and(|row| scopes_of(&row).contains(&Scope::PensieveRead)) {
+        return Ok(None);
+    }
+    let name = device_name(device);
+    db::run(
+        &c,
+        "UPDATE mcp_keys SET revoked_at = datetime('now') \
+         WHERE parent_id = ? AND user_id = ? AND name = ? AND revoked_at IS NULL",
+        params![parent_id, user_id, &name],
+    )?;
+    let secret = new_secret();
+    db::run(
+        &c,
+        "INSERT INTO mcp_keys (user_id, name, prefix, hash, scopes, parent_id) VALUES (?, ?, ?, ?, ?, ?)",
+        params![
+            user_id,
+            &name,
+            &secret[..PREFIX_LEN],
+            hash(&secret),
+            json!([Scope::PensieveRecall.name()]).to_string(),
+            parent_id
+        ],
+    )?;
+    Ok(Some(secret))
+}
+
+/// 일회용 코드가 쓰일 수 있는 시간
+const CODE_TTL: Duration = Duration::from_secs(600);
+/// 한 계정이 쥘 수 있는 쓰지 않은 코드 수. 넘으면 오래된 것부터 버린다
+const CODES_PER_USER: usize = 5;
+const CODE_HEAD: &str = "dc_";
+
+struct Code {
+    hash: String,
+    user_id: i64,
+    parent_id: i64,
+    until: Instant,
+}
+
+/// 쓰지 않은 일회용 코드. 서버가 다시 뜨면 사라지고, AI 가 새로 받으면 된다
+static CODES: LazyLock<Mutex<Vec<Code>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// 키에 딸린 기기 토큰으로 바꿀 일회용 코드를 만든다
+pub fn new_code(user_id: i64, parent_id: i64) -> String {
+    let code = format!("{CODE_HEAD}{}", &new_secret()[HEAD.len()..]);
+    let now = Instant::now();
+    let mut codes = CODES.lock().unwrap_or_else(|e| e.into_inner());
+    codes.retain(|x| x.until > now);
+    let mine = codes.iter().filter(|x| x.user_id == user_id).count();
+    if mine >= CODES_PER_USER
+        && let Some(i) = codes.iter().position(|x| x.user_id == user_id)
+    {
+        codes.remove(i);
+    }
+    codes.push(Code {
+        hash: hash(&code),
+        user_id,
+        parent_id,
+        until: now + CODE_TTL,
+    });
+    code
+}
+
+/// 일회용 코드를 쓴다. 맞고 아직 쓸 수 있으면 (계정, 딸린 키)
+pub fn take_code(code: &str) -> Option<(i64, i64)> {
+    if !code.starts_with(CODE_HEAD) {
+        return None;
+    }
+    let h = hash(code);
+    let now = Instant::now();
+    let mut codes = CODES.lock().unwrap_or_else(|e| e.into_inner());
+    codes.retain(|x| x.until > now);
+    let i = codes.iter().position(|x| x.hash == h)?;
+    let c = codes.remove(i);
+    Some((c.user_id, c.parent_id))
 }
 
 /// 키 글로 쓸 수 있는 키를 찾는다. 찾으면 마지막 사용을 1분에 한 번 적는다
@@ -206,19 +331,32 @@ pub fn find(secret: &str) -> db::Result<Option<Key>> {
         return Ok(None);
     }
     let c = db::conn();
+    // 기기 토큰은 딸린 키가 살아 있을 때만 쓰고, 그 키에 Pensieve 읽기가 없으면 범위가 없다
     let row = db::get(
         &c,
-        "SELECT id, user_id, name, scopes FROM mcp_keys WHERE hash = ? AND revoked_at IS NULL",
+        "SELECT k.id, k.user_id, k.name, k.scopes, k.parent_id, p.scopes AS parent_scopes \
+         FROM mcp_keys k LEFT JOIN mcp_keys p ON p.id = k.parent_id AND p.user_id = k.user_id \
+         WHERE k.hash = ? AND k.revoked_at IS NULL \
+         AND (k.parent_id IS NULL OR (p.id IS NOT NULL AND p.revoked_at IS NULL))",
         params![hash(secret)],
     )?;
     let Some(row) = row else {
         return Ok(None);
     };
+    let mut scopes = scopes_of(&row);
+    if db::int(&row, "parent_id").is_some() {
+        let parent: Vec<String> =
+            serde_json::from_str(db::text(&row, "parent_scopes").unwrap_or("[]"))
+                .unwrap_or_default();
+        if !parent.iter().any(|s| s == Scope::PensieveRead.name()) {
+            scopes.clear();
+        }
+    }
     let key = Key {
         id: db::int(&row, "id").unwrap_or(0),
         user_id: db::int(&row, "user_id").unwrap_or(0),
         name: db::text(&row, "name").unwrap_or("").to_string(),
-        scopes: scopes_of(&row),
+        scopes,
     };
     db::run(
         &c,

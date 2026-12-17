@@ -61,8 +61,8 @@ pub const SETUP_READ_ONLY: &str = "## 처음 설정
 /// 처음 설정을 하지 않기로 한 계정에 붙이는 줄
 /// 기기에 떠올리기 훅이 없을 때 AI 가 한 번 권하는 안내
 pub const HOOK_OFFER: &str = "## 이 기기 (Claude Code)
-- 이 세션의 첫 작업을 마친 답의 끝에서, 이 기기에 Pensieve 떠올리기 훅이 없으면(~/.claude/settings.json 의 enabledPlugins 에 pensieve-hooks@donote 가 없음) 질문 창으로 설치를 한 번 묻는다. 일을 시작하기 전에는 묻지 않는다. 자동 메모리에 하지 않기로 한 기록이 있으면 묻지 않는다.
-- 훅은 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 설치: /plugin 에서 마켓 kimhyunsoon/donote 를 더하고 pensieve-hooks 를 깐다. 키는 사용자가 donote 키 화면에서 Pensieve 를 떠올리기만으로 골라 만들고 깔 때 묻는 칸에 직접 넣는다.
+- 이 세션의 첫 작업을 마친 답의 끝에서, 이 기기에 Pensieve 떠올리기 훅이 없으면(~/.claude/settings.json 의 enabledPlugins 에 pensieve-hooks@donote 가 없음) 질문 창으로 이 기기에 깔지 한 번 묻는다. 일을 시작하기 전에는 묻지 않는다. 자동 메모리에 하지 않기로 한 기록이 있거나 pensieve_setup 도구가 없으면 묻지 않는다.
+- 훅은 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 깔기로 하면 안내로 끝내지 않고 pensieve_setup(action hook)을 불러 결과의 명령을 차례로 직접 실행한다. 사용자가 키를 만들거나 붙여 넣지 않는다(명령이 이 연결의 키에 딸린 기기 토큰을 받아 넣는다). sh 나 curl 이 없으면 깔 명령을 보이고 승인받아 깐다. 마치면 Claude Code 를 다시 시작하라고 알린다.
 - 하지 않기로 하면 자동 메모리에 남긴다.";
 pub const SETUP_DECLINED_LINE: &str = "사용자가 Pensieve 처음 설정을 하지 않기로 했다. 다시 묻지 않는다. 사용자가 원하면 pensieve_setup(action preview)부터 한다.";
 

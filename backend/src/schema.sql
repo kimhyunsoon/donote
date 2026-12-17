@@ -125,7 +125,8 @@ CREATE TABLE IF NOT EXISTS mcp_keys (
   scopes       TEXT NOT NULL,             -- JSON [범위]. 쓰기를 고르면 읽기도 들어 있다
   created_at   TEXT NOT NULL DEFAULT (datetime('now')),
   last_used_at TEXT,
-  revoked_at   TEXT
+  revoked_at   TEXT,
+  parent_id    INTEGER                    -- 기기 토큰이면 딸린 키. 목록에는 그 키의 기기 수로만 보인다
 );
 CREATE INDEX IF NOT EXISTS mcp_keys_user ON mcp_keys (user_id);
 

@@ -61,5 +61,5 @@
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
 - `pensieve_extend` 는 사용자가 아직 맞다고 했을 때 기한을 늘린다.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.
-- `pensieve_setup` 은 AI 도구에 Pensieve 를 붙이는 처음 설정이다. 기본 안의 규칙은 전체 계층에서 모든 계정에 나가므로 복사하지 않는다. `preview` 로 AI 도구에 붙일 글(claude_code, claude_ai)을 받아 사용자에게 보이고, 고른 것을 마치면 `apply`(pick 은 쓰지 않는다), 하지 않기로 하면 `decline`. 묻기 전에 부르지 않는다. 결과의 `setup` 이나 `note` 가 있으면 그 글을 따른다.
+- `pensieve_setup` 은 AI 도구에 Pensieve 를 붙이는 처음 설정이다. 기본 안의 규칙은 전체 계층에서 모든 계정에 나가므로 복사하지 않는다. `preview` 로 AI 도구에 붙일 글(claude_code, claude_ai)을 받아 사용자에게 보이고, 고른 것을 마치면 `apply`(pick 은 쓰지 않는다), 하지 않기로 하면 `decline`. 묻기 전에 부르지 않는다. 사용자가 이 기기에 떠올리기 훅을 깔기로 하면 `hook` 을 불러 결과의 steps 를 차례로 실행한다. 결과의 `setup` 이나 `note` 가 있으면 그 글을 따른다.
 - 모든 쓰기는 이력에 키 이름과 함께 남는다. 쓰기마다 `reason` 을 짧게 적는다.
