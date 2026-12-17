@@ -80,7 +80,9 @@
       {:else if p.status === 'withdrawn'}
         <p class="banner">요청한 계정이 거둔 제안이에요.</p>
       {/if}
-      {#if p.can_approve && (p.action === 'create' || p.action === 'update') && !p.after}
+      {#if p.action === 'retire' && p.status !== 'approved' && p.current?.status !== 'valid' && p.current?.status !== 'overdue'}
+        <p class="banner">대상 기억이 이미 내려졌어요. 반려해 주세요.</p>
+      {:else if p.can_approve && (p.action === 'create' || p.action === 'update') && !p.after}
         <p class="banner warn">지금은 이 제안을 반영할 수 없어요. 대상 기억이 보관됐거나 내용이 맞지 않아요.</p>
       {/if}
 

@@ -198,6 +198,13 @@ async fn pensieve_retire() {
     let e = refused(store::approve(&db::conn(), boss, &p_dan, None, today()));
     assert!(e.contains("이미 내린 기억"), "{e}");
     assert_eq!(proposal(&p_dan).0, "pending");
+    // 화면도 승인을 막는다
+    let v = store::screen_proposal(&db::conn(), boss, &p_dan, today())
+        .ok()
+        .flatten()
+        .unwrap();
+    assert_eq!(v["can_approve"], false, "{v}");
+    assert_eq!(v["can_reject"], true, "{v}");
     ok(store::reject(&db::conn(), boss, &p_dan, None));
     // 내린 기억을 다시 내리면 제안이 아니라 거절이다
     let e = refused(store::retire(

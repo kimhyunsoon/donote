@@ -1639,6 +1639,8 @@ pub fn screen_proposal(
         &format!("SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE e.id = ?2"),
         params![user, s(&p, "entry_id")],
     )?;
+    // 내리기 제안은 대상이 아직 유효할 때만 승인할 수 있다
+    let ready = action != ACTION_RETIRE || row.as_ref().is_some_and(current);
     let payload = parsed(&p, "payload");
     let fields = if action != "create" && action != "update" {
         vec![]
@@ -1683,7 +1685,7 @@ pub fn screen_proposal(
         "after": after.as_ref().map(|x| &x.0),
         "after_scope": after.as_ref().map(|x| &x.1),
         "similar": after.as_ref().map_or(&vec![], |x| &x.2),
-        "can_approve": owner && open,
+        "can_approve": owner && open && ready,
         "can_reject": owner && pending,
         "can_withdraw": mine && pending,
     })))

@@ -54,7 +54,7 @@
     void pensieve.loadProposals();
   });
 
-  /** 보관은 기한 지난 것, 이 계정에서 끈 전체 기억, 내린 것 차례로 둔다 */
+  /** 보관은 기한 지난 것, 내린 것 차례로 둔다 */
   const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue'));
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
