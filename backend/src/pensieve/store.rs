@@ -244,6 +244,7 @@ pub const PROPOSAL_REJECTED: &str = "rejected";
 pub const PROPOSAL_WITHDRAWN: &str = "withdrawn";
 /// 오너가 아닌 계정이 전체 기억을 내리자고 한 제안
 const ACTION_RETIRE: &str = "retire";
+const ACTION_EXTEND: &str = "extend";
 /// 제안 알림 줄의 글자 수
 const NOTICE_LINE: usize = 200;
 
@@ -1207,10 +1208,11 @@ fn propose_retire(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<V
     if !current(row) {
         return Err(bad(format!("{id} 는 이미 내린 기억이에요")));
     }
+    // 같은 기억의 같은 제안은 어느 계정이 올렸든 하나만 기다린다
     if let Some(p) = db::get(
         c,
-        "SELECT id FROM pv_proposals WHERE user_id = ? AND entry_id = ? AND action = ? AND status = ?",
-        params![who.user, id, ACTION_RETIRE, PROPOSAL_PENDING],
+        "SELECT id FROM pv_proposals WHERE entry_id = ? AND action = ? AND status = ? ORDER BY created_at LIMIT 1",
+        params![id, ACTION_RETIRE, PROPOSAL_PENDING],
     )? {
         return proposed(c, s(&p, "id"), to, ACTION_RETIRE, true);
     }
@@ -1234,6 +1236,47 @@ fn propose_retire(c: &Connection, who: Who, row: &Row, args: &Value) -> Result<V
         ));
     }
     Ok(out)
+}
+
+/// 오너가 아닌 계정의 계층 기억 기한 늘리기는 연장 제안이 된다. 승인되면 그 계층을 읽는 모든 계정에 늘어난다
+fn propose_extend(
+    c: &Connection,
+    who: Who,
+    row: &Row,
+    args: &Value,
+    today: NaiveDate,
+) -> Result<Value> {
+    let id = s(row, "id");
+    let to = layer(row);
+    if owners(c, to)?.is_empty() {
+        return Err(no_owner(c, to));
+    }
+    if !current(row) {
+        return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
+    }
+    let due = match args.get("review_due") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(fields::due(v, today).map_err(bad)?),
+    };
+    if let Some(p) = db::get(
+        c,
+        "SELECT id FROM pv_proposals WHERE entry_id = ? AND action = ? AND status = ? ORDER BY created_at LIMIT 1",
+        params![id, ACTION_EXTEND, PROPOSAL_PENDING],
+    )? {
+        return proposed(c, s(&p, "id"), to, ACTION_EXTEND, true);
+    }
+    // 연장은 대상, 이유, 적은 기한만 남긴다. 기한을 적지 않았으면 승인한 날부터 기본 날수다
+    let kept = json!({ "id": id, "reason": args.get("reason"), "review_due": due });
+    let pid = new_proposal(
+        c,
+        who,
+        to,
+        ACTION_EXTEND,
+        Some(id),
+        Some(rev_of(row)),
+        &kept,
+    )?;
+    proposed(c, &pid, to, ACTION_EXTEND, false)
 }
 
 fn new_proposal(
@@ -1298,6 +1341,7 @@ fn action_label(action: &str) -> &'static str {
         "create" => "덧붙이기",
         "update" => "고치기",
         ACTION_RETIRE => "내리기",
+        ACTION_EXTEND => "기한 연장",
         _ => "끄기",
     }
 }
@@ -1361,13 +1405,20 @@ fn proposed(c: &Connection, pid: &str, to: &str, action: &str, again: bool) -> R
         format!(
             "{what}이라 내리기 제안으로 올렸어요. {name} 승인하면 {all}에서 내려져요. 승인 전에는 아무것도 바뀌지 않아요"
         )
+    } else if action == ACTION_EXTEND {
+        format!(
+            "{what}이라 기한 연장 제안으로 올렸어요. {name} 승인하면 {all}에 기한이 늘어나요. 승인 전에는 기한이 그대로예요"
+        )
     } else {
         format!(
             "{what}이라 제안으로 올렸어요. {name} 승인하면 반영돼요. 승인 전에는 아무것도 바뀌지 않아요"
         )
     };
     if again {
-        note = format!("같은 내리기 제안이 이미 기다리고 있어요. {note}");
+        note = format!(
+            "같은 {} 제안이 이미 기다리고 있어요. {note}",
+            action_label(action)
+        );
     }
     Ok(json!({
         "proposal": pid,
@@ -1492,6 +1543,29 @@ pub fn approve(
                 key: None,
             };
             retire_in(&tx, proposer, user, &row, None, Some(&reason))?;
+            Some(id.to_string())
+        }
+        ACTION_EXTEND => {
+            let id = s(&p, "entry_id");
+            let row = need_own(&tx, user, id)?;
+            if !current(&row) {
+                return Err(bad(format!(
+                    "{id} 는 내린 기억이라 기한을 늘릴 수 없어요. 반려해 주세요"
+                )));
+            }
+            let due = match args.get("review_due") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    fields::due(v, today)
+                        .map_err(|e| bad(format!("제안한 기한이 지났어요. 반려해 주세요({e})")))?,
+                ),
+            };
+            // 늘린 이력은 제안한 계정의 것으로 남긴다
+            let proposer = Who {
+                user: by,
+                key: None,
+            };
+            extend_in(&tx, proposer, &row, due, Some(&reason), today)?;
             Some(id.to_string())
         }
         other => {
@@ -1823,7 +1897,8 @@ pub fn screen_proposal(
         params![user, s(&p, "entry_id")],
     )?;
     // 내리기 제안은 대상이 아직 유효할 때만 승인할 수 있다
-    let ready = action != ACTION_RETIRE || row.as_ref().is_some_and(current);
+    let ready =
+        (action != ACTION_RETIRE && action != ACTION_EXTEND) || row.as_ref().is_some_and(current);
     let payload = parsed(&p, "payload");
     let fields = if action != "create" && action != "update" {
         vec![]
@@ -1862,6 +1937,8 @@ pub fn screen_proposal(
         "base_rev": base_rev,
         "now_rev": now_rev,
         "moved": open && action == "update" && base_rev != now_rev,
+        // 연장 제안이 적은 기한. 없으면 승인한 날부터 기본 날수다
+        "review_due": if action == ACTION_EXTEND { payload.get("review_due").cloned().unwrap_or(Value::Null) } else { Value::Null },
         "fields": fields,
         "current": current.as_ref().map(|x| &x.0),
         "current_scope": current.as_ref().map(|x| &x.1),
@@ -2648,35 +2725,47 @@ pub fn screen_retire(
 }
 
 /// 기한 늘리기. 사용자가 아직 맞다고 했을 때
+/// 오너가 아닌 계정이 계층 기억에 부르면 연장 제안이 된다
 pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
+    let seen = need(c, who.user, &id)?;
+    if owner_of(&seen) != who.user && layer(&seen) != LAYER_PERSONAL {
+        return propose_extend(c, who, &seen, args, today);
+    }
     let tx = c.unchecked_transaction()?;
     let row = need_write(&tx, who.user, &id, "오너 계정만 기한을 늘릴 수 있어요")?;
     if !current(&row) {
         return Err(bad(format!("{id} 는 내린 기억이라 기한을 늘릴 수 없어요")));
     }
     let due = match args.get("review_due") {
-        None | Some(Value::Null) => after_days(today, review_days(s(&row, "kind"))),
-        Some(v) => fields::due(v, today).map_err(bad)?,
+        None | Some(Value::Null) => None,
+        Some(v) => Some(fields::due(v, today).map_err(bad)?),
     };
-    let rev = rev_of(&row) + 1;
-    db::run(
-        &tx,
-        "UPDATE pv_entries SET review_due = ?, rev = ?, updated_at = ? WHERE id = ?",
-        params![&due, rev, now(), &id],
-    )?;
-    history_add(
-        &tx,
-        who,
-        &id,
-        rev,
-        "extend",
-        Some(raw(&row)),
-        reason.as_deref(),
-    )?;
+    let (rev, due) = extend_in(&tx, who, &row, due, reason.as_deref(), today)?;
     tx.commit()?;
     Ok(json!({ "id": id, "rev": rev, "status": VALID, "review_due": due, "changed": [id] }))
+}
+
+/// 기한을 `due` 로, 없으면 오늘부터 종류별 기본 날수로 늘리고 이력을 `who` 로 남긴다
+fn extend_in(
+    c: &Connection,
+    who: Who,
+    row: &Row,
+    due: Option<String>,
+    reason: Option<&str>,
+    today: NaiveDate,
+) -> Result<(i64, String)> {
+    let id = s(row, "id");
+    let due = due.unwrap_or_else(|| after_days(today, review_days(s(row, "kind"))));
+    let rev = rev_of(row) + 1;
+    db::run(
+        c,
+        "UPDATE pv_entries SET review_due = ?, rev = ?, updated_at = ? WHERE id = ?",
+        params![&due, rev, now(), id],
+    )?;
+    history_add(c, who, id, rev, "extend", Some(raw(row)), reason)?;
+    Ok((rev, due))
 }
 
 /// 내린 기억 하나를 이력의 옛 내용까지 지운다. 이력에는 지웠다는 줄과 이유만 남는다

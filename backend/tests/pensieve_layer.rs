@@ -519,11 +519,17 @@ async fn pensieve_layer() {
         &json!({ "id": all_global, "reason": "시험" }),
         today(),
     ));
-    let p_late2 = v["proposal"].as_str().unwrap().to_string();
-    ok(store::approve(&db::conn(), boss, &p_late, None, today()));
-    let e = refused(store::approve(&db::conn(), boss, &p_late2, None, today()));
+    // 같은 기억의 내리기 제안은 어느 계정이 올렸든 하나만 기다린다
+    assert_eq!(v["proposal"].as_str(), Some(p_late.as_str()));
+    ok(store::retire(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": all_global, "reason": "시험" }),
+        today(),
+    ));
+    let e = refused(store::approve(&db::conn(), boss, &p_late, None, today()));
     assert!(e.contains("이미 내린 기억"), "{e}");
-    assert_eq!(proposal(&p_late2).0, "pending");
+    assert_eq!(proposal(&p_late).0, "pending");
 
     // 관계: 개인에서 전체로는 누구나, 전체에서 나가는 것은 오너만. 기한과 지우기는 오너만
     let v = ok(store::link(
@@ -561,13 +567,25 @@ async fn pensieve_layer() {
         &json!({ "close": [{ "rel": "related", "from": bob_own, "to": all_house }] }),
         today(),
     ));
-    let e = refused(store::extend(
+    // 일반 계정의 전체 기억 연장은 제안이고 기한은 그대로다
+    let due = |id: &str| {
+        db::get(
+            &db::conn(),
+            "SELECT review_due FROM pv_entries WHERE id = ?",
+            params![id],
+        )
+        .unwrap()
+        .and_then(|r| db::text(&r, "review_due").map(String::from))
+    };
+    let before = due(&all_house);
+    let v = ok(store::extend(
         &db::conn(),
         who(b),
         &json!({ "id": all_house, "reason": "시험" }),
         today(),
     ));
-    assert!(e.contains("오너 계정만 기한을"), "{e}");
+    assert_eq!(v["action"], "extend", "{v}");
+    assert_eq!(due(&all_house), before);
     let e = refused(store::forget(
         &db::conn(),
         who(b),
@@ -580,7 +598,7 @@ async fn pensieve_layer() {
     let dir_b = format!("u{b}");
     assert!(!files.keys().any(|k| k.ends_with("/off.jsonl")));
     let props = &files[&format!("{dir_b}/proposals.jsonl")];
-    assert_eq!(props.lines().count(), 7, "{props}");
+    assert_eq!(props.lines().count(), 8, "{props}");
 
     start_bundle(boss, &all_house);
     let _ = std::fs::remove_dir_all(&dir);

@@ -157,10 +157,10 @@ export interface MemoryList {
 }
 
 /** off 는 계정마다 끄던 옛 제안이라 지난 제안에만 있다 */
-export type ProposalAction = 'create' | 'update' | 'retire' | 'off';
+export type ProposalAction = 'create' | 'update' | 'retire' | 'extend' | 'off';
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
-export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', retire: '내리기', off: '끄기' };
+export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', retire: '내리기', extend: '기한 연장', off: '끄기' };
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려', withdrawn: '철회됨' };
 
 /** 제안이 바꾸는 칸의 이름 */
@@ -234,12 +234,14 @@ export interface Proposal extends Omit<ProposalSummary, 'title'> {
   reason: string | null;
   decided_note: string | null;
   result_id: string | null;
-  /** 고치기와 끄기의 대상 */
+  /** 고치기, 내리기, 기한 연장의 대상 */
   entry: (MemoryName & { rev: number; text: string }) | null;
   base_rev: number | null;
   now_rev: number | null;
   /** 제안한 뒤 대상이 바뀌었다 */
   moved: boolean;
+  /** 기한 연장 제안이 적은 기한. 없으면 승인한 날부터 기본 날수 */
+  review_due: string | null;
   /** 제안이 바꾸는 칸 */
   fields: ProposalField[];
   /** 지금 기억(제안한 때와 관계없이) */

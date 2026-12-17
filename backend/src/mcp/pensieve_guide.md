@@ -21,7 +21,7 @@
 - `pensieve_get` 은 하나 전체와 관계(양쪽), 최근 이력 5개를 준다. 고칠 때는 여기서 읽은 `rev` 를 쓴다.
 - `pensieve_projects` 는 프로젝트마다 props(paths, repo, stack 등), 따르는 규칙, 할 일.
 - `pensieve_due` 는 기한 지난 것(within_days 로 곧 닿는 것까지).
-- `pensieve_usage` 는 최근 days 일의 쓰임 신호(세션당 찾기, 빗나간 찾기, 많이 읽힌 기억과 읽히지 않은 기억, 바로잡기 후보). 'Pensieve 정리' 와 개선 제안의 근거로 본다.
+- `pensieve_usage` 는 최근 days 일의 쓰임 신호(세션당 찾기, 빗나간 찾기, 많이 읽힌 기억과 읽히지 않은 기억, 바로잡기 후보). 'Pensieve 정리' 와 개선 제안의 근거로 본다. 계층(전체, 팀)의 오너면 `layers` 에 그 계층 기억마다 모든 계정의 읽기를 합한 횟수(찾기에 나옴, 열림, 훅으로 넣음)와 누구도 찾거나 열지 않은 기억이 온다. 기억의 쓸모를 판단하는 지표로만 쓴다.
 - `pensieve_cursor`, `pensieve_cursor_set` 은 슬랙 채널 같은 출처의 마지막으로 읽은 지점(예: source `slack:<워크스페이스>/<채널>`, at 은 마지막 메시지 ts).
 
 ## 지킬 것

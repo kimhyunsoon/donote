@@ -80,7 +80,7 @@
       {:else if p.status === 'withdrawn'}
         <p class="banner">요청한 계정이 거둔 제안이에요.</p>
       {/if}
-      {#if p.action === 'retire' && p.status !== 'approved' && p.current?.status !== 'valid' && p.current?.status !== 'overdue'}
+      {#if (p.action === 'retire' || p.action === 'extend') && p.status !== 'approved' && p.current?.status !== 'valid' && p.current?.status !== 'overdue'}
         <p class="banner">대상 기억이 이미 내려졌어요. 반려해 주세요.</p>
       {:else if p.can_approve && (p.action === 'create' || p.action === 'update') && !p.after}
         <p class="banner warn">지금은 이 제안을 반영할 수 없어요. 대상 기억이 보관됐거나 내용이 맞지 않아요.</p>
@@ -93,12 +93,15 @@
         {#if p.decided_by}<dt>정한 계정</dt><dd>{p.decided_by}</dd>{/if}
         {#if p.status === 'rejected' && p.decided_note}<dt>반려 사유</dt><dd class="wrap">{p.decided_note}</dd>{/if}
         {#if p.reason}<dt>이유</dt><dd class="wrap">{p.reason}</dd>{/if}
+        {#if p.action === 'extend'}<dt>요청한 기한</dt><dd class="num">{p.review_due ? dateLabel(p.review_due) : '승인한 날부터 기본 기간'}</dd>{/if}
         {#if p.action === 'update' && p.fields.length > 0}<dt>바뀌는 칸</dt><dd>{p.fields.map((f) => fieldLabel(f.key)).join(', ')}</dd>{/if}
       </dl>
 
       <h2 class="disp">적용 범위</h2>
       {#if p.action === 'retire'}
         <p class="scope">승인하면 {p.current_scope && p.current_scope.layer !== 'all' ? '그 팀의 모든 계정' : '모든 계정'}에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
+      {:else if p.action === 'extend'}
+        <p class="scope">승인하면 {p.current_scope && p.current_scope.layer !== 'all' ? '그 팀의 모든 계정' : '모든 계정'}에 검토 기한이 늘어나요.</p>
       {:else if p.action === 'off'}
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
@@ -126,8 +129,8 @@
             {/each}
           </ul>
         {/if}
-      {:else if p.action === 'retire' || p.action === 'off'}
-        {#if p.current}<div class="cards">{@render card(p.action === 'retire' ? '내릴 규칙' : '끌 규칙', p.current, false)}</div>{/if}
+      {:else if p.action === 'retire' || p.action === 'extend' || p.action === 'off'}
+        {#if p.current}<div class="cards">{@render card(p.action === 'retire' ? '내릴 규칙' : p.action === 'extend' ? '기한을 늘릴 규칙' : '끌 규칙', p.current, false)}</div>{/if}
       {:else if p.after && p.current}
         <div class="cards compare">
           {@render card('지금 규칙', p.current, false)}

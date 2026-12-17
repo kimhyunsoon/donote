@@ -172,8 +172,18 @@ async fn pensieve_retire() {
     let v = retire(amy, &soft);
     assert_eq!(v["proposal"], p_soft.as_str());
     assert!(v["note"].as_str().unwrap().contains("이미 기다리고"), "{v}");
-    // 다른 일반 계정의 같은 내리기는 따로 쌓인다
-    let p_dan = retire(dan, &soft)["proposal"].as_str().unwrap().to_string();
+    // 다른 일반 계정의 같은 내리기도 기다리는 제안 하나를 돌려준다
+    assert_eq!(retire(dan, &soft)["proposal"], p_soft.as_str());
+    // 다른 제안(기한 연장)은 따로 쌓인다
+    let p_dan = ok(store::extend(
+        &db::conn(),
+        who(dan),
+        &json!({ "id": soft, "reason": "시험" }),
+        today(),
+    ))["proposal"]
+        .as_str()
+        .unwrap()
+        .to_string();
     assert_ne!(p_dan, p_soft);
 
     // 일반 계정은 내리기 제안을 승인하지 못한다
@@ -196,7 +206,7 @@ async fn pensieve_retire() {
     }
     // 같은 기억의 남은 제안은 승인할 수 없고 반려할 수 있다
     let e = refused(store::approve(&db::conn(), boss, &p_dan, None, today()));
-    assert!(e.contains("이미 내린 기억"), "{e}");
+    assert!(e.contains("내린 기억"), "{e}");
     assert_eq!(proposal(&p_dan).0, "pending");
     // 화면도 승인을 막는다
     let v = store::screen_proposal(&db::conn(), boss, &p_dan, today())

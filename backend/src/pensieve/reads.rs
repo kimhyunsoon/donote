@@ -23,6 +23,8 @@ const DAYS_MAX: i64 = 90;
 const MISSED_SHOWN: usize = 30;
 const TOP_SHOWN: usize = 20;
 const UNREAD_SHOWN: usize = 50;
+/// 계층마다 쓰임을 싣는 기억 수
+const LAYER_SHOWN: usize = 30;
 /// 사용자가 AI 를 바로잡은 일을 남긴 개선 후보의 찾기 낱말과 단계
 pub const CORRECT_KEY: &str = "바로잡기";
 const STAGES: [&str; 3] = ["따르기", "떠올리기", "남기기"];
@@ -364,7 +366,11 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let mut start_only: BTreeMap<String, i64> = BTreeMap::new();
     let mut untouched: BTreeMap<String, i64> = BTreeMap::new();
     let mut untouched_list = vec![];
-    for e in entries.iter().filter(|e| text(e, "status") == "valid") {
+    // 계층 기억은 이 계정의 읽기만으로 판단하지 않고 layers 에서 모든 계정의 읽기로 센다
+    for e in entries
+        .iter()
+        .filter(|e| text(e, "status") == "valid" && text(e, "layer") == store::LAYER_PERSONAL)
+    {
         let id = text(e, "id");
         if found.contains_key(id) || opened.contains_key(id) {
             continue;
@@ -468,11 +474,128 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             "by_memory": top(about, TOP_SHOWN),
         },
     });
+    if let Some(layers) = layer_usage(c, who, &since, today)? {
+        out["layers"] = layers;
+    }
     // 연결 기다림은 모든 계정의 호출을 합친 것이라 전체 계층의 오너에게만 준다
     if store::owns_all(c, who.user)? {
         out["db_wait"] = waits(c, &since)?;
     }
     Ok(out)
+}
+
+/// 기억 하나가 모든 계정에서 읽힌 수
+#[derive(Default)]
+struct Seen {
+    found: i64,
+    opened: i64,
+    injected: i64,
+    shown: bool,
+}
+
+/// 이 계정이 오너인 계층(전체, 팀)마다 기억별 쓰임. 모든 계정의 읽기를 합하되 남의 기록에서는
+/// 도구와 기억 id 만 읽어 질의 글, 작업 폴더, 계정은 결과에 들어오지 않는다. 오너인 계층이 없으면 None
+fn layer_usage(c: &Connection, who: Who, since: &str, today: NaiveDate) -> Result<Option<Value>> {
+    let layers = db::all(
+        c,
+        "SELECT l.id, l.name FROM pv_layers l JOIN pv_members m ON m.layer = l.id \
+         WHERE m.user_id = ? AND m.role = 'owner' ORDER BY l.id <> ?, l.name, l.id",
+        params![who.user, store::LAYER_ALL],
+    )?;
+    if layers.is_empty() {
+        return Ok(None);
+    }
+    let mut seen: HashMap<String, Seen> = HashMap::new();
+    let mut per_layer = vec![];
+    for l in &layers {
+        let rows = db::all(
+            c,
+            "SELECT * FROM pv_entries WHERE layer = ? AND status = 'valid' ORDER BY updated_at, id",
+            params![text(l, "id")],
+        )?;
+        for r in &rows {
+            seen.insert(text(r, "id").to_string(), Seen::default());
+        }
+        per_layer.push(rows);
+    }
+    let reads = db::all(
+        c,
+        "SELECT tool, ids FROM pv_reads WHERE at >= ? AND tool IN \
+         ('pensieve_guide', 'hook_start', 'pensieve_search', 'pensieve_get', 'hook_recall')",
+        params![since],
+    )?;
+    for r in &reads {
+        let tool = text(r, "tool");
+        for id in ids_of(r) {
+            // 오너인 계층의 기억만 센다. 남의 개인 기억과 다른 팀 기억의 id 는 버린다
+            let Some(x) = seen.get_mut(&id) else {
+                continue;
+            };
+            match tool {
+                "pensieve_search" => x.found += 1,
+                "pensieve_get" => x.opened += 1,
+                "hook_recall" => x.injected += 1,
+                _ => x.shown = true,
+            }
+        }
+    }
+    let mut out = vec![];
+    for (l, rows) in layers.iter().zip(&per_layer) {
+        let mut used = vec![];
+        let mut start_only: BTreeMap<String, i64> = BTreeMap::new();
+        let mut untouched: BTreeMap<String, i64> = BTreeMap::new();
+        let mut untouched_list = vec![];
+        for e in rows {
+            let x = &seen[text(e, "id")];
+            if x.found + x.opened > 0 || x.injected > 0 {
+                used.push((x.found + x.opened + x.injected, e, x));
+                if x.found + x.opened > 0 {
+                    continue;
+                }
+            }
+            let kind = text(e, "kind").to_string();
+            if x.shown || x.injected > 0 {
+                *start_only.entry(kind).or_default() += 1;
+            } else {
+                *untouched.entry(kind).or_default() += 1;
+                if untouched_list.len() < UNREAD_SHOWN {
+                    untouched_list.push(store::brief(e, today));
+                }
+            }
+        }
+        used.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| text(a.1, "id").cmp(text(b.1, "id")))
+        });
+        let top: Vec<Value> = used
+            .iter()
+            .take(LAYER_SHOWN)
+            .map(|(_, e, x)| {
+                json!({
+                    "id": text(e, "id"),
+                    "title": text(e, "title"),
+                    "found": x.found,
+                    "opened": x.opened,
+                    "injected": x.injected,
+                })
+            })
+            .collect();
+        out.push(json!({
+            "layer": text(l, "id"),
+            "name": text(l, "name"),
+            "memories": rows.len(),
+            "used": top,
+            "unread": {
+                "start_only": start_only,
+                "untouched": untouched,
+                "untouched_list": untouched_list,
+            },
+        }));
+    }
+    Ok(Some(json!({
+        "note": "이 계정이 오너인 계층의 기억을 모든 계정의 읽기로 센 횟수다. 기억의 쓸모를 판단하는 지표로만 쓴다(누가 읽었는지는 없다)",
+        "list": out,
+    })))
 }
 
 #[cfg(test)]
