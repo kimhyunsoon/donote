@@ -217,6 +217,15 @@ pub fn hook(key: &Key, input: &Value) -> Out {
     match event {
         "SessionStart" => {
             recall::forget_session(&session);
+            // 기기가 알린 작업 폴더의 원격 저장소는 시작 묶음이 프로젝트를 고르는 데 쓴다
+            if let Some(dir) = input["dir"].as_str() {
+                let c = db::conn();
+                if let Err(Error::Db(e)) =
+                    store::remember_dir(&c, key.user_id, dir, input["repo"].as_str().unwrap_or(""))
+                {
+                    tracing::warn!("pensieve dir: {e}");
+                }
+            }
             if input["source"] != "compact" {
                 return quiet();
             }
@@ -332,7 +341,7 @@ fn hook_steps(key: &Key, origin: &str) -> Value {
                 "run": claim
             }
         ],
-        "note": "steps 의 run 을 차례로 그대로 실행한다. 일회용 코드는 10분 동안 한 번만 쓰이고, 실패하면 hook 을 다시 불러 새 명령을 받는다. 마치면 Claude Code 를 다시 시작해야 훅이 켜진다고 사용자에게 알린다. 키 화면에는 이 연결의 키 하나에 기기 수로만 보이고, 그 키를 지우면 함께 지워진다."
+        "note": "steps 의 run 을 차례로 그대로 실행한다. 일회용 코드는 10분 동안 한 번만 쓰이고, 실패하면 hook 을 다시 불러 새 명령을 받는다. 마치면 Claude Code 를 다시 시작해야 훅이 켜진다고 사용자에게 알린다. 키 화면에는 이 연결의 키 하나에 기기 수로만 보이고, 그 키를 지우면 함께 지워진다. 훅은 세션을 시작하면 작업 폴더(git 최상위)와 원격 저장소 이름(owner/name)을 donote 에 알린다."
     })
 }
 

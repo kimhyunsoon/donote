@@ -14,7 +14,7 @@
 | sources | 예 | `[{"kind", "ref", "at", "note"}]`. kind 는 `conversation`, `slack`(ref 에 메시지 고유 주소), `page`(ref 에 donote 페이지 id), `web`(ref 에 주소), `repo`(ref 에 `저장소@커밋` 이나 경로), `user`. at 은 날짜(없으면 오늘), note 는 한 줄 |
 | basis | 예 | `user` 사용자가 말하거나 확인함, `ai` AI 가 추론함. 사용자가 확인했을 때만 user. rule 의 `must` 는 user 일 때만 쓸 수 있다 |
 | security | 아니오 | 보안에 관한 것이면 true |
-| props | 아니오 | 종류별 칸. project 는 `{"paths", "repo", "stack", "deploy", "url"}` 처럼. stack 에는 쓰는 기술을 버전까지 적는다(예: `"Rust axum 0.8.9, Svelte 5 + Vite 8"`) |
+| props | 아니오 | 종류별 칸. project 는 `{"paths", "repo", "stack", "deploy", "url"}` 처럼. stack 에는 쓰는 기술을 버전까지 적는다(예: `"Rust axum 0.8.9, Svelte 5 + Vite 8"`). repo 는 원격 저장소를 `owner/name` 으로 적는다(시작 묶음이 작업 폴더의 원격과 견준다) |
 | review_due | 아니오 | 검토 기한 YYYY-MM-DD. 기본값 rule, project 180일, case 90일, chore 60일 |
 
 - 비밀번호, 키, 토큰, 개인 키, 비밀번호 든 접속 주소, 주민번호 모양은 서버가 거절한다. 그 값만 빼거나 `<비밀값>` 으로 바꿔 다시 쓴다. 전화번호와 이메일은 막지 않는다.

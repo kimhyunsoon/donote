@@ -216,12 +216,35 @@ async fn hook_recall() {
         json!({ "session_id": "s3", "hook_event_name": "PostToolUseFailure", "tool_name": "Edit",
             "tool_input": {}, "error": "Exit code 144" }),
         json!({ "session_id": "s3", "hook_event_name": "SessionStart", "source": "startup", "cwd": "~" }),
+        json!({ "session_id": "s4", "hook_event_name": "SessionStart", "source": "startup", "cwd": "~/w/app/src",
+            "dir": "~/w/app", "repo": "Acme/App" }),
+        json!({ "session_id": "s4", "hook_event_name": "SessionStart", "source": "clear", "cwd": "~/w/lib",
+            "dir": "~/w/lib", "repo": "acme/lib" }),
+        json!({ "session_id": "s4", "hook_event_name": "SessionStart", "source": "resume", "cwd": "~/w/lib",
+            "dir": "~/w/lib", "repo": "" }),
         json!("not an object"),
     ];
     for q in quiet {
         let (status, v) = http(&app, hook, &auth, q.clone()).await;
         assert_eq!((status, &v), (200, &json!({})), "{q}");
     }
+    // 세션 시작은 작업 폴더의 원격 저장소만 남기고 읽기 기록은 남기지 않는다. 원격이 없어진 폴더는 지운다
+    let dirs = db::all(
+        &db::conn(),
+        "SELECT dir, repo FROM pv_dirs ORDER BY dir",
+        params![],
+    )
+    .unwrap();
+    let dirs: Vec<(String, String)> = dirs
+        .iter()
+        .map(|r| {
+            (
+                db::text(r, "dir").unwrap().to_string(),
+                db::text(r, "repo").unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(dirs, vec![("~/w/app".to_string(), "acme/app".to_string())]);
 
     // 압축 뒤에는 시작 묶음을 싣고, 그 세션에 넣은 기억을 다시 넣을 수 있다
     let (_, v) = http(

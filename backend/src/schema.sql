@@ -287,3 +287,13 @@ CREATE TABLE IF NOT EXISTS pv_cursors (
   updated_at TEXT NOT NULL,
   PRIMARY KEY (user_id, source)
 );
+
+-- 기기 훅이 알린 작업 폴더(git 최상위, 홈은 ~)와 그 원격 저장소(owner/name). 시작 묶음이 작업 폴더의 프로젝트를 repo 로 고르는 데 쓴다.
+-- 기기에서 다시 알리는 값이라 백업하지 않는다
+CREATE TABLE IF NOT EXISTS pv_dirs (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  dir     TEXT NOT NULL,
+  repo    TEXT NOT NULL,
+  at      TEXT NOT NULL,                -- 한국 시각
+  PRIMARY KEY (user_id, dir)
+);

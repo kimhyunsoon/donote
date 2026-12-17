@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pensieve 떠올리기 훅. Bash 가 실패하거나 출력에 오류 모양이 있으면 명령과 오류 글을 가려 donote 에 보내고,
-# 맞는 기억의 제목을 맥락에 넣는다. 대화가 압축된 뒤에는 시작 묶음을 다시 싣는다.
+# 맞는 기억의 제목을 맥락에 넣는다. 세션을 시작하면 작업 폴더의 원격 저장소를 알리고, 대화가 압축된 뒤에는 시작 묶음을 다시 싣는다.
 # 기기에 따로 깔 것이 없도록 sh, sed, grep, curl 만 쓴다(맥, 리눅스, 윈도우의 Git Bash 에 있다).
 # 어떤 경우에도 명령 결과와 세션을 바꾸지 않도록 항상 0 으로 끝나고, 실패하면 아무것도 내지 않는다.
 
@@ -56,14 +56,37 @@ event=$(field hook_event_name)
 session=$(hashed "$(field session_id)")
 case "$event" in
   SessionStart)
-    [ "$(field source)" = compact ] || exit 0
-    cwd=$(field cwd)
+    source=$(field source)
+    case "$source" in startup | resume | clear | compact | fork) ;; *) exit 0 ;; esac
     home=$(printf '%s' "$HOME" | sed 's/\\/\\\\/g')
-    case "$cwd" in
-      "$home") cwd='~' ;;
-      "$home"/*) cwd="~${cwd#"$home"}" ;;
-    esac
-    body='{"hook_event_name":"SessionStart","source":"compact","session_id":"'"$session"'","cwd":"'"$cwd"'"}'
+    tilde() {
+      case "$1" in
+        "$home") printf '~' ;;
+        "$home"/*) printf '~%s' "${1#"$home"}" ;;
+        *) printf '%s' "$1" ;;
+      esac
+    }
+    cwd=$(field cwd)
+    # 작업 폴더의 git 최상위와 원격 저장소(owner/name 만)
+    dir=''
+    repo=''
+    if command -v git >/dev/null 2>&1; then
+      at="$cwd"
+      [ -d "$at" ] || at=.
+      top=$(git -C "$at" rev-parse --show-toplevel 2>/dev/null)
+      if [ -n "$top" ]; then
+        name=$(git -C "$at" remote 2>/dev/null | grep -x origin || git -C "$at" remote 2>/dev/null | head -n 1)
+        url=''
+        [ -z "$name" ] || url=$(git -C "$at" remote get-url "$name" 2>/dev/null)
+        repo=$(printf '%s' "$url" | sed -E -e 's#/+$##' -e 's#\.git$##' -e 's#.*[/:]([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)$#\1#' | grep -E '^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$')
+        dir=$(tilde "$top" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')
+      fi
+    fi
+    cwd=$(tilde "$cwd")
+    [ "$source" = compact ] || [ -n "$dir" ] || exit 0
+    body='{"hook_event_name":"SessionStart","source":"'"$source"'","session_id":"'"$session"'","cwd":"'"$cwd"'"'
+    [ -z "$dir" ] || body="$body"',"dir":"'"$dir"'","repo":"'"$repo"'"'
+    body="$body}"
     ;;
   PostToolUse | PostToolUseFailure)
     [ "$(field tool_name)" = Bash ] || exit 0

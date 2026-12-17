@@ -3544,6 +3544,74 @@ pub fn under(cwd: &str, path: &str) -> bool {
     !p.is_empty() && (c == p || c.strip_prefix(p).is_some_and(|rest| rest.starts_with('/')))
 }
 
+/// 계정마다 남기는 작업 폴더 수. 넘으면 오래 안 알린 것부터 지운다
+const DIRS_MAX: i64 = 300;
+const DIR_LEN: usize = 1000;
+
+/// 저장소 주소를 견줄 꼴(owner/name, 소문자)로 줄인다. 원격 주소(https, ssh, scp 꼴)와 owner/name 을 받고,
+/// 공백이 있거나 두 마디가 안 되는 설명형 값은 None
+pub fn repo_key(repo: &str) -> Option<String> {
+    let r = repo.trim();
+    if r.is_empty() || r.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let r = r.trim_end_matches('/');
+    let r = r.strip_suffix(".git").unwrap_or(r);
+    let mut parts = r.rsplit(['/', ':']);
+    let name = parts.next()?;
+    let owner = parts.next()?;
+    let ok = |x: &str| {
+        !x.is_empty()
+            && !x.chars().all(|ch| ch == '.')
+            && x.chars()
+                .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+    };
+    (ok(owner) && ok(name)).then(|| format!("{owner}/{name}").to_lowercase())
+}
+
+/// 기기 훅이 알린 작업 폴더와 원격 저장소를 남긴다. repo 가 비었거나 꼴이 안 되면 그 폴더 줄을 지운다
+pub fn remember_dir(c: &Connection, user: i64, dir: &str, repo: &str) -> Result<()> {
+    let dir = dir.trim().trim_end_matches('/');
+    if dir.is_empty() || dir.chars().count() > DIR_LEN {
+        return Ok(());
+    }
+    let Some(repo) = repo_key(repo) else {
+        db::run(
+            c,
+            "DELETE FROM pv_dirs WHERE user_id = ? AND dir = ?",
+            params![user, dir],
+        )?;
+        return Ok(());
+    };
+    db::run(
+        c,
+        "INSERT INTO pv_dirs (user_id, dir, repo, at) VALUES (?, ?, ?, ?) \
+         ON CONFLICT (user_id, dir) DO UPDATE SET repo = excluded.repo, at = excluded.at",
+        params![user, dir, &repo, now()],
+    )?;
+    db::run(
+        c,
+        "DELETE FROM pv_dirs WHERE user_id = ? AND dir NOT IN \
+         (SELECT dir FROM pv_dirs WHERE user_id = ? ORDER BY at DESC, dir LIMIT ?)",
+        params![user, user, DIRS_MAX],
+    )?;
+    Ok(())
+}
+
+/// 작업 폴더의 원격 저장소: 훅이 알린 폴더 가운데 cwd 를 품는 가장 깊은 것
+fn dir_repo(c: &Connection, user: i64, cwd: &str) -> Result<Option<String>> {
+    let rows = db::all(
+        c,
+        "SELECT dir, repo FROM pv_dirs WHERE user_id = ?",
+        params![user],
+    )?;
+    Ok(rows
+        .iter()
+        .filter(|r| under(cwd, s(r, "dir")))
+        .max_by_key(|r| s(r, "dir").len())
+        .map(|r| s(r, "repo").to_string()))
+}
+
 fn cut(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text.to_string()
@@ -3659,17 +3727,33 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
     // 지금 프로젝트의 팀: 작업 폴더로 고른 프로젝트 기억이 팀 계층에 있으면 그 팀
     let mut current_teams: Vec<&str> = vec![];
     if let Some(cwd) = cwd {
-        let mut list: Vec<&Row> = rows
+        // repo 로 맞은 프로젝트 먼저, paths 로만 맞은 것은 뒤에. repo 는 훅이 알린 폴더의 원격 저장소와
+        // paths 로 맞은 프로젝트(계정마다 다른 경로를 둔 개인 프로젝트 등)의 repo
+        let projects_of: Vec<&Row> = rows
             .iter()
+            .filter(|r| s(r, "kind") == "project" && current(r))
+            .collect();
+        let repo_of = |r: &Row| parsed(r, "props")["repo"].as_str().and_then(repo_key);
+        let mut by_path: Vec<&Row> = projects_of
+            .iter()
+            .copied()
             .filter(|r| {
-                s(r, "kind") == "project"
-                    && current(r)
-                    && parsed(r, "props")["paths"].as_array().is_some_and(|ps| {
-                        ps.iter().filter_map(Value::as_str).any(|p| under(cwd, p))
-                    })
+                parsed(r, "props")["paths"]
+                    .as_array()
+                    .is_some_and(|ps| ps.iter().filter_map(Value::as_str).any(|p| under(cwd, p)))
             })
             .collect();
+        let mut repos: Vec<String> = dir_repo(c, who.user, cwd)?.into_iter().collect();
+        repos.extend(by_path.iter().filter_map(|r| repo_of(r)));
+        let mut list: Vec<&Row> = projects_of
+            .iter()
+            .copied()
+            .filter(|r| repo_of(r).is_some_and(|k| repos.contains(&k)))
+            .collect();
         list.sort_by_key(|r| s(r, "title").to_lowercase());
+        by_path.retain(|r| !list.iter().any(|x| s(x, "id") == s(r, "id")));
+        by_path.sort_by_key(|r| s(r, "title").to_lowercase());
+        list.extend(by_path);
         for p in list {
             let id = s(p, "id");
             let team = layer(p);
