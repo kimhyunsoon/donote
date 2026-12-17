@@ -3431,9 +3431,14 @@ pub fn screen_at(
         .and_then(|h| unraw(parsed(&h, "before")))
         .filter(|r| rev_of(r) == rev)
     };
-    let Some(row) = then else {
+    let Some(mut row) = then else {
         return Ok(None);
     };
+    // 이력의 옛 줄에는 팀 이름 칸이 없어 지금 이름을 쓴다
+    if layer(&row) != LAYER_PERSONAL && layer(&row) != LAYER_ALL {
+        let name = layer_title(c, layer(&row))?;
+        row.insert(LAYER_NAME.into(), json!(name));
+    }
     let mut v = entry(&row, today);
     screen_body(c, user, &mut v, &row, today)?;
     Ok(Some(v))

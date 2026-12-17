@@ -98,7 +98,7 @@
 
       <h2 class="disp">적용 범위</h2>
       {#if p.action === 'retire'}
-        <p class="scope">승인하면 모든 계정에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
+        <p class="scope">승인하면 {p.current_scope && p.current_scope.layer !== 'all' ? '그 팀의 모든 계정' : '모든 계정'}에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
       {:else if p.action === 'off'}
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
