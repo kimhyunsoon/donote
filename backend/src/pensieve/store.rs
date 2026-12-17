@@ -460,10 +460,19 @@ fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
 
 /// 이 계정에 보이는 기억
 fn entries_of_user(c: &Connection, user: i64) -> Result<Vec<Row>> {
+    entries_where(c, user, "")
+}
+
+/// 이 계정에 보이는 지금 기억(기한 지난 것 포함). 내린 기억은 본문을 읽지 않는다
+fn current_entries(c: &Connection, user: i64) -> Result<Vec<Row>> {
+    entries_where(c, user, &format!("AND e.status = '{VALID}'"))
+}
+
+fn entries_where(c: &Connection, user: i64, more: &str) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
         &format!(
-            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} ORDER BY e.updated_at DESC, e.id",
+            "SELECT e.*, ?1 AS {SEER} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
             visible("e", 1)
         ),
         params![user],
@@ -485,7 +494,7 @@ pub struct RecallDoc {
 /// 이 계정에 보이는 지금 기억 중 규칙과 사례. 프로젝트와 할 일은 시작 묶음과 찾기가 맡는다
 pub fn recall_docs(c: &Connection, user: i64, today: NaiveDate) -> Result<Vec<RecallDoc>> {
     let mut out = vec![];
-    for row in entries_of_user(c, user)? {
+    for row in current_entries(c, user)? {
         let st = status(&row, today);
         let kind = s(&row, "kind");
         if !(st == VALID || st == super::OVERDUE) || !matches!(kind, "rule" | "case") {
@@ -713,7 +722,7 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     }
     if done.created {
         let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
-        let near = similar(c, who.user, &row, &scope, today)?;
+        let near = similar(c, who.user, &row, &scope, false, today)?;
         if !near.is_empty() {
             out["similar"] = json!(near);
             out["similar_note"] = json!(
@@ -919,6 +928,14 @@ fn propose_write(
         key: None,
     };
     let tried = apply(&tx, owner_who, args, LAYER_ALL, today);
+    let near = match &tried {
+        Ok(done) if done.created => {
+            let r = need_own(&tx, owner, &done.id)?;
+            let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
+            similar(&tx, owner, &r, &scope, true, today)?
+        }
+        _ => vec![],
+    };
     tx.rollback()?;
     let tried = tried?;
     if let Some(r) = row
@@ -934,7 +951,14 @@ fn propose_write(
     }
     let action = if row.is_some() { "update" } else { "create" };
     let pid = new_proposal(c, who, action, row.map(|r| s(r, "id")), base_rev, args)?;
-    proposed(c, owner, &pid, action, false)
+    let mut out = proposed(c, owner, &pid, action, false)?;
+    if !near.is_empty() {
+        out["similar"] = json!(near);
+        out["similar_note"] = json!(
+            "같은 주제일 수 있는 전체 기억이에요. 같은 뜻이면 이 제안을 거두고 그 기억을 고치는 제안으로 올리세요. 승인 화면에도 함께 보여요"
+        );
+    }
+    Ok(out)
 }
 
 /// 전체 기억 제안의 관계와 본문 memory 가 가리키는 기억은 제안한 계정에 보이는 전체 기억이어야 한다.
@@ -1541,6 +1565,7 @@ pub fn screen_proposal(
         "current_scope": current.as_ref().map(|x| &x.1),
         "after": after.as_ref().map(|x| &x.0),
         "after_scope": after.as_ref().map(|x| &x.1),
+        "similar": after.as_ref().map_or(&vec![], |x| &x.2),
         "can_approve": owner && open,
         "can_reject": owner && pending,
         "can_withdraw": mine && pending,
@@ -1598,7 +1623,7 @@ fn tried(
     payload: &Value,
     row: Option<&Row>,
     today: NaiveDate,
-) -> Result<Option<(Value, Value)>> {
+) -> Result<Option<(Value, Value, Vec<Value>)>> {
     let Some(layer_owner) = layer_owner(c)? else {
         return Ok(None);
     };
@@ -1622,7 +1647,14 @@ fn tried(
             if done.created {
                 v["id"] = Value::Null;
             }
-            Some((v, scope_of(&tx, user, &r, owner)?))
+            // 새로 쓰는 제안은 같은 주제일 수 있는 전체 기억을 함께 보인다(개인 기억은 남에게 보이지 않게 뺀다)
+            let near = if done.created {
+                let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
+                similar(&tx, layer_owner, &r, &scope, true, today)?
+            } else {
+                vec![]
+            };
+            Some((v, scope_of(&tx, user, &r, owner)?, near))
         }
         Err(Error::Db(e)) => return Err(Error::Db(e)),
         Err(_) => None,
@@ -1730,6 +1762,7 @@ fn similar(
     user: i64,
     row: &Row,
     scope: &[&str],
+    all_only: bool,
     today: NaiveDate,
 ) -> Result<Vec<Value>> {
     let id = s(row, "id");
@@ -1742,10 +1775,23 @@ fn similar(
         .filter(|l| l.rel == "applies_to" && scope.contains(&l.dst.as_str()) && l.src != id)
         .map(|l| l.src.as_str())
         .collect();
+    let mut words: Vec<Vec<char>> = mine.iter().map(|w| w.chars().collect()).collect();
+    for k in &my_keys {
+        let k = squash(k);
+        if !words.contains(&k) {
+            words.push(k);
+        }
+    }
     let mut hits = vec![];
-    for r in entries_of_user(c, user)? {
+    let mut pool = 0usize;
+    let mut df = vec![0usize; words.len()];
+    for r in current_entries(c, user)? {
         let rid = s(&r, "id");
-        if rid == id || s(&r, "kind") != kind || !current(&r) {
+        if rid == id
+            || s(&r, "kind") != kind
+            || !current(&r)
+            || (all_only && layer(&r) != LAYER_ALL)
+        {
             continue;
         }
         let theirs = title_words(s(&r, "title"));
@@ -1758,12 +1804,38 @@ fn similar(
             .iter()
             .filter(|k| my_keys.contains(k))
             .count();
+        let title = squash(s(&r, "title"));
+        let keys: Vec<Vec<char>> = strings(&r, "keys").iter().map(|k| squash(k)).collect();
+        let parts: Vec<u32> = words
+            .iter()
+            .map(|w| parts_of(w, &keys, &title, &[]).score())
+            .collect();
+        for (d, p) in df.iter_mut().zip(&parts) {
+            *d += usize::from(*p > 0);
+        }
+        pool += 1;
         if common >= 2 || (together && common >= 1) || shared >= 3 {
-            hits.push((common, together, brief(&r, today)));
+            hits.push((parts, together, brief(&r, today)));
         }
     }
-    hits.sort_by_key(|h| std::cmp::Reverse((h.0, h.1)));
-    Ok(hits.into_iter().take(SIMILAR_MAX).map(|h| h.2).collect())
+    // 찾기와 같은 점수: 맞은 칸의 점수에 낱말의 드문 정도를 곱한다(제목과 keys 만 본다)
+    let n = pool as f64;
+    let rare: Vec<f64> = df
+        .iter()
+        .map(|d| (1.0 + (n - *d as f64 + 0.5) / (*d as f64 + 0.5)).ln())
+        .collect();
+    let mut scored: Vec<(f64, bool, Value)> = hits
+        .into_iter()
+        .map(|(p, t, v)| {
+            (
+                p.iter().zip(&rare).map(|(x, r)| f64::from(*x) * r).sum(),
+                t,
+                v,
+            )
+        })
+        .collect();
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
+    Ok(scored.into_iter().take(SIMILAR_MAX).map(|h| h.2).collect())
 }
 
 fn create(
@@ -2367,23 +2439,6 @@ fn squash(s: &str) -> Vec<char> {
     fold(s).into_iter().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// 낱말 하나의 점수. keys 와 제목은 띄어쓰기를 무시하고 본문은 그대로 본다
-fn word_score(w: &[char], keys: &[Vec<char>], title: &[char], body: &[char]) -> u32 {
-    let mut n = 0;
-    if keys.iter().any(|k| k == w) {
-        n += 4;
-    } else if keys.iter().any(|k| find(k, w).is_some()) {
-        n += 3;
-    }
-    if find(title, w).is_some() {
-        n += 3;
-    }
-    if find(body, w).is_some() {
-        n += 1;
-    }
-    n
-}
-
 fn opt_str<'a>(args: &'a Value, key: &str, list: &[&str]) -> Result<Option<&'a str>> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
@@ -2417,7 +2472,11 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let total = hits.len();
     let full = hits.iter().filter(|h| h.get("matched").is_none()).count();
     let results: Vec<Value> = hits.into_iter().take(limit).collect();
-    Ok(json!({ "results": results, "total": total, "all_words": full }))
+    let mut out = json!({ "results": results, "total": total, "all_words": full });
+    if total == 0 && !f.query.trim().is_empty() && rank_mode() != Rank::Plain {
+        out["near"] = json!(near_keys(c, who.user, f.query, today)?);
+    }
+    Ok(out)
 }
 
 struct Filter<'a> {
@@ -2463,8 +2522,16 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         }
     };
     let words: Vec<Vec<char>> = nfc(f.query).split_whitespace().map(fold).collect();
-    let mut hits = vec![];
-    for row in entries_of_user(c, user)? {
+    let stems: Vec<Option<Vec<char>>> = words.iter().map(|w| stem(w)).collect();
+    let mode = rank_mode();
+    let mut pool = 0usize;
+    let mut hits: Vec<Hit> = vec![];
+    let rows = if f.which == "current" {
+        current_entries(c, user)?
+    } else {
+        entries_of_user(c, user)?
+    };
+    for row in rows {
         let st = status(&row, today);
         let keep = match f.which {
             "current" => st == VALID || st == super::OVERDUE,
@@ -2486,37 +2553,255 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         {
             continue;
         }
+        pool += 1;
         let title = squash(s(&row, "title"));
         let keys: Vec<Vec<char>> = strings(&row, "keys").iter().map(|k| squash(k)).collect();
         let (folded, text) = search_text(&row);
-        let scores: Vec<u32> = words
+        let mut parts = vec![];
+        for (w, st) in words.iter().zip(&stems) {
+            let p = parts_of(w, &keys, &title, &folded);
+            // 그대로는 맞지 않는 한글 낱말은 끝의 조사를 떼어 한 번 더 본다
+            let p = match st {
+                Some(x) if p.score() == 0 && mode != Rank::Plain => {
+                    let mut q = parts_of(x, &keys, &title, &folded);
+                    q.stem = q.score() > 0;
+                    q
+                }
+                _ => p,
+            };
+            parts.push(p);
+        }
+        let plain: Vec<u32> = parts
             .iter()
-            .map(|w| word_score(w, &keys, &title, &folded))
+            .map(|p| if p.stem { 0 } else { p.score() })
             .collect();
-        let matched = scores.iter().filter(|n| **n > 0).count();
-        if !words.is_empty() && matched == 0 {
+        let found_n = parts.iter().filter(|p| p.score() > 0).count();
+        if !words.is_empty() && found_n == 0 {
             continue;
         }
-        let score: u32 = scores.iter().sum();
-        let at = words.iter().find_map(|w| find(&folded, w));
+        let at = words.iter().zip(&stems).find_map(|(w, st)| {
+            find(&folded, w).or_else(|| {
+                st.as_ref()
+                    .filter(|_| mode != Rank::Plain)
+                    .and_then(|x| find(&folded, x))
+            })
+        });
         let mut v = summary(&row, today);
         if let Some(at) = at {
             let chars: Vec<char> = text.chars().collect();
             v["snippet"] = json!(snippet(&chars, at));
         }
-        if matched < words.len() {
-            v["matched"] = json!(format!("{matched}/{}", words.len()));
+        if found_n < words.len() {
+            v["matched"] = json!(format!("{found_n}/{}", words.len()));
+        }
+        if !words.is_empty() && mode != Rank::Plain {
+            v["why"] = why(&words, &stems, &parts);
         }
         let rank = match st {
             VALID => 0,
             super::OVERDUE => 1,
             _ => 2,
         };
-        hits.push((std::cmp::Reverse((matched, score)), rank, v));
+        hits.push(Hit {
+            plain_n: plain.iter().filter(|n| **n > 0).count(),
+            plain: plain.iter().sum(),
+            found_n,
+            parts: parts.iter().map(Parts::score).collect(),
+            weight: 0.0,
+            rank,
+            v,
+        });
     }
-    // 같은 순위 안에서는 최근에 고친 것이 먼저다(목록이 이미 그 순서다)
-    hits.sort_by_key(|h| (h.0, h.1));
-    Ok(hits.into_iter().map(|h| h.2).collect())
+    if words.is_empty() || mode == Rank::Plain {
+        hits.sort_by_key(|h| (std::cmp::Reverse((h.plain_n, h.plain)), h.rank));
+        return Ok(hits.into_iter().map(|h| h.v).collect());
+    }
+    // 낱말마다 드문 정도: 거른 기억 가운데 그 낱말이 맞은 기억이 적을수록 크다
+    let n = pool as f64;
+    let rare: Vec<f64> = (0..words.len())
+        .map(|i| {
+            let df = hits.iter().filter(|h| h.parts[i] > 0).count() as f64;
+            (1.0 + (n - df + 0.5) / (df + 0.5)).ln()
+        })
+        .collect();
+    for h in &mut hits {
+        h.weight = h
+            .parts
+            .iter()
+            .zip(&rare)
+            .map(|(p, r)| f64::from(*p) * r)
+            .sum();
+    }
+    // 앞 FIXED_TOP 개는 낱말 그대로 맞춘 지금 순서 그대로 두고, 그 뒤만 드문 정도로 줄 세운다
+    let mut idx: Vec<usize> = (0..hits.len()).filter(|i| hits[*i].plain_n > 0).collect();
+    idx.sort_by_key(|i| {
+        (
+            std::cmp::Reverse((hits[*i].plain_n, hits[*i].plain)),
+            hits[*i].rank,
+        )
+    });
+    idx.truncate(FIXED_TOP);
+    let mut rest: Vec<usize> = (0..hits.len()).filter(|i| !idx.contains(i)).collect();
+    rest.sort_by(|a, b| {
+        let (a, b) = (&hits[*a], &hits[*b]);
+        let by_count = match mode {
+            Rank::Count => b.found_n.cmp(&a.found_n),
+            _ => std::cmp::Ordering::Equal,
+        };
+        by_count
+            .then(b.weight.total_cmp(&a.weight))
+            .then(a.rank.cmp(&b.rank))
+    });
+    idx.extend(rest);
+    let mut slots: Vec<Option<Hit>> = hits.into_iter().map(Some).collect();
+    Ok(idx
+        .into_iter()
+        .filter_map(|i| slots[i].take().map(|h| h.v))
+        .collect())
+}
+
+/// 하나도 맞지 않았을 때 낱말과 글자 두 개씩 묶음이 가장 많이 겹치는 지금 기억의 keys
+fn near_keys(c: &Connection, user: i64, query: &str, today: NaiveDate) -> Result<Vec<String>> {
+    let words: Vec<Vec<char>> = nfc(query).split_whitespace().map(fold).collect();
+    let pairs =
+        |w: &[char]| -> HashSet<(char, char)> { w.windows(2).map(|p| (p[0], p[1])).collect() };
+    let mut seen: HashMap<String, f64> = HashMap::new();
+    for row in current_entries(c, user)? {
+        let st = status(&row, today);
+        if !(st == VALID || st == super::OVERDUE) || s(&row, "kind") == "chore" {
+            continue;
+        }
+        for k in strings(&row, "keys") {
+            let kk = squash(&k);
+            let kp = pairs(&kk);
+            let best = words
+                .iter()
+                .map(|w| {
+                    let wp = pairs(w);
+                    if wp.is_empty() || kp.is_empty() {
+                        return 0.0;
+                    }
+                    2.0 * wp.intersection(&kp).count() as f64 / (wp.len() + kp.len()) as f64
+                })
+                .fold(0.0, f64::max);
+            if best >= NEAR_MIN {
+                let e = seen.entry(kk.iter().collect()).or_default();
+                *e = e.max(best);
+            }
+        }
+    }
+    let mut list: Vec<(String, f64)> = seen.into_iter().collect();
+    list.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(list.into_iter().take(NEAR_MAX).map(|x| x.0).collect())
+}
+
+const NEAR_MAX: usize = 5;
+/// 글자 두 개씩 묶음의 겹침(Dice) 하한
+const NEAR_MIN: f64 = 0.4;
+
+/// 찾기에서 지금 순서를 그대로 두는 앞자리 수
+const FIXED_TOP: usize = 5;
+
+/// 찾기 순서. 기본은 앞자리를 둔 채 뒤를 맞은 낱말 수와 드문 정도로 줄 세우고, PENSIEVE_SEARCH=plain 이면
+/// 낱말 그대로만 본다. weight(낱말 수 없이 드문 정도만)는 평가에서 견주는 데만 쓴다
+#[derive(Clone, Copy, PartialEq)]
+enum Rank {
+    Plain,
+    Count,
+    Weight,
+}
+
+fn rank_mode() -> Rank {
+    match std::env::var("PENSIEVE_SEARCH").as_deref() {
+        Ok("plain") => Rank::Plain,
+        Ok("weight") => Rank::Weight,
+        _ => Rank::Count,
+    }
+}
+
+struct Hit {
+    /// 낱말 그대로 맞은 수와 점수(지금 순서)
+    plain_n: usize,
+    plain: u32,
+    /// 조사를 뗀 것까지 맞은 수
+    found_n: usize,
+    parts: Vec<u32>,
+    weight: f64,
+    rank: u8,
+    v: Value,
+}
+
+/// 낱말 하나가 맞은 칸
+#[derive(Default)]
+struct Parts {
+    key: u32,
+    title: bool,
+    body: bool,
+    /// 조사를 떼고 맞음
+    stem: bool,
+}
+
+impl Parts {
+    fn score(&self) -> u32 {
+        self.key + if self.title { 3 } else { 0 } + u32::from(self.body)
+    }
+}
+
+fn parts_of(w: &[char], keys: &[Vec<char>], title: &[char], body: &[char]) -> Parts {
+    Parts {
+        key: if keys.iter().any(|k| k == w) {
+            4
+        } else if keys.iter().any(|k| find(k, w).is_some()) {
+            3
+        } else {
+            0
+        },
+        title: find(title, w).is_some(),
+        body: find(body, w).is_some(),
+        stem: false,
+    }
+}
+
+/// 맞은 칸마다 낱말. 조사를 떼고 맞은 낱말은 뗀 모양으로 적는다
+fn why(words: &[Vec<char>], stems: &[Option<Vec<char>>], parts: &[Parts]) -> Value {
+    let mut out = Map::new();
+    for (field, pick) in [
+        ("keys", (|p: &Parts| p.key > 0) as fn(&Parts) -> bool),
+        ("title", |p: &Parts| p.title),
+        ("body", |p: &Parts| p.body),
+    ] {
+        let list: Vec<String> = words
+            .iter()
+            .zip(stems)
+            .zip(parts)
+            .filter(|(_, p)| pick(p))
+            .map(|((w, st), p)| {
+                let w = if p.stem { st.as_ref().unwrap_or(w) } else { w };
+                w.iter().collect()
+            })
+            .collect();
+        if !list.is_empty() {
+            out.insert(field.into(), json!(list));
+        }
+    }
+    Value::Object(out)
+}
+
+const JOSA: [&str; 20] = [
+    "으로", "에서", "에게", "까지", "부터", "처럼", "보다", "을", "를", "이", "가", "은", "는",
+    "에", "의", "로", "와", "과", "도", "만",
+];
+
+/// 한글 낱말 끝의 조사를 뗀 모양. 뗀 뒤 두 글자 이상일 때만
+fn stem(w: &[char]) -> Option<Vec<char>> {
+    if !w.last().is_some_and(|c| ('가'..='힣').contains(c)) {
+        return None;
+    }
+    let s: String = w.iter().collect();
+    JOSA.iter().find_map(|j| {
+        let x = s.strip_suffix(j)?;
+        (x.chars().count() >= 2).then(|| x.chars().collect())
+    })
 }
 
 /// 같은 기억은 한 번만 두고 관계 이름을 `rels` 에 모은다

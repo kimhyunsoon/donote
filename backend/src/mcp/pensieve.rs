@@ -267,7 +267,7 @@ pub fn hook(key: &Key, input: &Value) -> Out {
             let seen = recall::seen(&session);
             with(key, "hook_recall", |c, who, today| {
                 let docs = store::recall_docs(c, who.user, today)?;
-                let picks = recall::pick(&docs, &cmd, &err, &seen);
+                let picks = recall::pick(&docs, &cmd, &err, &output, &seen);
                 let ids: Vec<String> = picks.iter().map(|p| p.doc.id.clone()).collect();
                 reads::record(
                     c,

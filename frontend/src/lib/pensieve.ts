@@ -241,6 +241,8 @@ export interface Proposal extends Omit<ProposalSummary, 'title'> {
   /** 승인하면 생기거나 바뀔 기억. 지금 반영할 수 없으면 없다 */
   after: MemorySheetData | null;
   after_scope: Scope | null;
+  /** 새로 쓰는 제안과 같은 주제일 수 있는 전체 기억 */
+  similar: MemoryName[];
   /** 오너는 기다리는 것과 반려한 것을 승인한다 */
   can_approve: boolean;
   can_reject: boolean;

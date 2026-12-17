@@ -112,6 +112,15 @@
 
       {#if p.action === 'create'}
         {#if p.after}<div class="cards">{@render card('승인하면 생길 규칙', p.after, true)}</div>{/if}
+        {#if p.similar.length > 0}
+          <h2 class="disp">비슷한 기억</h2>
+          <p class="sub small">같은 뜻이면 새로 만들기보다 이 기억을 고치는 편이 나아요.</p>
+          <ul class="near">
+            {#each p.similar as m (m.id)}
+              <li><a class="pageref" href={href({ name: 'memory', id: m.id })}>{m.title}</a></li>
+            {/each}
+          </ul>
+        {/if}
       {:else if p.action === 'off'}
         {#if p.current}<div class="cards">{@render card('끌 규칙', p.current, false)}</div>{/if}
       {:else if p.after && p.current}
@@ -166,6 +175,7 @@
   .facts dd { margin: 0; min-width: 0; }
   .wrap { overflow-wrap: anywhere; white-space: pre-wrap; }
   .scope { margin-top: 10px; }
+  .near { display: grid; gap: 8px; margin: 12px 0 0; padding-left: 18px; }
   .small { font-size: var(--fs-small); }
   .small:not(label) { margin-top: 6px; }
   .cards { display: grid; gap: 16px; margin-top: 32px; }

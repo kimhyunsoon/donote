@@ -345,31 +345,45 @@ pub fn pick<'a>(
     docs: &'a [RecallDoc],
     cmd: &[String],
     err: &[String],
+    output: &str,
     seen: &HashSet<String>,
 ) -> Vec<Pick<'a>> {
+    let output = output.to_lowercase();
     let n = docs.len() as f64;
     let mut df: HashMap<&str, usize> = HashMap::new();
     for w in cmd.iter().chain(err) {
         df.entry(w.as_str())
             .or_insert_with(|| docs.iter().filter(|d| field(d, w) != (0, 0, 0)).count());
     }
+    // 드문 정도를 가를 때는 keys 와 제목에 있는 기억만 센다(본문에 흔히 나오는 명령 이름 때문에 빠지지 않게)
+    let mut sdf: HashMap<&str, usize> = HashMap::new();
+    for w in cmd.iter().chain(err) {
+        sdf.entry(w.as_str()).or_insert_with(|| {
+            docs.iter()
+                .filter(|d| {
+                    let (k, t, _) = field(d, w);
+                    k > 0 || t > 0
+                })
+                .count()
+        });
+    }
     let idf = |w: &str| ((n + 1.0) / (df[w] as f64 + 0.5)).ln();
     let rare = RARE_DF.max((n * RARE_SHARE) as usize);
     let mut out = vec![];
     for d in docs {
-        if seen.contains(&d.id) || d.keys.iter().any(|k| k == SKIP_KEY) {
+        if seen.contains(&d.id) || d.keys.iter().any(|k| k == SKIP_KEY) || echoed(d, &output) {
             continue;
         }
         let mut score = 0.0;
         let mut program = false;
         for w in cmd {
             let (k, t, b) = field(d, w);
-            if k == 4 && df[w.as_str()] <= rare {
+            if k == 4 && sdf[w.as_str()] <= rare {
                 program = true;
             }
             score += f64::from(k + t + b) * idf(w);
         }
-        let (mut strong, mut strong_sig, mut sig) = (0, false, false);
+        let (mut strong, mut strong_sig, mut sig, mut tight) = (0, false, false, false);
         for w in err.iter().filter(|w| !cmd.contains(w)) {
             let (k, t, b) = field(d, w);
             if (k, t, b) == (0, 0, 0) {
@@ -378,12 +392,16 @@ pub fn pick<'a>(
             score += f64::from(k + t + b) * idf(w);
             let signature = is_signature(w);
             sig |= signature;
-            if (k > 0 || t > 0) && df[w.as_str()] <= rare {
+            if (k > 0 || t > 0) && sdf[w.as_str()] <= rare {
                 strong += 1;
                 strong_sig |= signature;
+                // HTTP 상태 코드 하나만으로는 넣지 않는다(흔한 실패에 두루 맞는다)
+                tight |= signature
+                    && sdf[w.as_str()] <= RARE_DF
+                    && !(w.len() == 3 && w.chars().all(|c| c.is_ascii_digit()));
             }
         }
-        if strong >= 2 || strong_sig || (program && sig) {
+        if strong >= 2 || (strong_sig && tight) || (program && sig) {
             out.push(Pick { doc: d, score });
         }
     }
@@ -391,6 +409,15 @@ pub fn pick<'a>(
     out.truncate(MAX_ITEMS);
     out
 }
+
+/// 출력이 그 기억 자체를 담고 있는지(기억이나 그 사본을 읽는 명령). 그때는 넣어도 새로 알려 줄 것이 없다
+fn echoed(d: &RecallDoc, output: &str) -> bool {
+    output.contains(&d.id.to_lowercase())
+        || (d.title_l.chars().count() >= ECHO_TITLE && output.contains(&d.title_l))
+}
+
+/// 출력에 그대로 있으면 기억을 읽는 중으로 보는 제목의 최소 글자 수
+const ECHO_TITLE: usize = 12;
 
 /// 훅에 돌려줄 글
 pub fn context_text(picks: &[Pick]) -> String {
@@ -489,7 +516,7 @@ mod tests {
 
     #[test]
     fn floor() {
-        let docs = vec![
+        let mut docs = vec![
             doc(
                 "m_gh",
                 "개인 저장소의 gh 는 GH_CONFIG_DIR 로",
@@ -509,11 +536,17 @@ mod tests {
                 "git push origin",
             ),
         ];
+        docs.push(doc(
+            "m_401",
+            "API 가 401 을 돌려준 것은 키 끝의 줄바꿈",
+            &["401", "unauthorized", "env"],
+            "401",
+        ));
         let none = HashSet::new();
         let ids = |cmd: &str, out: &str, failed: bool| -> Vec<String> {
             let c = command_tokens(cmd);
             let e = error_tokens(out, failed);
-            pick(&docs, &c, &e, &none)
+            pick(&docs, &c, &e, out, &none)
                 .iter()
                 .map(|p| p.doc.id.clone())
                 .collect()
@@ -533,6 +566,32 @@ mod tests {
         assert!(ids("git push origin feat", "Exit code 1\n ! [rejected] feat -> feat (fetch first)\nerror: failed to push some refs", true).is_empty());
         let seen: HashSet<String> = ["m_pk".to_string()].into();
         let c = command_tokens("pkill -f x");
-        assert!(pick(&docs, &c, &error_tokens("Exit code 144", true), &seen).is_empty());
+        assert!(pick(&docs, &c, &error_tokens("Exit code 144", true), "", &seen).is_empty());
+        // HTTP 상태 코드 하나만 맞은 것은 넣지 않는다
+        assert!(
+            ids(
+                "curl -s localhost/api",
+                "Exit code 22\ncurl: (22) The requested URL returned error: 401",
+                true
+            )
+            .is_empty()
+        );
+        // 기억을 읽는 출력에는 그 기억을 넣지 않는다
+        assert!(
+            ids(
+                "pkill -f x; cat m.md",
+                "Exit code 144\nm_pk pkill -f: 셸이 죽음(exit 144)",
+                true
+            )
+            .is_empty()
+        );
+        assert!(
+            ids(
+                "pkill -f x",
+                "Exit code 144\n# pkill -f: 셸이 죽음(exit 144)",
+                true
+            )
+            .is_empty()
+        );
     }
 }
