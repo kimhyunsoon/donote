@@ -19,7 +19,7 @@
         "key": {
           "type": "string",
           "title": "Pensieve 떠올리기 키",
-          "description": "donote 설정의 MCP 연결에서 Pensieve 를 떠올리기만으로 고른 키",
+          "description": "AI 가 설치하며 넣는 이 기기의 토큰. 손으로 넣을 때는 Pensieve 읽기 범위가 있는 donote 키",
           "required": true,
           "sensitive": true
         }

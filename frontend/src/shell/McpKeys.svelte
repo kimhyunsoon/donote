@@ -32,12 +32,11 @@
     { value: 'read', label: '읽기' },
     { value: 'write', label: '읽고 쓰기' },
   ];
-  // 떠올리기는 Claude Code 훅만 쓰는 Pensieve 키다. 도구는 쓰지 못하고 명령이 실패할 때 기억 제목만 받는다
-  const RECALL = { value: 'recall' as Level, label: '떠올리기만' };
   const AREAS: { id: Area; label: string; levels: { value: Level; label: string }[] }[] = [
     { id: 'pages', label: '페이지', levels: LEVELS },
-    { id: 'pensieve', label: 'Pensieve', levels: [...LEVELS, RECALL] },
+    { id: 'pensieve', label: 'Pensieve', levels: LEVELS },
   ];
+  // 떠올리기는 기기 토큰의 범위라 고르지 않는다. 그 범위만 가진 예전 키를 보일 때만 쓴다
   const LABELS: Record<Level, string> = { none: '안 씀', read: '읽기', write: '읽고 쓰기', recall: '떠올리기만' };
 
   const NAME_MAX = 40;
