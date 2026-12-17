@@ -1163,14 +1163,14 @@ fn username(c: &Connection, user: i64) -> Result<String> {
 
 /// 제안을 쌓은 결과. 바뀐 기억은 없다
 fn proposed(c: &Connection, pid: &str, action: &str, again: bool) -> Result<Value> {
-    // 주인 누구든 승인한다
+    // 오너 누구든 승인한다
     let mut names = vec![];
     for o in owners(c, LAYER_ALL)? {
         names.push(username(c, o)?);
     }
     let name = match names.len() {
         1 => format!("{} 계정이", names[0]),
-        _ => format!("주인 계정({}) 가운데 하나가", names.join(", ")),
+        _ => format!("오너 계정({}) 가운데 하나가", names.join(", ")),
     };
     let mut note = if action == "off" {
         format!(
