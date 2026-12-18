@@ -887,7 +887,10 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     if let Some(note) = must_note(c, who.user, &row)? {
         out["must_note"] = json!(note);
     }
-    if matches!(layer, LAYER_ALL | LAYER_PERSONAL) && house_keyed(&row) && !is_house(&row) {
+    if matches!(self::layer(&row), LAYER_ALL | LAYER_PERSONAL)
+        && house_keyed(&row)
+        && !is_house(&row)
+    {
         out["house_note"] = json!(
             "key pensieve 가 있지만 props.house 가 없어 안의 규칙으로 싣지 않고 다른 규칙처럼 실어요. 세션마다 본문까지 싣는 안의 규칙으로 할 것이면 사용자에게 확인한 뒤 props 에 \"house\": true 를 적어 고쳐 주세요"
         );

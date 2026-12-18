@@ -82,6 +82,19 @@ fn text(user: i64, cwd: Option<&str>) -> String {
     store::start_text(house.as_array().unwrap(), &start, cwd, today())
 }
 
+/// 팀 절 `name` 에 실린 그 팀 default 의 수
+fn shown_in(text: &str, name: &str, defaults: &[(&str, Vec<String>)]) -> usize {
+    let lines = section(text, name);
+    defaults
+        .iter()
+        .find(|d| d.0 == name)
+        .unwrap()
+        .1
+        .iter()
+        .filter(|id| lines.iter().any(|l| l.contains(id.as_str())))
+        .count()
+}
+
 /// 팀 절 `name` 의 본문 줄들
 fn section<'a>(text: &'a str, name: &str) -> Vec<&'a str> {
     text.lines()
@@ -220,6 +233,59 @@ async fn pensieve_priority() {
         assert!(t.contains(id.as_str()), "개인 default {id} 가 빠졌다: {t}");
     }
     assert!(t.contains("길어서 기억"), "{t}");
+
+    // 개인과 전체의 기본 규칙은 몫을 넘어도 묶음 상한 안이면 모두 싣고, 넘은 만큼은 팀 default 의 몫에서 빠진다
+    let mut personal = personal;
+    for i in 0..20 {
+        personal.push(rule(
+            boss,
+            &format!("우선시험 개인 기본 규칙 더 {i} 제목을 길게 적어 기본 규칙 몫을 넘기게 한다"),
+            "default",
+            None,
+        ));
+    }
+    let t = text(boss, Some("~/work/pri"));
+    let n = t.chars().count();
+    assert!(n > store::START_MAX && n <= store::START_HOOK_MAX, "{n}");
+    for id in &personal {
+        assert!(t.contains(id.as_str()), "개인 default {id} 가 빠졌다: {t}");
+    }
+    assert!(
+        !t.contains("(기본 규칙 "),
+        "상한 안이면 정리 제안 줄이 없다: {t}"
+    );
+    let rest: usize = t
+        .lines()
+        .filter(|l| !personal.iter().any(|id| l.contains(id.as_str())))
+        .map(|l| l.chars().count() + 1)
+        .sum();
+    assert!(rest <= store::START_MAX, "{rest}");
+    assert!(
+        shown_in(&t, "다팀", &defaults) < 30,
+        "팀 default 는 남는 몫만 쓴다"
+    );
+    for id in &musts {
+        assert!(t.contains(id.as_str()), "빠진 must {id}: {t}");
+    }
+
+    // 팀 규칙은 key pensieve 가 있어도 안의 규칙이 될 수 없어 표시 안내를 받지 않는다
+    let team_rule = &defaults[0].1[0];
+    let got = ok(store::get(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": team_rule }),
+        today(),
+    ));
+    let up = ok(store::write(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": team_rule, "rev": got["rev"], "add_keys": ["pensieve"], "reason": "시험" }),
+        today(),
+    ));
+    assert!(
+        up.get("proposal").is_none() && up.get("house_note").is_none(),
+        "{up}"
+    );
 
     // 팀이 없는 계정의 묶음에는 팀 절과 팀 안내가 없다
     rule(solo, "우선시험 혼자 규칙", "must", None);
