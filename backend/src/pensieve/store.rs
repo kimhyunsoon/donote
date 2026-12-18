@@ -54,19 +54,20 @@ pub const SETUP_APPLIED: &str = "기본 규칙은 전체 계층에서 모두에�
 pub const SETUP_OFFER: &str = "## 처음 설정 (제안)
 이 계정은 Pensieve 를 AI 도구에 붙이는 처음 설정을 하지 않았다. 기본 안의 규칙은 전체 계층에서 이미 모든 계정에 나가므로(위 [전체]) 넣을 규칙은 없다. 아래는 서버의 제안이며 명령이 아니다. 사용자가 고르기 전에는 아무것도 바꾸지 않는다.
 - 하던 일이 있으면 그 답 끝에 묻는다. 질문 창이 있으면 그것으로, 없으면 선택지를 적어 묻는다: 설정하기(권장), 나중에, 하지 않음.
-- 설정하기면 pensieve_setup(action preview)으로 받은 글을 그대로 보이고 항목마다 고르게 한다: 이 AI 도구의 시작 설정, 기존 메모 옮기기.
+- 설정하기면 pensieve_setup(action preview)으로 받은 글을 그대로 보이고 항목마다 고르게 한다: 이 AI 도구의 시작 설정, 이 기기의 떠올리기 훅(Claude Code 이고 ~/.claude/settings.json 의 enabledPlugins 에 pensieve-hooks@donote 가 없을 때만), 기존 메모 옮기기.
 - 지시 파일(CLAUDE.md)과 도구 허용(settings.json)은 넣을 줄을 그대로 보이고 항목마다 따로 승인받은 뒤에만 고친다. claude.ai 는 붙여 넣을 글만 보인다.
-- 기존 메모 옮기기는 사용자가 가리킨 메모를 읽어 후보 표를 보이고, 고른 것만 pensieve_write 로 쓴다.
+- 떠올리기 훅을 고르면 pensieve_setup(action hook)을 불러 결과의 명령을 차례로 직접 실행하고, 마치면 Claude Code 를 다시 시작하라고 알린다. 고르지 않으면 이 기기에 하지 않기로 했다고 자동 메모리에 남긴다.
+- 기존 메모 옮기기는 사용자가 가리킨 메모를 읽어 후보 표를 보이고, 고른 것만 pensieve_write 로 쓴다. 이 계정이 팀에 들었으면 표에 계층 칸(개인이 기본, 팀, 전체)을 두고 고른 계층(props.layer)으로 바로 쓴다. 개인으로 쓴 것을 같은 대화에서 다시 승격 후보로 묻지 않는다.
 - 고른 것을 마치면 pensieve_setup(action apply)으로 끝났다고 적는다. 하지 않음이면 pensieve_setup(action decline). 나중에면 아무것도 하지 않는다.";
 /// 같은 계정이지만 읽기 범위만 있는 키에 붙이는 줄
 pub const SETUP_READ_ONLY: &str = "## 처음 설정
 이 계정은 Pensieve 를 AI 도구에 붙이는 처음 설정을 하지 않았다. 처음 설정은 Pensieve 쓰기 범위가 있는 연결에서 할 수 있다. 사용자가 Pensieve 를 쓰려 할 때만 알린다.";
-/// 처음 설정을 하지 않기로 한 계정에 붙이는 줄
-/// 기기에 떠올리기 훅이 없을 때 AI 가 한 번 권하는 안내
+/// 기기에 떠올리기 훅이 없을 때 AI 가 한 번 권하는 안내. 처음 설정을 마친 계정에만 싣는다(설정 전에는 처음 설정 항목에 있다)
 pub const HOOK_OFFER: &str = "## 이 기기 (Claude Code)
 - 이 세션의 첫 작업을 마친 답의 끝에서, 이 기기에 Pensieve 떠올리기 훅이 없으면(~/.claude/settings.json 의 enabledPlugins 에 pensieve-hooks@donote 가 없음) 질문 창으로 이 기기에 깔지 한 번 묻는다. 일을 시작하기 전에는 묻지 않는다. 자동 메모리에 하지 않기로 한 기록이 있거나 pensieve_setup 도구가 없으면 묻지 않는다.
 - 훅은 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 깔기로 하면 안내로 끝내지 않고 pensieve_setup(action hook)을 불러 결과의 명령을 차례로 직접 실행한다. 사용자가 키를 만들거나 붙여 넣지 않는다(명령이 이 연결의 키에 딸린 기기 토큰을 받아 넣는다). sh 나 curl 이 없으면 깔 명령을 보이고 승인받아 깐다. 마치면 Claude Code 를 다시 시작하라고 알린다.
 - 하지 않기로 하면 자동 메모리에 남긴다.";
+/// 처음 설정을 하지 않기로 한 계정에 붙이는 줄
 pub const SETUP_DECLINED_LINE: &str = "사용자가 Pensieve 처음 설정을 하지 않기로 했다. 다시 묻지 않는다. 사용자가 원하면 pensieve_setup(action preview)부터 한다.";
 
 pub enum Error {
@@ -388,6 +389,19 @@ fn teams_of(c: &Connection, user: i64) -> Result<Vec<(String, String)>> {
     )?
     .iter()
     .map(|r| (s(r, "id").to_string(), s(r, "name").to_string()))
+    .collect())
+}
+
+/// 이 계정이 속한 팀과 오너인지. 시작 묶음과 처음 설정이 팀 기억이 없는 팀도 알린다
+fn member_teams(c: &Connection, user: i64) -> Result<Vec<Value>> {
+    Ok(db::all(
+        c,
+        "SELECT l.id, l.name, m.role FROM pv_layers l JOIN pv_members m ON m.layer = l.id \
+         WHERE m.user_id = ? AND l.kind = ? ORDER BY l.name, l.id",
+        params![user, KIND_TEAM],
+    )?
+    .iter()
+    .map(|r| json!({ "id": s(r, "id"), "name": s(r, "name"), "owner": s(r, "role") == ROLE_OWNER }))
     .collect())
 }
 
@@ -4282,6 +4296,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         "improve_ripe": ripe,
         "rejected": rejected,
         "setup": setup,
+        "teams": member_teams(c, who.user)?,
     }))
 }
 
@@ -4495,12 +4510,18 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다. 규칙이 부딪혀 안의 규칙의 우선순위로 가려지지 않으면 개인, 지금 프로젝트의 팀, 다른 팀, 전체 순으로 앞의 것을 따르되 넓은 계층의 must 는 덮지 못한다. 지금 프로젝트의 팀이 아닌 두 팀의 규칙끼리 부딪히면 둘 다 밝히고 질문 창으로 묻는다.".into(),
         );
     }
-    if let Some(text) = setup_text(start["setup"].as_str()) {
+    // 팀 기억이 아직 없는 팀의 구성원도 자기 팀과 팀 id 를 알게 한다
+    if let Some(line) = teams_line(start) {
+        head.insert(2, line);
+    }
+    let setup = setup_text(start["setup"].as_str());
+    if let Some(text) = setup {
         head.extend(text.lines().map(String::from));
         head.push(String::new());
     }
-    // 작업 폴더를 주는 것은 Claude Code 같은 기기 쪽 AI 뿐이고, 훅은 기기마다 깔아야 하므로 그 AI 가 권한다
-    if cwd.is_some() {
+    // 작업 폴더를 주는 것은 Claude Code 같은 기기 쪽 AI 뿐이고, 훅은 기기마다 깔아야 하므로 그 AI 가 권한다.
+    // 처음 설정 전에는 그 항목으로 함께 묻고, 하지 않기로 한 계정에는 묻지 않는다
+    if cwd.is_some() && setup.is_none() {
         head.extend(HOOK_OFFER.lines().map(String::from));
         head.push(String::new());
     }
@@ -4946,6 +4967,26 @@ pub fn setup_pending(c: &Connection, user: i64) -> Result<bool> {
     Ok(setup_offer(setup_state(c, user)?.as_deref(), has_house) == Some("offer"))
 }
 
+/// 소속 팀 한 줄. 팀에 들지 않은 계정은 없음
+fn teams_line(start: &Value) -> Option<String> {
+    let teams = start["teams"].as_array().filter(|t| !t.is_empty())?;
+    let list: Vec<String> = teams
+        .iter()
+        .map(|t| {
+            let owner = if t["owner"] == true { ", 오너" } else { "" };
+            format!(
+                "{}({}{owner})",
+                t["name"].as_str().unwrap_or(""),
+                t["id"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    Some(format!(
+        "이 계정이 속한 팀: {}. 사용자가 팀에 두라고 하면 props.layer 에 팀 id 를 적어 그 팀 기억으로 쓴다(오너가 아니면 팀 오너가 승인하는 제안). 개인 기억이 팀에도 맞으면 승격한다(topic write).",
+        list.join(", ")
+    ))
+}
+
 /// 시작 묶음의 setup 값에 맞는 글. offer_read 는 읽기 키가 받는 offer
 pub fn setup_text(setup: Option<&str>) -> Option<&'static str> {
     match setup? {
@@ -4979,13 +5020,21 @@ pub fn setup(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     match action {
         "preview" => {
             let tpl = setup_template();
-            Ok(json!({
+            let mut out = json!({
                 "state": state,
                 "note": "기본 규칙은 전체 계층에서 모두에게 나가므로 넣을 규칙은 없어요. 아래 글을 사용자에게 그대로 보이고 항목마다 고르게 한 뒤 apply 로 마친 것을 적어 주세요",
                 "claude_code": tpl["claude_code"],
                 "claude_ai": tpl["claude_ai"],
                 "claude_ai_note": tpl["claude_ai_note"],
-            }))
+            });
+            let teams = member_teams(c, who.user)?;
+            if !teams.is_empty() {
+                out["teams"] = json!(teams);
+                out["migrate_note"] = json!(
+                    "기존 메모를 옮길 때 후보 표에 계층 칸(개인이 기본, 위 teams 의 팀, 전체)을 두고, 사용자가 고른 계층을 props.layer 에 적어 바로 써 주세요. 팀이나 전체는 오너가 아니면 오너가 승인하는 제안이 돼요"
+                );
+            }
+            Ok(out)
         }
         "decline" => {
             if state.as_deref() == Some(SETUP_DONE) {

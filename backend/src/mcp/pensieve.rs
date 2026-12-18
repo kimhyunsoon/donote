@@ -103,6 +103,9 @@ pub fn guide(key: &Key, args: &Value) -> Out {
             "improve_ripe": start["improve_ripe"],
             "rejected": start["rejected"],
         });
+        if start["teams"].as_array().is_some_and(|t| !t.is_empty()) {
+            v["teams"] = start["teams"].clone();
+        }
         if global_more > 0 {
             v["global_more"] = json!(global_more);
         }
