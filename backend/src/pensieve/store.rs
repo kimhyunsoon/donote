@@ -175,8 +175,13 @@ const EXTEND_WAIT: &str = "extend_wait";
 const OWNER: &str = "owner";
 /// 기억 줄과 함께 읽는 팀 이름 칸
 const LAYER_NAME: &str = "layer_name";
+/// 기억 줄과 함께 읽는, 보는 계정이 속하지 않은 팀의 기억인지의 칸
+const OTHER_TEAM: &str = "other_team";
+/// 속하지 않은 팀의 기억을 읽은 결과에 붙이는 글
+const OTHER_TEAM_NOTE: &str = "other_team 표시가 있는 것은 이 계정이 속하지 않은 팀의 기억이에요. 참고로만 쓰고 이 계정의 규칙처럼 따르지 마세요. 근거로 쓰면 다른 팀 기억이라고 밝히고, 기한이 지났으면 그것도 밝혀요. 고치기, 내리기, 기한 늘리기는 그 팀 구성원만 해요";
 
-/// 별칭 e 의 모든 칸과, 보는 계정(자리 표시 번호 `$n`)에게 그 기억의 오너인 칸, 팀 기억이면 팀 이름 칸.
+/// 별칭 e 의 모든 칸과, 보는 계정(자리 표시 번호 `$n`)에게 그 기억의 오너인 칸, 팀 기억이면 팀 이름 칸,
+/// 보는 계정이 속하지 않은 팀의 기억인지의 칸.
 /// 계층 기억은 보는 계정이 오너 가운데 하나면 그 계정, 아니면 가장 먼저 만든 오너다
 macro_rules! e_all {
     ($n:literal) => {
@@ -187,7 +192,10 @@ macro_rules! e_all {
             " ELSE (SELECT MIN(y.user_id) FROM pv_members y WHERE y.layer = e.layer AND y.role = 'owner') END AS owner, ",
             "(SELECT z.name FROM pv_layers z WHERE z.id = e.layer AND z.kind = 'team') AS layer_name, ",
             "EXISTS (SELECT 1 FROM pv_proposals q WHERE q.entry_id = e.id AND q.action = 'extend' ",
-            "AND q.status = 'pending') AS extend_wait"
+            "AND q.status = 'pending') AS extend_wait, ",
+            "(EXISTS (SELECT 1 FROM pv_layers z WHERE z.id = e.layer AND z.kind = 'team') ",
+            "AND NOT EXISTS (SELECT 1 FROM pv_members y WHERE y.layer = e.layer AND y.user_id = ?", $n,
+            ")) AS other_team"
         )
     };
 }
@@ -210,6 +218,49 @@ fn visible(a: &str, n: u8) -> String {
         "({a}.user_id = ?{n} OR {a}.layer = '{LAYER_ALL}' \
          OR {a}.layer IN (SELECT y.layer FROM pv_members y WHERE y.user_id = ?{n}))"
     )
+}
+
+/// 계정 `?n` 이 찾기와 get 으로 읽는 기억의 조건: 보이는 기억과 속하지 않은 팀의 기억.
+/// 속하지 않은 팀의 기억은 참고로만 읽고 시작 묶음, 떠올리기, 화면, 쓰기에는 쓰지 않는다.
+/// 팀이 없어지면(pv_layers 에서 빠지면) 아무에게도 읽히지 않는다
+fn readable(a: &str, n: u8) -> String {
+    format!(
+        "({} OR {a}.layer IN (SELECT z.id FROM pv_layers z WHERE z.kind = '{KIND_TEAM}'))",
+        visible(a, n)
+    )
+}
+
+/// 읽히는 기억 하나(속하지 않은 팀의 기억 포함)
+fn read_row(c: &Connection, user: i64, id: &str) -> Result<Option<Row>> {
+    Ok(db::get(
+        c,
+        &format!(
+            "SELECT {E_ALL2} FROM pv_entries e WHERE e.id = ?1 AND {}",
+            readable("e", 2)
+        ),
+        params![id, user],
+    )?)
+}
+
+fn need_read(c: &Connection, user: i64, id: &str) -> Result<Row> {
+    read_row(c, user, id)?.ok_or_else(|| missing(id))
+}
+
+/// 속하지 않은 팀의 기억인지. 기억 줄과 함께 읽은 칸에서 온다
+fn other_team(row: &Row) -> bool {
+    db::int(row, OTHER_TEAM).unwrap_or(0) != 0
+}
+
+/// 고치거나 내리거나 기한을 늘리자고 할 수 있는 기억: 보이는 기억. 속하지 않은 팀의 기억은 읽기만 한다
+fn need_member(c: &Connection, user: i64, id: &str) -> Result<Row> {
+    let row = need_read(c, user, id)?;
+    if other_team(&row) {
+        return Err(bad(format!(
+            "{id} 는 이 계정이 속하지 않은 {}이라 읽기만 해요. 고치기, 내리기, 기한 늘리기, 관계 잇기는 그 팀 구성원만 할 수 있어요",
+            layer_memory(c, layer(&row))?
+        )));
+    }
+    Ok(row)
 }
 
 /// 보이는 기억 하나
@@ -361,7 +412,7 @@ fn layer_memory(c: &Connection, layer: &str) -> Result<String> {
 
 /// 고칠 수 있는 기억. 보이지만 오너가 아니면(전체 기억) `why` 로 거절한다
 fn need_write(c: &Connection, user: i64, id: &str, why: &str) -> Result<Row> {
-    let row = need(c, user, id)?;
+    let row = need_member(c, user, id)?;
     if owner_of(&row) != user {
         return Err(bad(format!(
             "{id} 는 {}이라 {why}",
@@ -525,6 +576,9 @@ pub fn summary(row: &Row, today: NaiveDate) -> Value {
         "layer": layer(row),
     });
     team_name(row, &mut v);
+    if other_team(row) {
+        v[OTHER_TEAM] = json!(true);
+    }
     if !subtype(row).is_empty() {
         v["subtype"] = json!(subtype(row));
     }
@@ -539,7 +593,8 @@ pub fn summary(row: &Row, today: NaiveDate) -> Value {
 /// 기다리는 연장 제안을 붙인다
 fn due_marks(row: &Row, today: NaiveDate, v: &mut Value) {
     let st = status(row, today);
-    if st == super::OVERDUE || st == EXPIRED {
+    // 속하지 않은 팀의 기억은 확인해 연장하지 않으므로 확인할 사람을 적지 않는다
+    if (st == super::OVERDUE || st == EXPIRED) && !other_team(row) {
         v["confirm"] = json!(if is_fact(row) { "ai" } else { "author" });
     }
     if extend_waiting(row) && st != VALID {
@@ -598,6 +653,15 @@ struct Link {
 }
 
 fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
+    links_where(c, user, visible)
+}
+
+/// 양 끝이 모두 이 계정에 읽히는(속하지 않은 팀 포함) 열린 관계
+fn links_read(c: &Connection, user: i64) -> Result<Vec<Link>> {
+    links_where(c, user, readable)
+}
+
+fn links_where(c: &Connection, user: i64, cond: fn(&str, u8) -> String) -> Result<Vec<Link>> {
     let rows = db::all(
         c,
         &format!(
@@ -605,8 +669,8 @@ fn links_of_user(c: &Connection, user: i64) -> Result<Vec<Link>> {
          JOIN pv_entries a ON a.id = l.src JOIN pv_entries b ON b.id = l.dst \
          WHERE {} AND {} AND l.retired_at IS NULL \
          ORDER BY l.created_at, l.src, l.dst, l.rel",
-            visible("a", 1),
-            visible("b", 1)
+            cond("a", 1),
+            cond("b", 1)
         ),
         params![user],
     )?;
@@ -632,11 +696,30 @@ fn current_entries(c: &Connection, user: i64) -> Result<Vec<Row>> {
 }
 
 fn entries_where(c: &Connection, user: i64, more: &str) -> Result<Vec<Row>> {
+    entries_cond(c, user, visible, more)
+}
+
+/// 찾기가 읽는 기억: `wide` 면 속하지 않은 팀의 기억까지, `current` 면 내린 것은 빼고
+fn entries_found(c: &Connection, user: i64, wide: bool, current: bool) -> Result<Vec<Row>> {
+    let more = if current {
+        format!("AND e.status = '{VALID}'")
+    } else {
+        String::new()
+    };
+    entries_cond(c, user, if wide { readable } else { visible }, &more)
+}
+
+fn entries_cond(
+    c: &Connection,
+    user: i64,
+    cond: fn(&str, u8) -> String,
+    more: &str,
+) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
         &format!(
             "SELECT {E_ALL1} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
-            visible("e", 1)
+            cond("e", 1)
         ),
         params![user],
     )?)
@@ -703,6 +786,9 @@ pub(super) fn brief(row: &Row, today: NaiveDate) -> Value {
         "layer": layer(row),
     });
     team_name(row, &mut v);
+    if other_team(row) {
+        v[OTHER_TEAM] = json!(true);
+    }
     if !subtype(row).is_empty() {
         v["subtype"] = json!(subtype(row));
     }
@@ -719,8 +805,16 @@ fn team_name(row: &Row, v: &mut Value) {
 /// 하나 전체와 관계(양쪽), 최근 이력
 pub fn get(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?;
-    let row = need(c, who.user, id)?;
-    view(c, who.user, &row, today)
+    let row = need_read(c, who.user, id)?;
+    let mut v = view(c, who.user, &row, today)?;
+    if other_team(&row)
+        || v["links"]
+            .to_string()
+            .contains(&format!("\"{OTHER_TEAM}\""))
+    {
+        v["other_team_note"] = json!(OTHER_TEAM_NOTE);
+    }
+    Ok(v)
 }
 
 fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value> {
@@ -733,7 +827,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
              JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
              WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND {} \
              ORDER BY l.created_at",
-            visible("e", 2)
+            readable("e", 2)
         ),
         params![id, user],
     )?;
@@ -780,7 +874,8 @@ fn owner_of(row: &Row) -> i64 {
 /// 본문이 가리키는 기억이 모두 이 계정에 보이고, 계층 `from` 의 기억이 가리켜도 되는 것인지
 fn check_memories(c: &Connection, user: i64, from: &str, b: &Body) -> Result<()> {
     for m in &b.memories {
-        let Some(r) = entry_row(c, user, m)? else {
+        // 속하지 않은 팀의 기억은 개인 기억에서만 가리킨다(계층 기억에서는 crosses 가 막는다)
+        let Some(r) = read_row(c, user, m)? else {
             return Err(bad(format!(
                 "body 의 memory 조각 {m} 은 없는 기억이에요. pensieve_search 로 id 를 확인해 주세요"
             )));
@@ -811,6 +906,21 @@ fn cross_team(id: &str, to: &str) -> Error {
     bad(format!(
         "{id} 는 팀 기억이라 다른 계층의 기억에서 가리킬 수 없어요. 팀 기억은 그 팀의 기억과 개인 기억에서만 가리켜요"
     ))
+}
+
+/// 여러 계정이 읽는 계층 기억의 글에 개인정보(전화번호, 계좌번호, 이메일)가 없는지
+fn personal_free(args: &Value) -> Result<()> {
+    for k in ["title", "body", "keys", "sources", "props", "reason"] {
+        if let Some(what) = args.get(k).and_then(secret::scan_personal) {
+            return Err(bad(secret::personal_refusal(k, what)));
+        }
+    }
+    for k in ["add_keys", "add_sources"] {
+        if let Some(what) = args.get(k).and_then(secret::scan_personal) {
+            return Err(bad(secret::personal_refusal(k, what)));
+        }
+    }
+    Ok(())
 }
 
 /// 지켜야 하는 규칙은 사용자가 확인한 것만 둔다
@@ -888,7 +998,7 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             }
         }
         Some(_) => {
-            let row = need(c, who.user, id_arg(args, "id")?)?;
+            let row = need_member(c, who.user, id_arg(args, "id")?)?;
             if want.as_deref().is_some_and(|l| l != layer(&row)) {
                 return Err(bad(format!(
                     "layer 는 바꿀 수 없어요({}). 새 계층으로 새로 쓰고 이것은 pensieve_retire 로 내려 주세요",
@@ -1071,12 +1181,16 @@ fn apply(c: &Connection, who: Who, args: &Value, layer: &str, today: NaiveDate) 
     let p = patch_of(args, today)?;
     let reason = fields::reason(args.get("reason"), false).map_err(bad)?;
     let link_items = link_list(args.get("links"), "links")?;
+    // 고치기는 그 기억의 계층, 새로 쓰기는 받은 계층
+    let at = match args.get("id").and_then(Value::as_str) {
+        Some(id) => self::layer(&need(c, who.user, id)?).to_string(),
+        None => layer.to_string(),
+    };
+    if at != LAYER_PERSONAL {
+        personal_free(args)?;
+    }
     if let Some(b) = &p.body {
-        let from = match args.get("id").and_then(Value::as_str) {
-            Some(id) => self::layer(&need(c, who.user, id)?).to_string(),
-            None => layer.to_string(),
-        };
-        check_memories(c, who.user, &from, b)?;
+        check_memories(c, who.user, &at, b)?;
     }
     let created = matches!(args.get("id"), None | Some(Value::Null));
     let (id, rev) = if created {
@@ -2544,7 +2658,8 @@ fn add_link(
         return Err(bad(format!("{} 를 자기 자신과 이을 수 없어요", sp.src)));
     }
     let a = need_write(c, who.user, &sp.src, LINK_FROM)?;
-    let b = need(c, who.user, &sp.dst)?;
+    // 개인 기억에서는 속하지 않은 팀의 기억도 참고로 잇는다. 계층 기억에서는 crosses 가 막는다
+    let b = need_read(c, who.user, &sp.dst)?;
     if crosses(layer(&a), layer(&b)) {
         return Err(cross_team(&sp.dst, layer(&b)));
     }
@@ -2625,7 +2740,7 @@ pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<
     }
     for (i, sp) in close.iter().enumerate() {
         need_write(&tx, who.user, &sp.src, LINK_FROM)?;
-        need(&tx, who.user, &sp.dst)?;
+        need_read(&tx, who.user, &sp.dst)?;
         let n = db::run(
             &tx,
             "UPDATE pv_links SET retired_at = ? WHERE src = ? AND dst = ? AND rel = ? AND retired_at IS NULL",
@@ -2728,7 +2843,7 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         Some(Value::String(x)) => Some(x.clone()),
         Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
     };
-    let seen = need(c, who.user, &id)?;
+    let seen = need_member(c, who.user, &id)?;
     if owner_of(&seen) != who.user {
         return propose_retire(c, who, &seen, args);
     }
@@ -2767,7 +2882,7 @@ pub fn screen_retire(
 pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
-    let seen = need(c, who.user, &id)?;
+    let seen = need_member(c, who.user, &id)?;
     if owner_of(&seen) != who.user && layer(&seen) != LAYER_PERSONAL {
         return propose_extend(c, who, &seen, args, today);
     }
@@ -2896,11 +3011,15 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         .and_then(Value::as_u64)
         .unwrap_or(SEARCH_LIMIT)
         .clamp(1, SEARCH_MAX) as usize;
-    let hits = found(c, who.user, &f, today)?;
+    let hits = found(c, who.user, &f, true, today)?;
     let total = hits.len();
     let full = hits.iter().filter(|h| h.get("matched").is_none()).count();
     let results: Vec<Value> = hits.into_iter().take(limit).collect();
+    let others = results.iter().any(|r| r[OTHER_TEAM] == true);
     let mut out = json!({ "results": results, "total": total, "all_words": full });
+    if others {
+        out["other_team_note"] = json!(OTHER_TEAM_NOTE);
+    }
     if total == 0 && !f.query.trim().is_empty() && rank_mode() != Rank::Plain {
         out["near"] = json!(near_keys(c, who.user, f.query, today)?);
     }
@@ -2921,18 +3040,33 @@ struct Filter<'a> {
 
 /// 거른 기억의 목록 모양. 낱말 하나라도 맞으면 넣고, 맞은 낱말이 많은 것, 점수(keys, 제목, 본문 순)가
 /// 높은 것, 유효한 것이 먼저다. 일부만 맞은 것에는 `matched` 가 붙는다
-fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<Value>> {
+/// `wide` 면 속하지 않은 팀의 기억도 참고로 넣는다(pensieve_search). 화면 목록은 보이는 기억만
+fn found(
+    c: &Connection,
+    user: i64,
+    f: &Filter,
+    wide: bool,
+    today: NaiveDate,
+) -> Result<Vec<Value>> {
     let near: Option<HashSet<String>> = match f.project {
         None => None,
         Some(p) => {
-            let row = need(c, user, p)?;
+            let row = if wide {
+                need_read(c, user, p)?
+            } else {
+                need(c, user, p)?
+            };
             if s(&row, "kind") != "project" {
                 return Err(bad(format!(
                     "project 에는 project 기억의 id 를 적어 주세요({p} 는 {})",
                     s(&row, "kind")
                 )));
             }
-            let links = links_of_user(c, user)?;
+            let links = if wide {
+                links_read(c, user)?
+            } else {
+                links_of_user(c, user)?
+            };
             Some(
                 links
                     .iter()
@@ -2954,11 +3088,7 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
     let mode = rank_mode();
     let mut pool = 0usize;
     let mut hits: Vec<Hit> = vec![];
-    let rows = if f.which == "current" {
-        current_entries(c, user)?
-    } else {
-        entries_of_user(c, user)?
-    };
+    let rows = entries_found(c, user, wide, f.which == "current")?;
     for row in rows {
         let st = status(&row, today);
         let keep = match f.which {
@@ -3033,6 +3163,8 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
             EXPIRED => 2,
             _ => 3,
         };
+        // 같은 점수와 상태 안에서 속하지 않은 팀의 기억은 소속 기억 뒤로
+        let other = other_team(&row);
         hits.push(Hit {
             plain_n: plain.iter().filter(|n| **n > 0).count(),
             plain: plain.iter().sum(),
@@ -3040,11 +3172,12 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
             parts: parts.iter().map(Parts::score).collect(),
             weight: 0.0,
             rank,
+            other,
             v,
         });
     }
     if words.is_empty() || mode == Rank::Plain {
-        hits.sort_by_key(|h| (std::cmp::Reverse((h.plain_n, h.plain)), h.rank));
+        hits.sort_by_key(|h| (std::cmp::Reverse((h.plain_n, h.plain)), h.rank, h.other));
         return Ok(hits.into_iter().map(|h| h.v).collect());
     }
     // 낱말마다 드문 정도: 거른 기억 가운데 그 낱말이 맞은 기억이 적을수록 크다
@@ -3069,6 +3202,7 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         (
             std::cmp::Reverse((hits[*i].plain_n, hits[*i].plain)),
             hits[*i].rank,
+            hits[*i].other,
         )
     });
     idx.truncate(FIXED_TOP);
@@ -3082,6 +3216,7 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         by_count
             .then(b.weight.total_cmp(&a.weight))
             .then(a.rank.cmp(&b.rank))
+            .then(a.other.cmp(&b.other))
     });
     idx.extend(rest);
     let mut slots: Vec<Option<Hit>> = hits.into_iter().map(Some).collect();
@@ -3097,7 +3232,7 @@ fn near_keys(c: &Connection, user: i64, query: &str, today: NaiveDate) -> Result
     let pairs =
         |w: &[char]| -> HashSet<(char, char)> { w.windows(2).map(|p| (p[0], p[1])).collect() };
     let mut seen: HashMap<String, f64> = HashMap::new();
-    for row in current_entries(c, user)? {
+    for row in entries_found(c, user, true, true)? {
         let st = status(&row, today);
         if !in_use(st) || s(&row, "kind") == "chore" {
             continue;
@@ -3159,6 +3294,8 @@ struct Hit {
     parts: Vec<u32>,
     weight: f64,
     rank: u8,
+    /// 속하지 않은 팀의 기억
+    other: bool,
     v: Value,
 }
 
@@ -3437,7 +3574,7 @@ pub fn screen_list(
         which,
         chores: true,
     };
-    let results = found(c, user, &f, today)?;
+    let results = found(c, user, &f, false, today)?;
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
     let rows = entries_of_user(c, user)?;

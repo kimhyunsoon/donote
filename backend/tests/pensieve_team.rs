@@ -1,5 +1,5 @@
-//! Pensieve 팀 계층: 팀 기억은 그 팀의 구성원과 오너에게만 보이고, 그 팀의 오너만 바로 고친다.
-//! 구성원의 쓰기, 고치기, 내리기는 제안이 되고 그 팀의 오너만 정한다. 팀 밖 계정에는 아무것도 보이지 않는다
+//! Pensieve 팀 계층: 팀 기억은 그 팀의 구성원과 오너의 시작 묶음, 떠올리기, 화면에만 실리고, 그 팀의 오너만 바로 고친다.
+//! 구성원의 쓰기, 고치기, 내리기는 제안이 되고 그 팀의 오너만 정한다. 팀 밖 계정은 찾기와 get 으로 읽기만 한다
 use donote_backend::bootstrap;
 use donote_backend::core::{db, password};
 use donote_backend::params;
@@ -94,8 +94,9 @@ fn write(user: i64, args: Value) -> store::Result<Value> {
     store::write(&db::conn(), who(user), &args, today())
 }
 
-/// 찾기, get, 시작 묶음, 떠올리기, 화면 목록과 하나 보기 모두에서 보이는지. 모두 같아야 한다
-fn sees(user: i64, id: &str) -> bool {
+/// 찾기와 get 으로 읽히는지(속하지 않은 팀의 기억 포함). 둘이 같아야 한다.
+/// 내린 기억은 찾기에서 빠져도 id 로는 읽히므로 get 은 지금 기억일 때만 견준다
+fn reads(user: i64, id: &str) -> bool {
     let c = db::conn();
     let found = ok(store::search(
         &c,
@@ -106,13 +107,23 @@ fn sees(user: i64, id: &str) -> bool {
         .to_string()
         .contains(id);
     let got = store::get(&c, who(user), &json!({ "id": id }), today()).is_ok();
-    let start = ok(store::start(&c, who(user), None, today()))["global"]
-        .to_string()
-        .contains(id);
-    let recall = sure(store::recall_docs(&c, user, today()))
-        .iter()
-        .any(|d| d.id == id);
-    let list = ok(store::screen_list(
+    if valid(&c, id) {
+        assert_eq!(found, got, "찾기와 get 이 다르다: {user} {id}");
+    }
+    found
+}
+
+fn valid(c: &rusqlite::Connection, id: &str) -> bool {
+    db::get(c, "SELECT status FROM pv_entries WHERE id = ?", params![id])
+        .unwrap()
+        .is_some_and(|r| db::text(&r, "status") == Some("valid"))
+}
+
+/// 시작 묶음, 떠올리기, 화면 목록과 하나 보기에 실리는지(속한 팀의 기억만). 모두 같아야 하고,
+/// 실리는 지금 기억은 찾기로도 읽힌다
+fn sees(user: i64, id: &str) -> bool {
+    let c = db::conn();
+    let found = ok(store::screen_list(
         &c,
         user,
         "팀시험",
@@ -122,35 +133,37 @@ fn sees(user: i64, id: &str) -> bool {
     ))
     .to_string()
     .contains(id);
+    let start = ok(store::start(&c, who(user), None, today()))["global"]
+        .to_string()
+        .contains(id);
+    let recall = sure(store::recall_docs(&c, user, today()))
+        .iter()
+        .any(|d| d.id == id);
     let entry = sure(store::screen_entry(&c, user, id, today())).is_some();
     let history = sure(store::screen_history(&c, user, id)).is_some();
-    for (name, v) in [
-        ("시작 묶음", start),
-        ("떠올리기", recall),
-        ("화면 목록", list),
-    ] {
-        assert_eq!(found, v, "찾기와 {name} 이 다르다: {user} {id}");
+    for (name, v) in [("시작 묶음", start), ("떠올리기", recall)] {
+        assert_eq!(found, v, "화면 목록과 {name} 이 다르다: {user} {id}");
     }
-    // 내린 기억은 찾기에서 빠져도 id 로는 읽힌다. 읽히는지는 계층 소속으로만 정해진다
-    let valid = db::get(
-        &c,
-        "SELECT status FROM pv_entries WHERE id = ?",
-        params![id],
-    )
-    .unwrap()
-    .is_some_and(|r| db::text(&r, "status") == Some("valid"));
-    for (name, v) in [("get", got), ("화면 하나", entry), ("화면 이력", history)] {
-        if valid {
-            assert_eq!(found, v, "찾기와 {name} 이 다르다: {user} {id}");
+    // 내린 기억은 목록에서 빠져도 id 로는 화면에 열린다. 열리는지는 계층 소속으로만 정해진다
+    for (name, v) in [("화면 하나", entry), ("화면 이력", history)] {
+        if valid(&c, id) {
+            assert_eq!(found, v, "화면 목록과 {name} 이 다르다: {user} {id}");
         } else {
-            assert_eq!(reads(&c, user, id), v, "{name}: {user} {id}");
+            assert_eq!(member_reads(&c, user, id), v, "{name}: {user} {id}");
         }
+    }
+    drop(c);
+    if found {
+        assert!(
+            reads(user, id),
+            "실리는 기억은 찾기로도 읽힌다: {user} {id}"
+        );
     }
     found
 }
 
-/// id 로 읽히는지: 개인이면 그 계정, 계층이면 그 계층을 읽는 계정
-fn reads(c: &rusqlite::Connection, user: i64, id: &str) -> bool {
+/// 소속으로 보이는지: 개인이면 그 계정, 계층이면 그 계층을 읽는 계정
+fn member_reads(c: &rusqlite::Connection, user: i64, id: &str) -> bool {
     db::get(
         c,
         "SELECT 1 AS n FROM pv_entries e WHERE e.id = ?1 AND (e.user_id = ?2 OR e.layer = 'all' \
@@ -211,9 +224,17 @@ async fn pensieve_team() {
     let v = ok(write(dan, rule("팀시험 운영 규칙", Some("ops"))));
     let ops_rule = v["id"].as_str().unwrap().to_string();
     assert!(sees(amy, &dev_rule) && sees(dan, &dev_rule));
-    assert!(!sees(boss, &dev_rule), "팀 밖 계정에 새지 않는다");
+    assert!(
+        !sees(boss, &dev_rule),
+        "팀 밖 계정의 묶음과 화면에 실리지 않는다"
+    );
+    assert!(
+        reads(boss, &dev_rule),
+        "팀 밖 계정도 찾기와 get 으로 읽는다"
+    );
     assert!(sees(dan, &ops_rule));
     assert!(!sees(amy, &ops_rule) && !sees(boss, &ops_rule));
+    assert!(reads(amy, &ops_rule) && reads(boss, &ops_rule));
     // 결과에 팀 id 와 이름, 시작 묶음 제목에 [팀 이름]
     let got = ok(store::get(
         &db::conn(),
@@ -278,6 +299,7 @@ async fn pensieve_team() {
     let v = ok(store::approve(&db::conn(), amy, &p_new, None, today()));
     let team_new = v["id"].as_str().unwrap().to_string();
     assert!(sees(amy, &team_new) && sees(dan, &team_new) && !sees(boss, &team_new));
+    assert!(reads(boss, &team_new));
     let author = db::get(
         &db::conn(),
         "SELECT author_id, user_id, layer FROM pv_entries WHERE id = ?",
@@ -338,6 +360,7 @@ async fn pensieve_team() {
     refused(store::approve(&db::conn(), boss, &p_ret, None, today()));
     ok(store::approve(&db::conn(), amy, &p_ret, None, today()));
     assert!(!sees(amy, &team_new) && !sees(dan, &team_new));
+    assert!(!reads(amy, &team_new) && !reads(boss, &team_new));
 
     // 팀 기억은 다른 팀 기억을 가리키지 못한다(오너의 바로 쓰기, 관계, 구성원의 제안 모두)
     let mut args = rule("팀시험 운영에서 개발로", Some("ops"));
@@ -388,6 +411,9 @@ async fn pensieve_team() {
     assert!(m.contains("개인 기억이라"), "{m}");
     assert!(sees(dan, &mine));
 
+    other_team(boss, amy, dan, &dev_rule, &ops_rule);
+    personal_info(boss, amy, dan, &dev_rule);
+
     // 백업: 팀 기억은 team-<id> 폴더에만 있고 계정 폴더와 섞이지 않는다
     let files = sure(store::export(&db::conn()));
     assert!(files["team-dev/entries.jsonl"].contains(&dev_rule));
@@ -416,13 +442,315 @@ async fn pensieve_team() {
         &[&dan],
     );
     assert!(!sees(dan, &dev_rule));
+    assert!(
+        reads(dan, &dev_rule),
+        "빠진 팀의 기억은 다른 팀 기억으로 읽힌다"
+    );
+    let m = refused(store::retire(
+        &db::conn(),
+        who(dan),
+        &json!({ "id": dev_rule, "reason": "빠진 팀" }),
+        today(),
+    ));
+    assert!(m.contains("읽기만"), "{m}");
     assert!(sure(store::screen_proposal(&db::conn(), dan, &p_up, today())).is_none());
     assert!(!listed(dan, &p_up));
     // 팀이 없어지면 아무에게도 보이지 않는다
     sql("DELETE FROM pv_layers WHERE id = 'ops'", &[]);
-    assert!(!sees(dan, &ops_rule));
+    assert!(!sees(dan, &ops_rule) && !reads(dan, &ops_rule) && !reads(boss, &ops_rule));
     sql("DELETE FROM pv_layers WHERE id = 'dev'", &[]);
     for u in [boss, amy, dan] {
-        assert!(!sees(u, &dev_rule), "{u}");
+        assert!(!sees(u, &dev_rule) && !reads(u, &dev_rule), "{u}");
     }
+}
+
+fn rev_of(user: i64, id: &str) -> i64 {
+    ok(store::get(
+        &db::conn(),
+        who(user),
+        &json!({ "id": id }),
+        today(),
+    ))["rev"]
+        .as_i64()
+        .unwrap()
+}
+
+fn search(user: i64, args: Value) -> Value {
+    ok(store::search(&db::conn(), who(user), &args, today()))
+}
+
+fn result_of<'a>(out: &'a Value, id: &str) -> &'a Value {
+    out["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap_or_else(|| panic!("{id} 가 결과에 없다: {out}"))
+}
+
+/// 속하지 않은 팀의 기억: 찾기와 get 으로 표시와 함께 읽고, 같은 점수 안에서 뒤에 서며, 쓰기와 제안은 받지 않는다.
+/// 개인 기억에서는 가리킬 수 있고, 시작 묶음, 떠올리기, 프로젝트 고르기에는 실리지 않는다.
+/// boss 는 어느 팀에도 속하지 않고, amy 는 dev 오너, dan 은 dev 구성원이자 ops 오너다
+fn other_team(boss: i64, amy: i64, dan: i64, dev_rule: &str, ops_rule: &str) {
+    let got = ok(store::get(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": dev_rule }),
+        today(),
+    ));
+    assert_eq!(got["other_team"], true, "{got}");
+    assert_eq!(got["layer_name"], "개발");
+    assert!(got["other_team_note"].is_string(), "{got}");
+    let out = search(boss, json!({ "query": "팀시험", "limit": 100 }));
+    assert_eq!(result_of(&out, dev_rule)["other_team"], true);
+    assert!(out["other_team_note"].is_string(), "{out}");
+    // 속한 팀의 기억에는 표시가 없다
+    let out = search(amy, json!({ "query": "팀시험", "limit": 100 }));
+    assert!(
+        result_of(&out, dev_rule).get("other_team").is_none(),
+        "{out}"
+    );
+    assert_eq!(result_of(&out, ops_rule)["other_team"], true);
+    let got = ok(store::get(
+        &db::conn(),
+        who(amy),
+        &json!({ "id": dev_rule }),
+        today(),
+    ));
+    assert!(got.get("other_team").is_none() && got.get("other_team_note").is_none());
+
+    // 고치기, 내리기, 기한 늘리기, 관계의 출발은 거절하고 제안도 쌓지 않는다
+    let proposals = || {
+        db::get(
+            &db::conn(),
+            "SELECT COUNT(*) AS n FROM pv_proposals WHERE user_id = ?",
+            params![boss],
+        )
+        .unwrap()
+        .and_then(|r| db::int(&r, "n"))
+        .unwrap()
+    };
+    let before = proposals();
+    let rev = rev_of(boss, dev_rule);
+    let tries: [&dyn Fn() -> store::Result<Value>; 4] = [
+        &|| {
+            write(
+                boss,
+                json!({ "id": dev_rule, "rev": rev, "title": "팀시험 남이 고침" }),
+            )
+        },
+        &|| {
+            store::retire(
+                &db::conn(),
+                who(boss),
+                &json!({ "id": dev_rule, "reason": "남이 내림" }),
+                today(),
+            )
+        },
+        &|| {
+            store::extend(
+                &db::conn(),
+                who(boss),
+                &json!({ "id": dev_rule, "reason": "남이 확인함" }),
+                today(),
+            )
+        },
+        &|| {
+            store::link(
+                &db::conn(),
+                who(boss),
+                &json!({ "add": [{ "from": dev_rule, "rel": "related", "to": ops_rule }] }),
+                today(),
+            )
+        },
+    ];
+    for t in tries {
+        let m = refused(t());
+        assert!(m.contains("읽기만") && m.contains("개발 팀 기억"), "{m}");
+    }
+    assert_eq!(proposals(), before);
+    assert_eq!(rev_of(amy, dev_rule), rev);
+
+    // 개인 기억에서는 속하지 않은 팀의 기억을 관계와 본문 memory 로 가리킨다
+    let mut args = rule("팀시험 남의 팀 참고", None);
+    args["links"] = json!([{ "rel": "related", "to": dev_rule }]);
+    args["body"] = json!([{ "t": "text", "c": ["참고 ", { "memory": ops_rule }] }]);
+    let note = ok(write(boss, args))["id"].as_str().unwrap().to_string();
+    let got = ok(store::get(
+        &db::conn(),
+        who(boss),
+        &json!({ "id": note }),
+        today(),
+    ));
+    let link = got["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["id"] == dev_rule)
+        .unwrap_or_else(|| panic!("{got}"));
+    assert_eq!(link["other_team"], true);
+    assert!(got["other_team_note"].is_string(), "{got}");
+    let add = json!({ "add": [{ "from": note, "rel": "related", "to": ops_rule }] });
+    assert_eq!(
+        ok(store::link(&db::conn(), who(boss), &add, today()))["added"],
+        1
+    );
+    let close = json!({ "close": [{ "from": note, "rel": "related", "to": ops_rule }] });
+    assert_eq!(
+        ok(store::link(&db::conn(), who(boss), &close, today()))["closed"],
+        1
+    );
+    // 전체 기억에서는 여전히 가리키지 못한다
+    let mut args = rule("팀시험 전체에서 남의 팀", Some("all"));
+    args["links"] = json!([{ "rel": "related", "to": dev_rule }]);
+    let m = refused(write(boss, args));
+    assert!(m.contains("팀 기억이라"), "{m}");
+
+    // 같은 글이면 속한 계층의 기억이 먼저다. 다른 팀 기억을 더 늦게 고친 것으로 두어 쓴 순서로는 앞서게 한다
+    let mut same = rule("팀시험 순위가같은글", None);
+    same["keys"] = json!(["순위가같은글", "rank", "시험"]);
+    let mine = ok(write(boss, same.clone()))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    same["props"] = json!({ "layer": "ops" });
+    let theirs = ok(write(dan, same))["id"].as_str().unwrap().to_string();
+    sql(
+        "UPDATE pv_entries SET updated_at = '2000-01-01T00:00:00' WHERE id = ?",
+        &[&mine],
+    );
+    for q in ["순위가같은글", "순위가같은글 없는낱말"] {
+        let out = search(boss, json!({ "query": q }));
+        let ids: Vec<&str> = out["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        let (a, b) = (
+            ids.iter().position(|x| *x == mine),
+            ids.iter().position(|x| *x == theirs),
+        );
+        assert!(a.is_some() && b.is_some() && a < b, "{q}: {out}");
+    }
+
+    // 기한 지난 다른 팀 사실에는 확인할 사람(confirm)을 붙이지 않는다. 그 팀 오너에게는 붙는다
+    let mut case = rule("팀시험 운영 사례 기한", Some("ops"));
+    case["kind"] = json!("case");
+    case["subtype"] = json!("fix");
+    let old_case = ok(write(dan, case))["id"].as_str().unwrap().to_string();
+    sql(
+        "UPDATE pv_entries SET review_due = ? WHERE id = ?",
+        &[
+            &(today() - chrono::Duration::days(3)).to_string(),
+            &old_case,
+        ],
+    );
+    let theirs_due = search(boss, json!({ "query": "팀시험", "status": "overdue" }));
+    let r = result_of(&theirs_due, &old_case);
+    assert_eq!(r["status"], "overdue");
+    assert!(r.get("confirm").is_none(), "{r}");
+    let own_due = search(dan, json!({ "query": "팀시험", "status": "overdue" }));
+    assert_eq!(result_of(&own_due, &old_case)["confirm"], "ai");
+
+    // 다른 팀의 프로젝트와 그 must 는 작업 폴더가 맞아도 시작 묶음, 떠올리기, 프로젝트 목록에 실리지 않는다
+    let project = ok(write(
+        dan,
+        json!({
+            "kind": "project",
+            "title": "팀시험 운영 프로젝트",
+            "areas": ["ops"],
+            "keys": ["팀시험", "project", "운영"],
+            "sources": [{ "kind": "conversation" }],
+            "basis": "user",
+            "props": { "layer": "ops", "paths": ["~/work/opsproj"] },
+        }),
+    ))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mut must = rule("팀시험 운영 프로젝트 must", Some("ops"));
+    must["subtype"] = json!("must");
+    must["links"] = json!([{ "rel": "applies_to", "to": project }]);
+    let must = ok(write(dan, must))["id"].as_str().unwrap().to_string();
+    let cwd = Some("~/work/opsproj/src");
+    let theirs_start = ok(store::start(&db::conn(), who(dan), cwd, today()));
+    assert!(
+        theirs_start["projects"].to_string().contains(&must),
+        "{theirs_start}"
+    );
+    let start = ok(store::start(&db::conn(), who(boss), cwd, today()));
+    assert_eq!(start["projects"], json!([]), "{start}");
+    assert_eq!(start["current_teams"], json!([]), "{start}");
+    let text = store::start_text(&[], &start, cwd, today());
+    assert!(!text.contains("팀시험 운영"), "{text}");
+    assert!(
+        !sure(store::recall_docs(&db::conn(), boss, today()))
+            .iter()
+            .any(|d| d.id == must || d.id == ops_rule)
+    );
+    let listed = ok(store::projects(&db::conn(), who(boss), today()));
+    assert!(!listed.to_string().contains(&project), "{listed}");
+    // 찾기로는 읽힌다
+    assert!(reads(boss, &must) && reads(boss, &project));
+    let out = search(boss, json!({ "project": project }));
+    assert!(out["results"].to_string().contains(&must), "{out}");
+}
+
+/// 계층 기억(전체, 팀)의 쓰기와 제안은 전화번호, 계좌번호, 이메일 주소를 거절하고, 개인 기억은 그대로 둔다
+fn personal_info(boss: i64, amy: i64, dan: i64, dev_rule: &str) {
+    let with = |title: &str, text: &str, layer: Option<&str>| {
+        let mut v = rule(title, layer);
+        v["body"] = json!([{ "t": "text", "c": [text] }]);
+        v
+    };
+    for (text, what) in [
+        ("담당 010-1234-5678 로 연락", "전화번호"),
+        ("대표 02-123-4567", "전화번호"),
+        ("+82 10 1234 5678", "전화번호"),
+        ("입금 110-123-456789", "계좌번호"),
+        ("담당 kim.lee@company.co.kr", "이메일 주소"),
+    ] {
+        let m = refused(write(amy, with("팀시험 연락처", text, Some("dev"))));
+        assert!(m.contains(what), "{text}: {m}");
+        // 개인 기억은 막지 않는다
+        ok(write(amy, with("팀시험 개인 연락처", text, None)));
+    }
+    // 사람의 연락처가 아닌 모양은 받는다
+    ok(write(
+        amy,
+        with(
+            "팀시험 연락처 아님",
+            "git@github.com:owner/repo 를 2026-12-18 에 1.2.3 으로, noreply@anthropic.com, user@example.com, 포트 8080, 커밋 7683be3, 출처 owner/cwiz-2.0@CLAUDE.md, donote@README.md",
+            Some("dev"),
+        ),
+    ));
+    // 구성원의 제안도 같은 검사를 받아 쌓이지 않는다
+    let m = refused(write(
+        dan,
+        with("팀시험 제안 연락처", "dan@corp.io", Some("dev")),
+    ));
+    assert!(m.contains("이메일 주소"), "{m}");
+    // 고치기는 그 기억의 계층으로 본다(전체 기억을 id 로 고칠 때도)
+    let all = ok(write(boss, rule("팀시험 전체 규칙 연락처", Some("all"))))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let m = refused(write(
+        boss,
+        json!({ "id": all, "rev": 1, "title": "팀시험 전체 010-9876-5432" }),
+    ));
+    assert!(m.contains("전화번호"), "{m}");
+    let rev = rev_of(amy, dev_rule);
+    let m = refused(write(
+        amy,
+        json!({ "id": dev_rule, "rev": rev, "add_sources": [{ "kind": "conversation", "note": "a@corp.io 가 알림" }] }),
+    ));
+    assert!(m.contains("이메일 주소"), "{m}");
+    let m = refused(write(
+        amy,
+        json!({ "id": dev_rule, "rev": rev, "title": "팀시험 개발 규칙 셋", "reason": "010-1111-2222 가 말함" }),
+    ));
+    assert!(m.contains("전화번호"), "{m}");
+    assert_eq!(rev_of(amy, dev_rule), rev);
 }

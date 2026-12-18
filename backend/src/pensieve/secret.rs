@@ -1,5 +1,5 @@
 //! 기억에 들어가면 안 되는 비밀값 모양. 찾으면 저장하지 않는다.
-//! 전화번호와 이메일은 막지 않는다
+//! 전화번호, 계좌번호, 이메일은 여러 계정이 읽는 계층 기억(전체, 팀)에서만 막는다
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -123,6 +123,98 @@ pub fn scan(v: &Value) -> Option<&'static str> {
         }),
         _ => None,
     }
+}
+
+/// 전화번호: 국내 휴대전화와 지역번호, +82
+static PHONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:\+82[-.\s]?|\b0)(?:1[016789]|2|[3-6][1-5]|70)[-.\s]?\d{3,4}[-.\s]?\d{4}\b")
+        .expect("phone pattern")
+});
+
+/// 계좌번호 후보: 붙임표로 나뉜 숫자 묶음 셋 이상. 숫자 수와 날짜 모양은 따로 본다
+static ACCOUNT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b\d{2,6}(?:-\d{2,6}){2,4}\b").expect("account pattern"));
+
+static DATE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}").expect("date pattern"));
+
+static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b([A-Za-z0-9._%+-]+)@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b(:?)")
+        .expect("email pattern")
+});
+
+/// 도메인 자리에 오면 주소가 아니라 파일 이름(저장소@README.md 같은 출처 ref)인 끝
+const FILE_ENDS: [&str; 18] = [
+    "md", "rs", "json", "toml", "ts", "js", "py", "yml", "yaml", "txt", "sh", "html", "css",
+    "svelte", "sql", "lock", "go", "java",
+];
+
+/// 사람의 주소가 아닌 것: 자리표시 도메인, 보내기 전용, git 원격(git@host:), 저장소@파일(owner/repo@ 나 파일 이름)
+fn not_person(local: &str, domain: &str, colon: bool, after_slash: bool) -> bool {
+    let local = local.to_ascii_lowercase();
+    let domain = domain.to_ascii_lowercase();
+    let end = domain.rsplit('.').next().unwrap_or("");
+    colon
+        || after_slash
+        || FILE_ENDS.contains(&end)
+        || local == "git"
+        || local.contains("noreply")
+        || local.contains("no-reply")
+        || placeholder(&local)
+        || ["example.com", "example.org", "example.net"].contains(&domain.as_str())
+        || [".example", ".test", ".invalid", ".local", ".localhost"]
+            .iter()
+            .any(|t| domain.ends_with(t))
+}
+
+/// 글에서 찾은 개인정보의 종류
+pub fn find_personal(s: &str) -> Option<&'static str> {
+    if PHONE.is_match(s) {
+        return Some("전화번호");
+    }
+    let account = ACCOUNT.find_iter(s).any(|m| {
+        let digits = m.as_str().chars().filter(char::is_ascii_digit).count();
+        (10..=14).contains(&digits) && !DATE.is_match(m.as_str())
+    });
+    if account {
+        return Some("계좌번호");
+    }
+    let email = EMAIL.captures_iter(s).any(|c| {
+        let at = c.get(0).map_or(0, |m| m.start());
+        !not_person(
+            &c[1],
+            &c[2],
+            c.get(3).is_some_and(|m| !m.as_str().is_empty()),
+            s[..at].ends_with('/'),
+        )
+    });
+    if email {
+        return Some("이메일 주소");
+    }
+    None
+}
+
+/// 값 안의 모든 글자에서 개인정보를 찾는다
+pub fn scan_personal(v: &Value) -> Option<&'static str> {
+    match v {
+        Value::String(s) => find_personal(s),
+        Value::Array(a) => a.iter().find_map(scan_personal).or_else(|| {
+            let joined: String = a.iter().filter_map(text_of).collect();
+            find_personal(&joined)
+        }),
+        Value::Object(m) => m
+            .iter()
+            .find_map(|(k, v)| find_personal(k).or_else(|| scan_personal(v))),
+        _ => None,
+    }
+}
+
+/// 계층 기억의 개인정보 거절 문장
+pub fn personal_refusal(field: &str, what: &str) -> String {
+    format!(
+        "{field} 에 {what}로 보이는 글이 있어 저장하지 않았어요. 전체와 팀 기억은 여러 계정이 읽으므로 \
+         전화번호, 계좌번호, 이메일 주소를 두지 않아요. 그 값을 빼거나 <연락처> 처럼 바꿔서 다시 써 주세요"
+    )
 }
 
 /// 거절 문장
