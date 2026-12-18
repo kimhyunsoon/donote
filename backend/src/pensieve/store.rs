@@ -3025,9 +3025,11 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         if !words.is_empty() && mode != Rank::Plain {
             v["why"] = why(&words, &stems, &parts);
         }
+        // 기한 지남은 기한을 챙기는 오너에게만 뒤로 보내고(구성원에게는 유효와 같은 자리), 만료는 모두에게 뒤로
         let rank = match st {
             VALID => 0,
-            super::OVERDUE => 1,
+            super::OVERDUE if owner_of(&row) == user => 1,
+            super::OVERDUE => 0,
             EXPIRED => 2,
             _ => 3,
         };
@@ -3370,16 +3372,11 @@ pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<V
         })
         .map(|r| summary(r, today))
         .collect();
-    let any = !list.is_empty();
-    let mut out = json!({ "today": today_s, "results": list });
-    if any {
-        out["note"] = json!(DUE_NOTE);
-    }
-    Ok(out)
+    Ok(json!({ "today": today_s, "results": list, "note": DUE_NOTE }))
 }
 
 /// 기한 지난 기억을 다루는 법. pensieve_due 결과와 시작 묶음 알림이 같은 뜻을 쓴다
-pub const DUE_NOTE: &str = "confirm 이 ai 인 것(사실)은 사용자에게 묻지 않고 코드, 설정, 문서로 확인해 맞으면 pensieve_extend(reason 에 확인한 곳), 틀리면 고치거나 내린다. 확인 없이 기한 뒤 30일이 더 지나면 만료(expired)되어 시작 묶음과 떠올리기에서 빠지고 찾기에서 뒤로 가며, 연장하면 되살아난다. confirm 이 author 인 것(사용자가 정한 선호 규칙)은 만료되지 않는다. 이 세션의 첫 작업을 마친 답의 끝에서 질문 창 하나로 묶어 아직 맞는지(연장), 고칠지, 내릴지 한 번 묻는다. extend_waiting 이 있으면 이미 연장 제안이 기다리므로 다시 확인하지 않는다.";
+pub const DUE_NOTE: &str = "confirm 이 ai 인 것(사실)은 사용자에게 묻지 않고 코드, 설정, 문서로 확인해 맞으면 pensieve_extend(reason 에 확인한 곳), 틀리면 고치거나 내린다. 확인 없이 기한 뒤 30일이 더 지나면 만료(expired)되어 시작 묶음과 떠올리기에서 빠지고 찾기에서 뒤로 가며, 연장하면 되살아난다. confirm 이 author 인 것(사용자가 정한 선호 규칙)은 만료되지 않는다. 이 세션의 첫 작업을 마친 답의 끝에서 질문 창 하나로 묶어 한 번 묻는다. 많으면 '모두 그대로 연장'을 첫 선택지로 두고 고치거나 내릴 것만 고르게 한다. extend_waiting 이 있으면 이미 연장 제안이 기다리므로 다시 확인하지 않는다.";
 
 /// 출처별 마지막으로 읽은 지점
 pub fn cursors(c: &Connection, who: Who, args: &Value) -> Result<Value> {

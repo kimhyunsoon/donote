@@ -171,6 +171,7 @@ async fn pensieve_due() {
         late,
     ));
     assert_eq!(g["status"], "overdue");
+    assert_eq!(g["confirm"], "ai");
     let s = ok(store::search(
         &db::conn(),
         who(alice),
@@ -247,7 +248,7 @@ async fn pensieve_due() {
     assert!(docs.iter().any(|d| d.id == pref));
     assert!(!docs.iter().any(|d| d.id == ai_rule));
 
-    // 찾기 순위: 유효, 기한 지남, 만료 순(같은 점수일 때)
+    // 찾기 순위(같은 점수일 때): 만료는 모두에게 뒤로, 기한 지남은 오너에게만 유효 뒤로
     let on = after(200);
     let fresh = write(
         boss,
@@ -267,14 +268,24 @@ async fn pensieve_due() {
         "기한순서 둘째",
         json!({ "props": all, "review_due": day(after(180)) }),
     );
-    let order = found(alice, "기한순서", on);
     assert_eq!(
-        order,
+        found(boss, "기한순서", on),
         vec![
             (fresh.clone(), "valid".to_string()),
             (older.clone(), "overdue".to_string()),
             (stale.clone(), "expired".to_string()),
         ]
+    );
+    let order = found(alice, "기한순서", on);
+    assert_eq!(
+        order.last().unwrap(),
+        &(stale.clone(), "expired".to_string())
+    );
+    let pos = |id: &str| order.iter().position(|(x, _)| x == id).unwrap();
+    assert_eq!(
+        order[pos(&older)].1,
+        "overdue",
+        "구성원에게도 기한 지남이 보인다"
     );
 
     // 연장: 오너 아닌 두 계정이 확인해도 제안은 하나만 기다리고, 그동안 만료로 넘기지 않는다
@@ -305,6 +316,13 @@ async fn pensieve_due() {
         gone,
     ));
     assert_eq!(s["results"][0]["extend_waiting"], true, "{s}");
+    let g = ok(store::get(
+        &db::conn(),
+        who(bob),
+        &json!({ "id": case }),
+        gone,
+    ));
+    assert_eq!(g["extend_waiting"], true, "{g}");
     assert!(
         store::recall_docs(&db::conn(), alice, gone)
             .ok()
