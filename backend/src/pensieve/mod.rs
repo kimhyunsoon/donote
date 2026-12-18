@@ -16,11 +16,15 @@ pub const AREAS: [&str; 5] = ["dev", "ops", "tools", "work", "life"];
 pub const SOURCES: [&str; 6] = ["conversation", "slack", "page", "web", "repo", "user"];
 pub const BASES: [&str; 2] = ["user", "ai"];
 
-/// 저장하는 상태. `overdue` 는 저장하지 않고 읽을 때 기한으로 정한다
+/// 저장하는 상태. `overdue` 와 `expired` 는 저장하지 않고 읽을 때 기한으로 정한다
 pub const VALID: &str = "valid";
 pub const RETIRED: &str = "retired";
 pub const SUPERSEDED: &str = "superseded";
 pub const OVERDUE: &str = "overdue";
+pub const EXPIRED: &str = "expired";
+
+/// 사실인 기억이 기한 뒤 확인 없이 이만큼 더 지나면 만료다
+pub const EXPIRE_DAYS: u64 = 30;
 
 /// 기한을 정할 수 있는 가장 먼 날
 pub const MAX_DUE_DAYS: u64 = 730;
@@ -65,14 +69,34 @@ pub fn now() -> String {
         .to_string()
 }
 
-/// 보이는 상태. 기한이 지난 유효한 기억은 `overdue`
-pub fn shown_status(status: &str, review_due: &str, today: NaiveDate) -> &'static str {
+/// 보이는 상태. 기한이 지난 유효한 기억은 `overdue`, 그 가운데 만료될 수 있는(`expires`) 것이
+/// 기한 뒤 `EXPIRE_DAYS` 보다 더 지났으면 `expired`
+pub fn shown_status(
+    status: &str,
+    review_due: &str,
+    today: NaiveDate,
+    expires: bool,
+) -> &'static str {
     match status {
         RETIRED => RETIRED,
         SUPERSEDED => SUPERSEDED,
-        _ if day(review_due).is_some_and(|d| d < today) => OVERDUE,
-        _ => VALID,
+        _ => match day(review_due) {
+            Some(d)
+                if expires
+                    && d.checked_add_days(Days::new(EXPIRE_DAYS))
+                        .is_some_and(|e| e < today) =>
+            {
+                EXPIRED
+            }
+            Some(d) if d < today => OVERDUE,
+            _ => VALID,
+        },
     }
+}
+
+/// 지금 쓰는 기억으로 치는 보이는 상태(찾기 기본, 화면 목록)
+pub fn in_use(shown: &str) -> bool {
+    matches!(shown, VALID | OVERDUE | EXPIRED)
 }
 
 /// 관계 이름과 뜻. 안내와 오류 문장에 쓴다

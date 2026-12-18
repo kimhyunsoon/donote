@@ -55,7 +55,7 @@
   });
 
   /** 보관은 기한 지난 것, 내린 것 차례로 둔다 */
-  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue'));
+  const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue' && m.status !== 'expired'));
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.stored === 0);
@@ -180,7 +180,7 @@
   .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--fs-small); }
   .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
-  .st.overdue, .st.no { border-color: currentColor; color: var(--danger); }
+  .st.overdue, .st.expired, .st.no { border-color: currentColor; color: var(--danger); }
   .st.all { border-color: var(--acc); color: var(--acc); }
   .hint { margin-top: 12px; }
   .when { margin-left: auto; }

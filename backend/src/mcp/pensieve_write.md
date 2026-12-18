@@ -14,7 +14,7 @@
 | sources | 예 | `[{"kind", "ref", "at", "note"}]`. kind 는 `conversation`, `slack`(ref 에 메시지 고유 주소), `page`(ref 에 donote 페이지 id), `web`(ref 에 주소), `repo`(ref 에 `저장소@커밋` 이나 경로), `user`. at 은 날짜(없으면 오늘), note 는 한 줄 |
 | basis | 예 | `user` 사용자가 말하거나 확인함, `ai` AI 가 추론함. 사용자가 확인했을 때만 user. rule 의 `must` 는 user 일 때만 쓸 수 있다 |
 | security | 아니오 | 보안에 관한 것이면 true |
-| props | 아니오 | 종류별 칸. project 는 `{"paths", "repo", "stack", "deploy", "url"}` 처럼. stack 에는 쓰는 기술을 버전까지 적는다(예: `"Rust axum 0.8.9, Svelte 5 + Vite 8"`). repo 는 원격 저장소를 `owner/name` 으로 적는다(시작 묶음이 작업 폴더의 원격과 견준다) |
+| props | 아니오 | 종류별 칸. project 는 `{"paths", "repo", "stack", "deploy", "url"}` 처럼. stack 에는 쓰는 기술을 버전까지 적는다(예: `"Rust axum 0.8.9, Svelte 5 + Vite 8"`). repo 는 원격 저장소를 `owner/name` 으로 적는다(시작 묶음이 작업 폴더의 원격과 견준다). basis user 규칙에 값(버전, 계정, 경로, 모델 이름)이 들었으면 `"fact": true` 를 적는다(기한이 지나면 AI 가 확인하는 사실로 다루고, 없으면 작성자에게 묻는 선호로 다룬다) |
 | review_due | 아니오 | 검토 기한 YYYY-MM-DD. 기본값 rule, project 180일, case 90일, chore 60일 |
 
 - 비밀번호, 키, 토큰, 개인 키, 비밀번호 든 접속 주소, 주민번호 모양은 서버가 거절한다. 그 값만 빼거나 `<비밀값>` 으로 바꿔 다시 쓴다. 전화번호와 이메일은 막지 않는다.
@@ -61,7 +61,7 @@
 ## 도구(쓰기)
 - `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, keys, sources)과 body 는 적으면 통째로 바뀐다. 출처나 찾기 낱말만 더할 때는 `add_sources`, `add_keys` 로 지금 목록 뒤에 붙인다(먼저 읽지 않아도 되고, rev 는 찾기 결과의 것을 쓴다). 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다. `scope_note` 가 오면 적용 범위가 다른 사용자 규칙이 있다는 뜻이다.
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
-- `pensieve_extend` 는 사용자가 아직 맞다고 했을 때 기한을 늘린다.
+- `pensieve_extend` 는 아직 맞다고 확인했을 때 기한을 늘린다. 사실은 AI 가 코드, 설정, 문서로 확인하고 reason 에 확인한 곳을 적는다. 선호 규칙은 사용자가 맞다고 했을 때만.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.
 - `pensieve_setup` 은 AI 도구에 Pensieve 를 붙이는 처음 설정이다. 기본 안의 규칙은 전체 계층에서 모든 계정에 나가므로 복사하지 않는다. `preview` 로 AI 도구에 붙일 글(claude_code, claude_ai)을 받아 사용자에게 보이고, 고른 것을 마치면 `apply`(pick 은 쓰지 않는다), 하지 않기로 하면 `decline`. 묻기 전에 부르지 않는다. 사용자가 이 기기에 떠올리기 훅을 깔기로 하면 `hook` 을 불러 결과의 steps 를 차례로 실행한다. 결과의 `setup` 이나 `note` 가 있으면 그 글을 따른다.
 - 모든 쓰기는 이력에 키 이름과 함께 남는다. 쓰기마다 `reason` 을 짧게 적는다.

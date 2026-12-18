@@ -215,7 +215,8 @@ async fn pensieve_screen() {
     .unwrap();
     let (_, v) = get(&app, &mine, "/api/pensieve?due=1").await;
     assert_eq!(ids(&v), [chore_id.as_str()]);
-    assert_eq!(v["results"][0]["status"], "overdue");
+    // 할 일은 사실이라 기한 뒤 30일이 더 지나면 만료로 보이고, 기한 지난 목록에 함께 나온다
+    assert_eq!(v["results"][0]["status"], "expired");
     assert_eq!(v["overdue"], 1);
     // 기한 지난 것은 보관과 함께 보이므로 종류별 개수에서 빠진다
     assert_eq!(v["counts"]["chore"], 0);

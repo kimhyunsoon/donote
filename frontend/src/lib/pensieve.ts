@@ -28,9 +28,9 @@ const SUBTYPE_LABEL: Record<string, string> = {
 
 const AREA_LABEL: Record<string, string> = { dev: '개발', ops: '운영', tools: '도구', work: '업무', life: '생활' };
 
-export type MemoryStatus = 'valid' | 'overdue' | 'retired' | 'superseded';
+export type MemoryStatus = 'valid' | 'overdue' | 'expired' | 'retired' | 'superseded';
 
-export const STATUS_LABEL: Record<MemoryStatus, string> = { valid: '유효', overdue: '기한 지남', retired: '보관됨', superseded: '대체됨' };
+export const STATUS_LABEL: Record<MemoryStatus, string> = { valid: '유효', overdue: '기한 지남', expired: '만료', retired: '보관됨', superseded: '대체됨' };
 
 const SOURCE_LABEL: Record<string, string> = { conversation: '대화', slack: '슬랙', page: '페이지', web: '웹', repo: '저장소', user: '사용자' };
 

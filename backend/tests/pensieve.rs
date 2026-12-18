@@ -112,7 +112,7 @@ fn start_text_cut() {
     for i in 0..60 {
         items.push(json!({ "id": format!("m_c{i}"), "kind": "case", "subtype": "fix", "title": format!("사례 {i} {}", "나".repeat(80)), "basis": "ai", "status": "valid" }));
     }
-    let start = json!({ "global": global, "projects": [{ "id": "m_p", "title": "앱", "items": items }], "overdue": 3 });
+    let start = json!({ "global": global, "projects": [{ "id": "m_p", "title": "앱", "items": items }], "overdue": 5, "overdue_facts": 3, "expired": 1, "overdue_ask": 2 });
     let text = store::start_text(&house, &start, Some("~/workspace/app"), today);
     assert!(
         text.chars().count() <= store::START_MAX,
@@ -124,7 +124,15 @@ fn start_text_cut() {
     assert!(text.contains("[rule must, 기한 지남] 프로젝트 지킬 것 (m_pm)"));
     assert!(!text.contains("사례 59 "), "뒤쪽 사례부터 뺀다");
     assert!(text.contains("를 뺐다"));
-    assert!(text.contains("기한 지난 기억 3개"));
+    // 기한 지남 알림은 사실(확인)과 선호 규칙(묶어 묻기)을 나눈다
+    assert!(
+        text.contains("기한 지난 사실 3개(만료 1개는 묶음에서 빠짐)는 묻지 않고"),
+        "{text}"
+    );
+    assert!(
+        text.contains("고치고, 선호 규칙 2개는") && text.contains("질문 창 하나로 묶어 묻는다"),
+        "{text}"
+    );
     let small = json!({ "global": [], "projects": [], "overdue": 0 });
     let text = store::start_text(&house, &small, Some("~/x"), today);
     assert!(text.contains("맞는 프로젝트 기억이 없다") && !text.contains("뺐다"));
@@ -1274,20 +1282,38 @@ async fn pensieve_tools() {
         .unwrap();
     }
 
-    // 기한이 지나면 overdue 로 보이고, 늘리면 다시 valid
-    db::run(
-        &db::conn(),
-        "UPDATE pv_entries SET review_due = '2020-01-01' WHERE id = ?",
-        params![&case],
-    )
-    .unwrap();
+    // 기한이 지나면 overdue, 사실(사례)이 30일 더 지나면 expired 로 보이고, 늘리면 다시 valid
+    let ago = |d: u64| {
+        pensieve::today()
+            .checked_sub_days(chrono::Days::new(d))
+            .unwrap()
+            .format("%Y-%m-%d")
+            .to_string()
+    };
+    let set_due = |d: &str| {
+        db::run(
+            &db::conn(),
+            "UPDATE pv_entries SET review_due = ? WHERE id = ?",
+            params![d, &case],
+        )
+        .unwrap();
+    };
+    set_due(&ago(30));
     let got = tool(&app, r, "pensieve_get", json!({ "id": case }))
         .await
         .unwrap();
-    assert_eq!(got["status"], "overdue");
+    assert_eq!(got["status"], "overdue", "기한 뒤 30일까지는 만료가 아니다");
     let due = tool(&app, r, "pensieve_due", json!({})).await.unwrap();
     assert_eq!(due["results"].as_array().unwrap().len(), 1);
     assert_eq!(due["results"][0]["id"], case);
+    assert_eq!(due["results"][0]["confirm"], "ai");
+    assert!(due["note"].as_str().unwrap().contains("묻지 않고"), "{due}");
+    set_due(&ago(31));
+    let got = tool(&app, r, "pensieve_get", json!({ "id": case }))
+        .await
+        .unwrap();
+    assert_eq!(got["status"], "expired");
+    set_due("2020-01-01");
     let soon = tool(&app, r, "pensieve_due", json!({ "within_days": 100 }))
         .await
         .unwrap();
@@ -1295,7 +1321,7 @@ async fn pensieve_tools() {
     let found = tool(&app, r, "pensieve_search", json!({ "query": "커밋" }))
         .await
         .unwrap();
-    assert_eq!(found["results"][1]["status"], "overdue");
+    assert_eq!(found["results"][1]["status"], "expired");
     let found = tool(&app, r, "pensieve_search", json!({ "status": "overdue" }))
         .await
         .unwrap();

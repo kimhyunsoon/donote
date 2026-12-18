@@ -63,7 +63,7 @@
   }
 
   /** 이 계정의 유효한 기억만 화면에서 보관한다 */
-  const archivable = $derived(!!m?.mine && (m.status === 'valid' || m.status === 'overdue'));
+  const archivable = $derived(!!m?.mine && (m.status === 'valid' || m.status === 'overdue' || m.status === 'expired'));
   let archiving = $state(false);
 
   async function archive(): Promise<void> {
@@ -103,7 +103,9 @@
       {:else if m.status === 'retired'}
         <p class="banner">보관된 기억이에요. 근거로 쓰지 않아요.</p>
       {:else if m.status === 'overdue'}
-        <p class="banner warn">검토 기한이 지났어요. AI 가 근거로 쓰기 전에 아직 맞는지 사용자에게 물어요.</p>
+        <p class="banner warn">검토 기한이 지났어요. AI 가 근거로 쓸 때 확인해 기한을 늘리거나 고쳐요.</p>
+      {:else if m.status === 'expired'}
+        <p class="banner warn">검토 기한이 지나 만료됐어요. AI 가 처음에 읽지 않고, 확인해 기한을 늘리면 다시 쓰여요.</p>
       {/if}
       {#if m.layer === 'all' && !m.mine}
         <p class="banner">모든 계정이 함께 읽는 전체 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 오너 계정이 승인해야 해요.</p>
@@ -117,7 +119,7 @@
         <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
         {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}
-        <dt>상태</dt><dd class:warn={m.status === 'overdue'}>{STATUS_LABEL[m.status]}</dd>
+        <dt>상태</dt><dd class:warn={m.status === 'overdue' || m.status === 'expired'}>{STATUS_LABEL[m.status]}</dd>
         <dt>검토 기한</dt><dd class="num">{dateLabel(m.review_due)}</dd>
         <dt>근거</dt><dd>{m.basis === 'ai' ? 'AI 추론(사용자가 확인하지 않음)' : '사용자가 말하거나 확인함'}</dd>
         {#if m.security}<dt>보안</dt><dd>해당</dd>{/if}

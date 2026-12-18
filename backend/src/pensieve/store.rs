@@ -11,8 +11,8 @@ use serde_json::{Map, Value, json};
 use super::body::{self, Body};
 use super::fields::{self, Patch};
 use super::{
-    RETIRED, SUPERSEDED, VALID, after_days, allowed, now, review_days, secret, shown_status,
-    subtypes,
+    EXPIRED, RETIRED, SUPERSEDED, VALID, after_days, allowed, in_use, now, review_days, secret,
+    shown_status, subtypes,
 };
 use crate::core::db::{self, DbError, Row};
 use crate::docs::check::random_id;
@@ -124,13 +124,26 @@ fn rev_of(row: &Row) -> i64 {
     db::int(row, "rev").unwrap_or(0)
 }
 
-/// 보이는 상태. 기한은 오너가 챙기므로 보는 계정(`seer`)이 오너가 아니면 기한 지남을 보이지 않는다
+/// 보이는 상태. 기한 지남은 모든 계정에 보이고, 만료는 사실인 기억에만 온다.
+/// 기다리는 연장 제안이 있으면 누군가 확인한 것이라 만료로 넘기지 않는다
 fn status(row: &Row, today: NaiveDate) -> &'static str {
-    let st = shown_status(s(row, "status"), s(row, "review_due"), today);
-    match db::int(row, SEER) {
-        Some(u) if st == super::OVERDUE && u != owner_of(row) => VALID,
-        _ => st,
-    }
+    let expires = is_fact(row) && !extend_waiting(row);
+    shown_status(s(row, "status"), s(row, "review_due"), today, expires)
+}
+
+/// AI 가 확인할 수 있는 사실인 기억: 규칙 아닌 것, AI 가 추론한 규칙, 사실 표시(props.fact)가 있는 규칙.
+/// 나머지(사용자가 정한 규칙)는 선호라 만료하지 않고 작성자에게 묻는다
+fn is_fact(row: &Row) -> bool {
+    s(row, "kind") != "rule" || s(row, "basis") == "ai" || parsed(row, "props")[FACT] == true
+}
+
+fn extend_waiting(row: &Row) -> bool {
+    db::int(row, EXTEND_WAIT).unwrap_or(0) != 0
+}
+
+/// 기한 지난 선호 규칙을 물을 계정: 쓴 계정, 없으면 오너
+fn author_of(row: &Row) -> i64 {
+    db::int(row, "author_id").unwrap_or_else(|| owner_of(row))
 }
 
 fn current(row: &Row) -> bool {
@@ -152,8 +165,11 @@ const HOUSE: &str = "house";
 pub const LAYER_ALL: &str = "all";
 pub const LAYER_PERSONAL: &str = "personal";
 
-/// 보이는 기억을 읽을 때 보는 계정을 담는 칸. 기한 지남 표시를 오너에게만 보이는 데 쓴다
-const SEER: &str = "seer";
+/// 사용자가 정한 규칙 가운데 값(버전, 계정, 경로)이 든 것을 사실로 치는 표시(props 칸)
+const FACT: &str = "fact";
+
+/// 기억 줄과 함께 읽는, 기다리는 연장 제안이 있는지의 칸
+const EXTEND_WAIT: &str = "extend_wait";
 
 /// 기억 줄과 함께 읽는 오너 칸. 개인 기억은 user_id, 계층 기억은 그 계층의 오너다
 const OWNER: &str = "owner";
@@ -169,7 +185,9 @@ macro_rules! e_all {
             "WHEN EXISTS (SELECT 1 FROM pv_members y WHERE y.layer = e.layer AND y.user_id = ?", $n,
             " AND y.role = 'owner') THEN ?", $n,
             " ELSE (SELECT MIN(y.user_id) FROM pv_members y WHERE y.layer = e.layer AND y.role = 'owner') END AS owner, ",
-            "(SELECT z.name FROM pv_layers z WHERE z.id = e.layer AND z.kind = 'team') AS layer_name"
+            "(SELECT z.name FROM pv_layers z WHERE z.id = e.layer AND z.kind = 'team') AS layer_name, ",
+            "EXISTS (SELECT 1 FROM pv_proposals q WHERE q.entry_id = e.id AND q.action = 'extend' ",
+            "AND q.status = 'pending') AS extend_wait"
         )
     };
 }
@@ -199,7 +217,7 @@ fn entry_row(c: &Connection, user: i64, id: &str) -> Result<Option<Row>> {
     Ok(db::get(
         c,
         &format!(
-            "SELECT {E_ALL2}, ?2 AS {SEER} FROM pv_entries e WHERE e.id = ?1 AND {}",
+            "SELECT {E_ALL2} FROM pv_entries e WHERE e.id = ?1 AND {}",
             visible("e", 2)
         ),
         params![id, user],
@@ -478,7 +496,7 @@ fn id_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str> {
 /// 줄 그대로. 이력의 `before` 와 백업에 쓴다
 fn raw(row: &Row) -> Value {
     let mut m = row.clone();
-    m.remove(SEER);
+    m.remove(EXTEND_WAIT);
     m.remove(OWNER);
     m.remove(LAYER_NAME);
     for k in ["areas", "keys", "sources", "props", "body"] {
@@ -513,7 +531,20 @@ pub fn summary(row: &Row, today: NaiveDate) -> Value {
     if db::int(row, "security").unwrap_or(0) != 0 {
         v["security"] = json!(true);
     }
+    due_marks(row, today, &mut v);
     v
+}
+
+/// 기한 지난 기억에 누가 확인하는지(confirm: ai 는 근거로 쓰는 AI 가 확인, author 는 작성자에게 묻는다)와
+/// 기다리는 연장 제안을 붙인다
+fn due_marks(row: &Row, today: NaiveDate, v: &mut Value) {
+    let st = status(row, today);
+    if st == super::OVERDUE || st == EXPIRED {
+        v["confirm"] = json!(if is_fact(row) { "ai" } else { "author" });
+    }
+    if extend_waiting(row) && st != VALID {
+        v["extend_waiting"] = json!(true);
+    }
 }
 
 /// 하나 전체. 본문의 블럭 id 는 뺀다
@@ -604,7 +635,7 @@ fn entries_where(c: &Connection, user: i64, more: &str) -> Result<Vec<Row>> {
     Ok(db::all(
         c,
         &format!(
-            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
+            "SELECT {E_ALL1} FROM pv_entries e WHERE {} {more} ORDER BY e.updated_at DESC, e.id",
             visible("e", 1)
         ),
         params![user],
@@ -629,6 +660,7 @@ pub fn recall_docs(c: &Connection, user: i64, today: NaiveDate) -> Result<Vec<Re
     for row in current_entries(c, user)? {
         let st = status(&row, today);
         let kind = s(&row, "kind");
+        // 만료된 기억은 시작 묶음처럼 떠올리기에도 넣지 않는다
         if !(st == VALID || st == super::OVERDUE) || !matches!(kind, "rule" | "case") {
             continue;
         }
@@ -697,7 +729,7 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
     let rows = db::all(
         c,
         &format!(
-            "SELECT {E_ALL2}, ?2 AS {SEER}, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
+            "SELECT {E_ALL2}, l.src, l.dst, l.rel, l.props AS link_props FROM pv_links l \
              JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
              WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND {} \
              ORDER BY l.created_at",
@@ -1899,7 +1931,7 @@ pub fn screen_proposal(
     let action = s(&p, "action");
     let row = db::get(
         c,
-        &format!("SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE e.id = ?2"),
+        &format!("SELECT {E_ALL1} FROM pv_entries e WHERE e.id = ?2"),
         params![user, s(&p, "entry_id")],
     )?;
     // 내리기 제안은 대상이 아직 유효할 때만 승인할 수 있다
@@ -2930,8 +2962,8 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
     for row in rows {
         let st = status(&row, today);
         let keep = match f.which {
-            "current" => st == VALID || st == super::OVERDUE,
-            "overdue" => st == super::OVERDUE,
+            "current" => in_use(st),
+            "overdue" => st == super::OVERDUE || st == EXPIRED,
             "retired" => st == RETIRED || st == SUPERSEDED,
             _ => true,
         };
@@ -2996,7 +3028,8 @@ fn found(c: &Connection, user: i64, f: &Filter, today: NaiveDate) -> Result<Vec<
         let rank = match st {
             VALID => 0,
             super::OVERDUE => 1,
-            _ => 2,
+            EXPIRED => 2,
+            _ => 3,
         };
         hits.push(Hit {
             plain_n: plain.iter().filter(|n| **n > 0).count(),
@@ -3064,7 +3097,7 @@ fn near_keys(c: &Connection, user: i64, query: &str, today: NaiveDate) -> Result
     let mut seen: HashMap<String, f64> = HashMap::new();
     for row in current_entries(c, user)? {
         let st = status(&row, today);
-        if !(st == VALID || st == super::OVERDUE) || s(&row, "kind") == "chore" {
+        if !in_use(st) || s(&row, "kind") == "chore" {
             continue;
         }
         for k in strings(&row, "keys") {
@@ -3222,7 +3255,7 @@ pub fn pointing_to(c: &Connection, user: i64, page: &str, today: NaiveDate) -> R
     let rows = db::all(
         c,
         &format!(
-            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.status = '{VALID}' \
+            "SELECT {E_ALL1} FROM pv_entries e WHERE {} AND e.status = '{VALID}' \
              AND (instr(e.body, ?2) > 0 OR instr(e.sources, ?2) > 0)",
             visible("e", 1)
         ),
@@ -3307,7 +3340,8 @@ pub fn projects(c: &Connection, who: Who, today: NaiveDate) -> Result<Value> {
     Ok(json!({ "projects": out }))
 }
 
-/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억. 기한은 오너가 챙기므로 이 계정이 오너인 것만
+/// 기한이 지났거나 `within_days` 안에 닿는 유효한 기억 가운데 이 계정이 챙길 것: 오너인 사실과 쓴 선호 규칙.
+/// 남의 계층 사실은 근거로 쓸 때 확인하므로 넣지 않는다
 pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let within = args
         .get("within_days")
@@ -3320,14 +3354,32 @@ pub fn due(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<V
         c,
         &format!(
             "SELECT {E_ALL1} FROM pv_entries e WHERE {} AND e.status = 'valid' AND e.review_due < ?2 ORDER BY e.review_due, e.id",
-            owned("e", 1)
+            visible("e", 1)
         ),
         params![who.user, &before],
     )?;
     let today_s = today.format("%Y-%m-%d").to_string();
-    let list: Vec<Value> = rows.iter().map(|r| summary(r, today)).collect();
-    Ok(json!({ "today": today_s, "results": list }))
+    let list: Vec<Value> = rows
+        .iter()
+        .filter(|r| {
+            if is_fact(r) {
+                owner_of(r) == who.user
+            } else {
+                author_of(r) == who.user
+            }
+        })
+        .map(|r| summary(r, today))
+        .collect();
+    let any = !list.is_empty();
+    let mut out = json!({ "today": today_s, "results": list });
+    if any {
+        out["note"] = json!(DUE_NOTE);
+    }
+    Ok(out)
 }
+
+/// 기한 지난 기억을 다루는 법. pensieve_due 결과와 시작 묶음 알림이 같은 뜻을 쓴다
+pub const DUE_NOTE: &str = "confirm 이 ai 인 것(사실)은 사용자에게 묻지 않고 코드, 설정, 문서로 확인해 맞으면 pensieve_extend(reason 에 확인한 곳), 틀리면 고치거나 내린다. 확인 없이 기한 뒤 30일이 더 지나면 만료(expired)되어 시작 묶음과 떠올리기에서 빠지고 찾기에서 뒤로 가며, 연장하면 되살아난다. confirm 이 author 인 것(사용자가 정한 선호 규칙)은 만료되지 않는다. 이 세션의 첫 작업을 마친 답의 끝에서 질문 창 하나로 묶어 아직 맞는지(연장), 고칠지, 내릴지 한 번 묻는다. extend_waiting 이 있으면 이미 연장 제안이 기다리므로 다시 확인하지 않는다.";
 
 /// 출처별 마지막으로 읽은 지점
 pub fn cursors(c: &Connection, who: Who, args: &Value) -> Result<Value> {
@@ -3395,11 +3447,11 @@ pub fn screen_list(
     let stored = rows.len();
     for row in rows {
         let st = status(&row, today);
-        if st != VALID && st != super::OVERDUE {
+        if !in_use(st) {
             continue;
         }
-        // 기한 지난 것은 화면에서 보관과 함께 보이므로 종류별 개수에 넣지 않는다
-        if st == super::OVERDUE {
+        // 기한 지난 것과 만료된 것은 화면에서 보관과 함께 보이므로 종류별 개수에 넣지 않는다
+        if st != VALID {
             overdue += 1;
         } else if let Some(n) = counts.get_mut(s(&row, "kind")) {
             *n += 1;
@@ -3554,7 +3606,7 @@ pub fn house_rules(c: &Connection, who: Who, today: NaiveDate) -> Result<Vec<Val
     let rows = db::all(
         c,
         &format!(
-            "SELECT {E_ALL1}, ?1 AS {SEER} FROM pv_entries e WHERE {} AND e.kind = 'rule' AND e.status = 'valid' \
+            "SELECT {E_ALL1} FROM pv_entries e WHERE {} AND e.kind = 'rule' AND e.status = 'valid' \
              ORDER BY e.created_at, e.rowid",
             visible("e", 1)
         ),
@@ -3776,10 +3828,12 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         .filter(|l| l.rel == "applies_to")
         .map(|l| l.src.as_str())
         .collect();
+    // 만료된 기억은 싣지 않는다(찾기로는 뒤에 나온다)
+    let live = |r: &Row| current(r) && status(r, today) != EXPIRED;
     let mut global: Vec<&Row> = rows
         .iter()
         .filter(|r| {
-            current(r) && s(r, "kind") == "rule" && !is_house(r) && !scoped.contains(s(r, "id"))
+            live(r) && s(r, "kind") == "rule" && !is_house(r) && !scoped.contains(s(r, "id"))
         })
         .collect();
     global.sort_by(|a, b| start_order(a, b));
@@ -3791,11 +3845,20 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
             v
         })
         .collect();
-    // 기한은 오너가 챙긴다
-    let overdue = rows
-        .iter()
-        .filter(|r| owner_of(r) == who.user && current(r) && status(r, today) == super::OVERDUE)
-        .count();
+    // 이 계정이 챙길 기한 지난 것: 오너인 사실(만료 포함)과 쓴 선호 규칙. pensieve_due 와 같다
+    let (mut facts, mut expired, mut ask) = (0, 0, 0);
+    for r in rows.iter().filter(|r| current(r)) {
+        let st = status(r, today);
+        if st == VALID {
+            continue;
+        }
+        if !is_fact(r) {
+            ask += usize::from(author_of(r) == who.user);
+        } else if owner_of(r) == who.user {
+            facts += 1;
+            expired += usize::from(st == EXPIRED);
+        }
+    }
     let candidates: Vec<&Row> = rows
         .iter()
         .filter(|r| current(r) && strings(r, "keys").iter().any(|t| t == IMPROVE_KEY))
@@ -3858,7 +3921,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
                     "applies_to" | "found_in" | "affects" if l.dst == id => &l.src,
                     _ => continue,
                 };
-                let Some(o) = by_id.get(other.as_str()).filter(|o| current(o)) else {
+                let Some(o) = by_id.get(other.as_str()).filter(|o| live(o)) else {
                     continue;
                 };
                 if rows.iter().any(|x| s(x, "id") == s(o, "id")) {
@@ -3885,7 +3948,10 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         "global": global,
         "projects": projects,
         "current_teams": current_teams,
-        "overdue": overdue,
+        "overdue": facts + ask,
+        "overdue_facts": facts,
+        "expired": expired,
+        "overdue_ask": ask,
         "improve": improve,
         "improve_ripe": ripe,
         "rejected": rejected,
@@ -4453,10 +4519,26 @@ fn rest_note(n: usize) -> String {
 /// 알림 줄: 기한 지남, 개선 후보, 쓰기 거절. 몫을 넘으면 개선 후보 목록을 뒤에서부터 뺀다
 fn alert_lines(start: &Value) -> Vec<String> {
     let mut lines = vec![];
-    let overdue = start["overdue"].as_u64().unwrap_or(0);
-    if overdue > 0 {
+    let facts = start["overdue_facts"].as_u64().unwrap_or(0);
+    let expired = start["expired"].as_u64().unwrap_or(0);
+    let ask = start["overdue_ask"].as_u64().unwrap_or(0);
+    // 한 줄로 둔다. 알림이 길어지면 뒤 범위(프로젝트 기본 규칙, 사례)의 몫이 준다
+    let gone = if expired > 0 {
+        format!("(만료 {expired}개는 묶음에서 빠짐)")
+    } else {
+        String::new()
+    };
+    let fact = format!("사실 {facts}개{gone}는 묻지 않고 확인해 연장하거나 고치");
+    let pref = format!("선호 규칙 {ask}개는 첫 작업을 마친 답의 끝에 질문 창 하나로 묶어 묻");
+    let line = match (facts > 0, ask > 0) {
+        (true, true) => Some(format!("{fact}고, {pref}는다")),
+        (true, false) => Some(format!("{}친다", fact.trim_end_matches('치'))),
+        (false, true) => Some(format!("{pref}는다")),
+        (false, false) => None,
+    };
+    if let Some(l) = line {
         lines.push(String::new());
-        lines.push(format!("기한 지난 기억 {overdue}개. 근거로 쓰기 전에 아직 맞는지 묻는다(pensieve_due). 정리는 사용자가 하자고 할 때 한다."));
+        lines.push(format!("기한 지난 {l}(pensieve_due)."));
     }
     let improve = start["improve"].as_u64().unwrap_or(0);
     let ripe = start["improve_ripe"]

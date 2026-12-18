@@ -647,19 +647,22 @@ fn start_bundle(boss: i64, all_house: &str) {
         assert!(l.starts_with("- [전체] 계층시험"), "{l}");
         assert!(t.contains("[전체] 는 모든 계정이"), "{t}");
     }
-    // 기한 지남은 오너에게만
+    // 기한 지남은 모든 계정에 보인다. 사용자가 정한 선호 규칙이라 만료되지 않고, 쓴 계정에만 묻는 알림이 온다
     let lb = line_of(&tb, &late).expect("오너 묶음에 있다");
     assert!(
         lb.contains("기한 지남") && lb.contains("[전체] 묶음시험"),
         "{lb}"
     );
-    assert!(tb.contains("기한 지난 기억 1개"), "{tb}");
+    assert!(tb.contains("기한 지난 선호 규칙 1개"), "{tb}");
     let lc = line_of(&tc, &late).expect("다른 계정 묶음에 있다");
     assert!(
-        !lc.contains("기한 지남") && lc.contains("[전체] 묶음시험"),
+        lc.contains("기한 지남") && lc.contains("[전체] 묶음시험"),
         "{lc}"
     );
-    assert!(!tc.contains("기한 지난 기억"), "{tc}");
+    assert!(
+        !tc.contains("기한 지난 선호") && !tc.contains("기한 지난 사실"),
+        "{tc}"
+    );
     assert!(line_of(&td, &late).is_some(), "계정마다 끄지 않는다: {td}");
     // 찾기, get 도 같다
     let st = |u: i64| {
@@ -672,7 +675,7 @@ fn start_bundle(boss: i64, all_house: &str) {
             .clone()
     };
     assert_eq!(st(boss), "overdue");
-    assert_eq!(st(carol), "valid");
+    assert_eq!(st(carol), "overdue");
     let overdue = |u: i64| {
         ok(store::search(
             &db::conn(),
@@ -683,7 +686,7 @@ fn start_bundle(boss: i64, all_house: &str) {
             .to_string()
     };
     assert!(overdue(boss).contains(&late));
-    assert!(!overdue(carol).contains(&late));
+    assert!(overdue(carol).contains(&late));
     // 처음 설정: 묻지 않은 계정은 전체 안의 규칙이 있어도 제안, 거절한 계정은 한 줄, 마친 계정은 없음
     assert!(tc.contains(store::SETUP_OFFER), "{tc}");
     assert!(tb.contains(store::SETUP_DECLINED_LINE) && !tb.contains("(제안)"));

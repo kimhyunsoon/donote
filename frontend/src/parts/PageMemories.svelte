@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { KIND_COLOR, kindLabel, layerLabel, type MemoryKind } from '../lib/pensieve';
+  import { KIND_COLOR, STATUS_LABEL, kindLabel, layerLabel, type MemoryKind } from '../lib/pensieve';
   import { pensieve } from '../stores/pensieve.svelte';
   import { href } from '../stores/route.svelte';
 
@@ -29,7 +29,7 @@
               <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
               <span class="title">{m.title}</span>
               {#if layerLabel(m.layer, m.layer_name)}<span class="st">{layerLabel(m.layer, m.layer_name)}</span>{/if}
-              {#if m.status === 'overdue'}<span class="st warn">기한 지남</span>{/if}
+              {#if m.status === 'overdue' || m.status === 'expired'}<span class="st warn">{STATUS_LABEL[m.status]}</span>{/if}
               {#if viaLabel(m.via)}<span class="sub via">{viaLabel(m.via)}</span>{/if}
             </a>
           </li>

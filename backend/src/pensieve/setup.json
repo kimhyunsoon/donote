@@ -121,7 +121,7 @@
       "title": "basis 는 사용자가 확인한 것만 user, ai 와 기한 지난 기억은 밝히고 쓴다",
       "text": [
         "사용자가 그 내용(규칙, 원인, 고침)을 말하거나 확인한 것만 basis user 로 쓴다. 겪었다는 말이나 남겨 달라는 말은 출처만 더한다. AI 가 추론한 규칙은 subtype default, basis ai 로만 쓴다(AI 가 쓴 것을 AI 가 다시 근거로 쓰는 순환을 막는다).",
-        "basis ai 이거나 기한 지난(overdue) 기억을 근거로 쓸 때 그렇다고 밝힌다. 기한 지난 것은 쓰기 전에 아직 맞는지 묻고, 맞으면 pensieve_extend, 아니면 고치거나 내린다."
+        "basis ai 이거나 기한 지난(overdue) 기억을 근거로 쓸 때 그렇다고 밝힌다. 기한 지난 사실(confirm ai)은 사용자에게 묻지 않고 확인해 맞으면 pensieve_extend(reason 에 확인한 곳), 아니면 고치거나 내린다(계층 기억은 제안). 기한 지난 선호 규칙(confirm author)은 쓴 계정의 세션에서 첫 작업을 마친 답의 끝에 질문 창 하나로 묶어 묻고, 다른 계정은 묻지 않는다."
       ],
       "keys": [
         "pensieve",

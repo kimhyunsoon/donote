@@ -317,7 +317,7 @@ fn start_budget_many() {
     let start = json!({
         "global": global,
         "projects": [project("pa", store::MUST_MAX_PROJECT), project("pb", store::MUST_MAX_PROJECT)],
-        "overdue": 4, "improve": 2, "improve_ripe": [],
+        "overdue": 4, "overdue_facts": 4, "improve": 2, "improve_ripe": [],
         "rejected": { "total": 3, "top": { "why": "keys 는 글자의 목록이어야 해요", "n": 2 } },
     });
     let text = store::start_text(&house, &start, Some("~/work/a"), today);
@@ -344,7 +344,7 @@ fn start_budget_many() {
         assert!(text.contains(&format!("(m_h{i})")), "안의 규칙 {i}");
     }
     assert!(
-        text.contains("기한 지난 기억 4개")
+        text.contains("기한 지난 사실 4개")
             && text.contains("개선 후보 2개")
             && text.contains("쓰기 거절 3번")
     );
@@ -376,7 +376,7 @@ fn start_budget_many() {
             assert!(text.contains(&format!("(m_{p}w{i})")), "{p} {i}");
         }
     }
-    assert!(text.contains("기한 지난 기억 4개") && text.contains("쓰기 거절 3번"));
+    assert!(text.contains("기한 지난 사실 4개") && text.contains("쓰기 거절 3번"));
 
     // manual 은 싣지 않고, always 는 같은 범위에서 먼저 싣는다
     let small = json!({

@@ -12,15 +12,16 @@
 - 계층이 다른 규칙이 부딪혀 안의 규칙의 우선순위로 가려지지 않으면 개인, 지금 프로젝트의 팀(작업 폴더로 고른 프로젝트 기억의 팀), 다른 팀, 전체 순으로 앞의 것을 따른다. 넓은 계층의 must 는 좁은 계층이 덮지 못한다. 지금 프로젝트의 팀이 아닌 두 팀의 규칙끼리 부딪히면 둘 다 밝히고 질문 창으로 묻는다. 시작 묶음에서 팀 규칙은 팀마다 따로 실린다.
 
 ## 상태
-- 상태(status): `valid`, `overdue`(기한 지남. 서버가 읽을 때 정하고 그 기억의 오너에게만 보인다), `retired`(내림), `superseded`(대체됨).
-- `overdue` 인 기억을 근거로 쓰기 전에 사용자에게 아직 맞는지 묻는다. 맞으면 `pensieve_extend`, 아니면 고치거나 내린다.
+- 상태(status): `valid`, `overdue`(기한 지남), `expired`(만료), `retired`(내림), `superseded`(대체됨). overdue 와 expired 는 서버가 읽을 때 정하고 모든 계정에 보인다.
+- 사실(case, project, chore, basis ai 규칙, props.fact 가 있는 규칙)은 기한 뒤 30일이 더 지나도록 확인되지 않으면 `expired` 가 된다. 지워지지 않고 찾기에서 뒤로 가며 시작 묶음과 떠올리기에서 빠진다. 연장하면 되살아난다. 사용자가 정한 선호 규칙(basis user, props.fact 없음)은 만료되지 않는다.
+- 기한 지난 기억의 결과에는 `confirm` 이 붙는다. `ai` 면 근거로 쓸 때 사용자에게 묻지 않고 코드, 설정, 문서로 확인해 맞으면 `pensieve_extend`(reason 에 확인한 곳), 틀리면 고치거나 내린다(계층 기억은 제안이 된다). `author` 면 그 규칙을 쓴 계정의 세션에서만 묶어 묻고(`pensieve_due`), 다른 계정은 기한 지남을 밝히고 쓴다. `extend_waiting` 이 있으면 연장 제안이 이미 기다리므로 다시 확인하지 않는다.
 
 ## 도구(읽기)
-- `pensieve_guide` 는 이 안내와 함께 안의 규칙(`rules`), 전역 규칙(`global`, applies_to 없는 규칙의 제목과 첫 줄), 기한 지난 개수(`overdue`), 개선 후보 개수(`improve`)와 겪은 날이 사흘 이상인 후보(`improve_ripe`), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(`rejected`)를 준다. `cwd` 를 적으면 그 폴더에 맞는 프로젝트(`projects`)의 규칙, 사례, 할 일도 준다. 프로젝트는 원격 저장소(props.repo, 이 기기의 떠올리기 훅이 알린 폴더의 원격이나 paths 로 맞은 프로젝트의 repo)가 같은 것을 먼저, paths 로만 맞은 것을 뒤에 고른다. 계정마다 경로가 다른 팀 프로젝트는 자기 경로(props.paths)와 같은 repo 를 둔 개인 프로젝트 기억으로도 고른다. `topic` 을 `write` 로 적으면 쓰기 안내와 쓰기 쪽 안의 규칙만 준다. 전역 규칙과 프로젝트 항목은 시작 묶음과 같은 순서로 앞의 것만 주고, 남은 수를 `global_more` 와 프로젝트의 `more` 에 준다. 나머지는 `pensieve_search` 로 찾는다.
+- `pensieve_guide` 는 이 안내와 함께 안의 규칙(`rules`), 전역 규칙(`global`, applies_to 없는 규칙의 제목과 첫 줄), 이 계정이 챙길 기한 지난 개수(`overdue`, 그 가운데 사실 `overdue_facts`, 만료 `expired`, 물을 선호 규칙 `overdue_ask`), 개선 후보 개수(`improve`)와 겪은 날이 사흘 이상인 후보(`improve_ripe`), 최근 30일 거절된 쓰기 수와 가장 잦은 사유(`rejected`)를 준다. `cwd` 를 적으면 그 폴더에 맞는 프로젝트(`projects`)의 규칙, 사례, 할 일도 준다. 프로젝트는 원격 저장소(props.repo, 이 기기의 떠올리기 훅이 알린 폴더의 원격이나 paths 로 맞은 프로젝트의 repo)가 같은 것을 먼저, paths 로만 맞은 것을 뒤에 고른다. 계정마다 경로가 다른 팀 프로젝트는 자기 경로(props.paths)와 같은 repo 를 둔 개인 프로젝트 기억으로도 고른다. `topic` 을 `write` 로 적으면 쓰기 안내와 쓰기 쪽 안의 규칙만 준다. 전역 규칙과 프로젝트 항목은 시작 묶음과 같은 순서로 앞의 것만 주고, 남은 수를 `global_more` 와 프로젝트의 `more` 에 준다. 나머지는 `pensieve_search` 로 찾는다.
 - 작업을 시작하면 `pensieve_search` 로 그 프로젝트와 주제를 찾는다. 의미 검색이 아니라 낱말 부분 일치다. 낱말 중 하나라도 맞으면 나오고 많이 맞은 것이 먼저라서, 한글과 영어, 줄임말을 한 번에 함께 적는다(예: `배포 deploy 롤백`). keys 와 제목은 띄어쓰기를 무시한다. 일부만 맞은 결과에는 `matched` 가, 결과마다 맞은 칸과 낱말 `why` 가 붙는다. 한글 낱말의 끝 조사는 떼어 한 번 더 맞춰 본다. 하나도 맞지 않으면 `near` 에 가까운 keys 가 온다. 낱말 없이 kind, area, key, project 로 거르기만 해도 된다. 결과의 `rev` 로 바로 고칠 수 있다. chore 는 kind 를 chore 로 적거나 project 로 거를 때만 나온다.
 - `pensieve_get` 은 하나 전체와 관계(양쪽), 최근 이력 5개를 준다. 고칠 때는 여기서 읽은 `rev` 를 쓴다.
 - `pensieve_projects` 는 프로젝트마다 props(paths, repo, stack 등), 따르는 규칙, 할 일.
-- `pensieve_due` 는 기한 지난 것(within_days 로 곧 닿는 것까지).
+- `pensieve_due` 는 이 계정이 챙길 기한 지난 것(오너인 사실과 이 계정이 쓴 선호 규칙, within_days 로 곧 닿는 것까지)과 다루는 법(`note`).
 - `pensieve_usage` 는 최근 days 일의 쓰임 신호(세션당 찾기, 빗나간 찾기, 많이 읽힌 기억과 읽히지 않은 기억, 바로잡기 후보). 'Pensieve 정리' 와 개선 제안의 근거로 본다. 계층(전체, 팀)의 오너면 `layers` 에 그 계층 기억마다 모든 계정의 읽기를 합한 횟수(찾기에 나옴, 열림, 훅으로 넣음)와 누구도 찾거나 열지 않은 기억이 온다. 기억의 쓸모를 판단하는 지표로만 쓴다.
 - `pensieve_cursor`, `pensieve_cursor_set` 은 슬랙 채널 같은 출처의 마지막으로 읽은 지점(예: source `slack:<워크스페이스>/<채널>`, at 은 마지막 메시지 ts).
 
