@@ -3514,6 +3514,8 @@ const MEANING: &str = "meaning";
 /// 낱말 순서와 뜻 순서에서 각각 이만큼까지 합친다
 const RRF_DEPTH: usize = 50;
 const RRF_K: f64 = 60.0;
+/// 낱말이 안 맞은 기억은 이 유사도 아래면 넣지 않는다. 이 모델은 무관한 글끼리도 0.83~0.85 가 나온다
+const MEANING_FLOOR: f32 = 0.86;
 
 /// 앞 FIXED_TOP 개는 낱말 순서 그대로 두고, 그 뒤는 낱말 순서와 뜻 순서를 RRF 로 합친다.
 /// 낱말이 하나도 맞지 않은 것은 `meaning` 을 단다
@@ -3542,8 +3544,8 @@ fn blend(
         }
         rest.push((score, lr, vr, v));
     }
-    for (vr, (_, ri)) in sem.iter().enumerate() {
-        if in_lex.contains(ri) {
+    for (vr, (d, ri)) in sem.iter().enumerate() {
+        if in_lex.contains(ri) || *d < MEANING_FLOOR {
             continue;
         }
         let mut v = summary(&rows[*ri], today);
@@ -5328,12 +5330,13 @@ mod tests {
         let lex: Vec<(usize, Value)> = (0..7)
             .map(|i| (i, json!({"id": format!("m_{i}")})))
             .collect();
-        let sem = [(0.9, 9), (0.8, 8), (0.7, 6), (0.6, 0)];
+        let sem = [(0.95, 9), (0.9, 8), (0.88, 6), (0.87, 0), (0.85, 7)];
         let out = blend(lex, &sem, &rows, today);
         let ids: Vec<&str> = out.iter().map(|v| v["id"].as_str().unwrap()).collect();
         assert_eq!(&ids[..5], &["m_0", "m_1", "m_2", "m_3", "m_4"]);
         // 낱말과 뜻 둘 다 맞은 m_6 이 먼저, 뜻으로만 맞은 것은 표시
         assert_eq!(ids[5], "m_6");
+        // 뜻으로만 가깝고 하한 아래인 m_7 은 넣지 않는다
         assert_eq!(ids.len(), 9);
         for v in &out {
             let only = matches!(v["id"].as_str(), Some("m_8" | "m_9"));

@@ -208,6 +208,7 @@ async fn pensieve_embed() {
             today(),
         ));
     }
+    let mut period = String::new();
     for (t, k) in [
         ("화면 문구는 마침표로 끝낸다", ["문구", "copy", "마침표"]),
         (
@@ -219,12 +220,18 @@ async fn pensieve_embed() {
             ["readme", "변경이력", "문서"],
         ),
     ] {
-        ok(store::write(
+        let id = ok(store::write(
             &db::conn(),
             who(boss),
             &memo(t, &k, t),
             today(),
-        ));
+        ))["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        if t.contains("마침표") {
+            period = id;
+        }
     }
 
     // 모델이 떠도 벡터가 다 차기 전에는 쓰지 않는다
@@ -239,20 +246,24 @@ async fn pensieve_embed() {
     assert_eq!(filled, 11);
 
     // 낱말은 하나도 안 맞고 뜻만 가깝다
-    let v = search(boss, "프로덕션 머신 수정 오케이");
+    let v = search(boss, "UI 텍스트 문장 마무리 피리어드");
     assert_eq!(v["total"], 0, "{v}");
     let list = v["results"].as_array().unwrap();
-    assert!(list.iter().any(|x| x["id"] == target.as_str()), "{v}");
+    assert!(list.iter().any(|x| x["id"] == period.as_str()), "{v}");
     assert!(list.iter().all(|x| x["meaning"] == true), "{v}");
 
-    // 낱말로 맞은 앞 5개는 그대로이고 뜻으로만 맞은 것은 그 뒤에 온다
+    // 뜻이 충분히 가깝지 않으면 넣지 않는다(이 모델은 무관한 글도 0.8 대)
+    let v = search(boss, "이폼싸인 템플릿 회사 도장 자리");
+    assert_eq!(v["results"], json!([]), "{v}");
+
+    // 낱말로 맞은 앞 5개는 그대로이고 뜻으로만 맞은 것은 그 뒤에 온다(커밋은 채움 기억 7개에 든 낱말)
     let plain = ok(store::search(
         &db::conn(),
         who(boss),
-        &json!({ "query": "배포 프로덕션 머신 오케이" }),
+        &json!({ "query": "커밋 UI 텍스트 문장 마무리 피리어드" }),
         today(),
     ));
-    let v = search(boss, "배포 프로덕션 머신 오케이");
+    let v = search(boss, "커밋 UI 텍스트 문장 마무리 피리어드");
     let first = |v: &Value| -> Vec<Value> {
         v["results"].as_array().unwrap()[..5]
             .iter()
@@ -265,7 +276,7 @@ async fn pensieve_embed() {
         .as_array()
         .unwrap()
         .iter()
-        .position(|x| x["id"] == target.as_str());
+        .position(|x| x["id"] == period.as_str());
     assert!(pos.is_some_and(|p| p >= 5), "{v}");
 
     // 글이 그대로면 기한만 바뀌어도 다시 만들지 않는다
@@ -313,7 +324,7 @@ async fn pensieve_embed() {
         &app,
         &key,
         "pensieve_search",
-        json!({ "query": "프로덕션 머신 수정 오케이" }),
+        json!({ "query": "UI 텍스트 문장 마무리 피리어드" }),
     )
     .await
     .unwrap();
@@ -323,7 +334,7 @@ async fn pensieve_embed() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|x| x["id"] == target.as_str() && x["meaning"] == true),
+            .any(|x| x["id"] == period.as_str() && x["meaning"] == true),
         "{v}"
     );
     let v = tool(
@@ -349,16 +360,16 @@ async fn pensieve_embed() {
     db::conn()
         .execute(
             "UPDATE pv_entries SET basis = 'ai', review_due = '2026-01-01' WHERE id = ?1",
-            [&target],
+            [&period],
         )
         .unwrap();
-    let v = search(boss, "프로덕션 머신 수정 오케이");
+    let v = search(boss, "UI 텍스트 문장 마무리 피리어드");
     assert!(
         v["results"]
             .as_array()
             .unwrap()
             .iter()
-            .all(|x| x["id"] != target.as_str()),
+            .all(|x| x["id"] != period.as_str()),
         "{v}"
     );
     let _ = std::fs::remove_dir_all(&dir);
