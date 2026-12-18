@@ -22,6 +22,8 @@ const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPS: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_CLIENT: &str = "io.modelcontextprotocol/clientInfo";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
+/// 새 방식 결과의 캐시 칸: 클라이언트가 다시 묻지 않아도 되는 시간
+const CACHE_TTL_MS: u64 = 3_600_000;
 
 const PAGES_NOTE: &str = "donote 의 페이지를 읽고 찾고 고치고 만든다. \
 페이지를 고치거나 만들기 전에 pages_guide 를 한 번 읽는다. \
@@ -777,9 +779,15 @@ async fn post(req: Req) -> HResult {
             "supportedVersions": MODERN.iter().chain(LEGACY).collect::<Vec<_>>(),
             "capabilities": { "tools": {} },
             "instructions": instructions(&key),
-            "ttlMs": 3_600_000,
+            "ttlMs": CACHE_TTL_MS,
             "cacheScope": "private",
             "_meta": { META_SERVER: server_info() }
+        })),
+        // 새 방식은 목록 결과에 캐시 칸이 꼭 있어야 받는다. 도구는 키 범위마다 달라 private
+        "tools/list" if modern => Some(json!({
+            "tools": tools(&key),
+            "ttlMs": CACHE_TTL_MS,
+            "cacheScope": "private"
         })),
         "tools/list" => Some(json!({ "tools": tools(&key) })),
         "tools/call" => match call(&key, &params, &origin(&req)).await? {

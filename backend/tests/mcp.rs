@@ -304,6 +304,9 @@ async fn mcp_connects() {
     let memory_auth = [("authorization", memory_auth.as_str())];
     let (status, body) = rpc(&app, &memory_auth, modern("tools/list", 8, json!({}))).await;
     assert_eq!(status, 200);
+    // 새 방식 목록 결과에는 캐시 칸이 있어야 클라이언트가 받는다
+    assert_eq!(body["result"]["cacheScope"], "private");
+    assert!(body["result"]["ttlMs"].as_u64().is_some(), "{body}");
     let names: Vec<&str> = body["result"]["tools"]
         .as_array()
         .unwrap()
