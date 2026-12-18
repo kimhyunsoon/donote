@@ -700,7 +700,7 @@ fn start_bundle(boss: i64, all_house: &str) {
         "{note}"
     );
 
-    // 개인 안의 규칙은 표시 없이 실리고, 그 계정은 처음 설정 제안을 받지 않는다
+    // 개인 규칙도 key pensieve 만으로는 안의 규칙이 아니고 처음 설정 제안도 남는다
     let own = rule(
         carol,
         "묶음시험 캐롤 개인 안의 규칙",
@@ -708,8 +708,25 @@ fn start_bundle(boss: i64, all_house: &str) {
     );
     let tc = bundle(carol);
     assert!(
-        tc.lines()
+        !tc.lines()
             .any(|l| l == format!("- 묶음시험 캐롤 개인 안의 규칙 ({own})")),
+        "{tc}"
+    );
+    assert!(store::setup_pending(&db::conn(), carol).ok().unwrap());
+    // 표시한 개인 안의 규칙은 실리고, 그 계정은 처음 설정 제안을 받지 않는다
+    let mut marked = rule_args(
+        "묶음시험 캐롤 표시한 안의 규칙",
+        json!(["pensieve", "묶음시험", "bundle"]),
+    );
+    marked["props"] = json!({ "house": true });
+    let own = ok(store::write(&db::conn(), who(carol), &marked, today()))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let tc = bundle(carol);
+    assert!(
+        tc.lines()
+            .any(|l| l == format!("- 묶음시험 캐롤 표시한 안의 규칙 ({own})")),
         "{tc}"
     );
     assert!(!tc.contains("## 처음 설정"), "{tc}");

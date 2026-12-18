@@ -125,20 +125,11 @@ pub fn guide(key: &Key, args: &Value) -> Out {
 const GUIDE_GLOBAL_MAX: usize = 40;
 const GUIDE_ITEMS_MAX: usize = 30;
 
-/// 목록의 앞 `max` 개와 남은 수. keys 는 시작 묶음의 주제 색인에만 쓰므로 뺀다
+/// 목록의 앞 `max` 개와 남은 수
 fn capped(list: &Value, max: usize) -> (Value, usize) {
     let all = list.as_array().cloned().unwrap_or_default();
     let more = all.len().saturating_sub(max);
-    let kept: Vec<Value> = all
-        .into_iter()
-        .take(max)
-        .map(|mut v| {
-            if let Some(m) = v.as_object_mut() {
-                m.remove("keys");
-            }
-            v
-        })
-        .collect();
+    let kept: Vec<Value> = all.into_iter().take(max).collect();
     (json!(kept), more)
 }
 
@@ -507,4 +498,15 @@ pub fn cursor_set(key: &Key, args: &Value) -> Out {
     with(key, "pensieve_cursor_set", |c, who, _| {
         store::set_cursor(c, who, args)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Claude Code 는 훅 글이 10,000자를 넘으면 앞 2000자만 보이므로, 압축 뒤 다시 싣는 묶음은 그 안에 든다
+    #[test]
+    fn compact_fits_hook_limit() {
+        assert!(COMPACT_HEAD.chars().count() + 2 + store::START_HOOK_MAX <= 10_000);
+    }
 }

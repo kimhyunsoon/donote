@@ -28,8 +28,11 @@ const SEARCH_MAX: u64 = 100;
 const HISTORY_SHOWN: i64 = 5;
 const CURSOR_LEN: usize = 300;
 const SIMILAR_MAX: usize = 5;
-/// 시작 묶음 글의 글자 상한. Claude Code 시작 훅 출력 상한(10,000자) 안쪽
+/// 시작 묶음에서 범위별 몫의 합(잘림 안내 줄 자리 포함). 매 호출 다시 읽히므로 작게 둔다
 pub const START_MAX: usize = 9000;
+/// 시작 묶음 글의 글자 상한. 개인과 전체의 기본 규칙만 몫을 넘어 이 상한까지 싣는다.
+/// Claude Code 훅 글은 10,000자를 넘으면 앞 2000자만 보이고, 압축 뒤 훅은 묶음 앞에 머리 한 줄을 붙인다
+pub const START_HOOK_MAX: usize = 9900;
 /// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 key
 pub const IMPROVE_KEY: &str = "pensieve-개선";
 /// 시작 묶음에 제목까지 싣는 개선 후보의 겪은 날 수
@@ -884,9 +887,9 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     if let Some(note) = must_note(c, who.user, &row)? {
         out["must_note"] = json!(note);
     }
-    if layer == LAYER_ALL && house_keyed(&row) && !is_house(&row) {
+    if matches!(layer, LAYER_ALL | LAYER_PERSONAL) && house_keyed(&row) && !is_house(&row) {
         out["house_note"] = json!(
-            "key pensieve 가 있지만 props.house 가 없어 안의 규칙으로 싣지 않고 전역 규칙으로 실어요. 모든 계정의 세션에 안의 규칙으로 실을 것이면 사용자에게 확인한 뒤 props 에 \"house\": true 를 적어 고쳐 주세요"
+            "key pensieve 가 있지만 props.house 가 없어 안의 규칙으로 싣지 않고 다른 규칙처럼 실어요. 세션마다 본문까지 싣는 안의 규칙으로 할 것이면 사용자에게 확인한 뒤 props 에 \"house\": true 를 적어 고쳐 주세요"
         );
     }
     if done.created {
@@ -3581,15 +3584,12 @@ fn house_keyed(row: &Row) -> bool {
     s(row, "kind") == "rule" && strings(row, "keys").iter().any(|t| t == "pensieve")
 }
 
-/// 안의 규칙: key pensieve 가 붙은 규칙 가운데 개인 기억이거나, 오너가 props.house 로 표시한 전체 기억.
-/// 전체 안의 규칙은 모든 계정의 세션에 본문까지 실리므로 key 만으로는 치지 않는다. 다른 계층의 규칙은 치지 않는다
+/// 안의 규칙: key pensieve 가 붙은 개인이나 전체 규칙 가운데 props.house 로 표시한 것.
+/// 안의 규칙은 세션마다 본문까지 실려 다른 규칙의 몫을 쓰므로 key 만으로는 치지 않는다. 다른 계층의 규칙은 치지 않는다
 fn is_house(row: &Row) -> bool {
     house_keyed(row)
-        && match layer(row) {
-            LAYER_PERSONAL => true,
-            LAYER_ALL => parsed(row, "props")[HOUSE] == true,
-            _ => false,
-        }
+        && matches!(layer(row), LAYER_PERSONAL | LAYER_ALL)
+        && parsed(row, "props")[HOUSE] == true
 }
 
 /// 쓰기 인자에서 안의 규칙 표시를 뗀다. 제안은 표시를 싣지 못한다
@@ -3743,10 +3743,9 @@ fn start_order(a: &Row, b: &Row) -> std::cmp::Ordering {
         .then_with(|| s(a, "id").cmp(s(b, "id")))
 }
 
-/// 시작 묶음의 기억 하나: 짧은 모양에 주제 색인용 keys 와 싣기 표시
+/// 시작 묶음의 기억 하나: 짧은 모양에 싣기 표시
 fn start_item(row: &Row, today: NaiveDate) -> Value {
     let mut v = short(row, today);
-    v["keys"] = parsed(row, "keys");
     if let Some(l) = parsed(row, "props")["load"].as_str() {
         v["load"] = json!(l);
     }
@@ -3954,13 +3953,13 @@ fn mark(v: &Value) -> String {
 /// 남은 몫은 다음 범위로 넘어간다. 합은 START_MAX 에서 잘림 안내 줄 자리를 뺀 것이다
 const SHARE_HEAD: usize = 500;
 const SHARE_ALERTS: usize = 400;
-const SHARE_TOPICS: usize = 300;
 const SHARE_HOUSE: usize = 3100;
 const SHARE_GLOBAL_MUST: usize = 1900;
 const SHARE_PROJECT: usize = 1700;
 /// 팀 규칙 절들의 몫. 팀 기억이 없는 계정은 다음 범위로 넘어간다
 const SHARE_TEAM: usize = 700;
-const SHARE_GLOBAL_DEFAULT: usize = 200;
+/// 몫을 넘은 개인과 전체의 기본 규칙은 START_HOOK_MAX 까지 더 싣는다
+const SHARE_GLOBAL_DEFAULT: usize = 500;
 
 /// 계층마다 시작 묶음에 첫 줄까지 싣는 must 의 개수 상한. 넘은 것은 제목만 싣고 쓸 때 알린다
 pub const MUST_MAX_PERSONAL: usize = 15;
@@ -3976,21 +3975,19 @@ struct Item {
     /// 빼지 않는 기억(상한 안의 지금 프로젝트 must). 짧은 모양으로만 줄인다
     pin: bool,
     must: bool,
-    keys: Vec<String>,
     /// 보이는 묶음(프로젝트 순번)
     group: usize,
     shown: bool,
 }
 
 impl Item {
-    fn new(forms: Vec<String>, keep: bool, must: bool, keys: Vec<String>) -> Item {
+    fn new(forms: Vec<String>, keep: bool, must: bool) -> Item {
         Item {
             forms,
             pick: 0,
             keep,
             pin: false,
             must,
-            keys,
             group: 0,
             shown: true,
         }
@@ -4041,16 +4038,6 @@ fn fit(items: &mut [Item], fixed: usize, room: usize) -> usize {
         }
     }
     used(items)
-}
-
-fn keys_of(v: &Value) -> Vec<String> {
-    v["keys"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(String::from)
-        .collect()
 }
 
 /// 기억 한 줄: `- [표시] 제목 (id)`
@@ -4153,7 +4140,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             }
             forms.extend(first);
             forms.push(title);
-            Item::new(forms, true, false, vec![])
+            Item::new(forms, true, false)
         })
         .collect();
 
@@ -4184,7 +4171,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                 forms.push(format!("{line}: {}", g["line"].as_str().unwrap_or("")));
             }
             forms.push(line);
-            let mut it = Item::new(forms, true, true, keys_of(g));
+            let mut it = Item::new(forms, true, true);
             it.group = team.unwrap_or(0);
             if manual(g) {
                 skipped.push(Item { shown: false, ..it });
@@ -4194,7 +4181,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                 global_must.push(it);
             }
         } else {
-            let mut it = Item::new(vec![line], false, false, keys_of(g));
+            let mut it = Item::new(vec![line], false, false);
             it.group = team.unwrap_or(0);
             if manual(g) {
                 skipped.push(Item { shown: false, ..it });
@@ -4252,13 +4239,13 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                     forms.push(format!("{line}: {l}"));
                 }
                 forms.push(line);
-                let mut item = Item::new(forms, true, true, keys_of(it));
+                let mut item = Item::new(forms, true, true);
                 // 첫 줄은 다른 범위를 다 채운 뒤에 붙인다
                 item.pick = item.forms.len() - 1;
                 item.pin = musts <= MUST_MAX_PROJECT;
                 item
             } else {
-                Item::new(vec![line], false, false, keys_of(it))
+                Item::new(vec![line], false, false)
             };
             item.group = gi;
             if manual(it) {
@@ -4290,20 +4277,35 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
 
     // 몫 나누기. 머리와 알림이 몫보다 짧으면 남는 만큼, 길면 모자란 만큼을 흐르는 몫에 더하거나 뺀다
     let mut carry = (SHARE_HEAD + SHARE_ALERTS) as i64 - (head_size + alerts_size) as i64;
-    let mut take = |items: &mut [Item], fixed: usize, share: usize| {
+    let mut total = head_size + alerts_size;
+    // 끝에 붙는 안내 줄이 가장 길 때의 크기. 기본 규칙을 더 실어도 이 자리는 남긴다
+    let notes_max = 1
+        + lines_size(&dropped_note(9999, 9999))
+        + lines_size(&shortened_note(9999))
+        + lines_size(&default_note(9999))
+        + projects.len() * lines_size(&rest_note(9999));
+    let mut take = |items: &mut [Item], fixed: usize, share: usize, stretch: bool| {
         let room = (share as i64 + carry).max(0) as usize;
-        let used = fit(items, fixed, room);
+        let reach = if stretch {
+            START_HOOK_MAX.saturating_sub(total + notes_max)
+        } else {
+            0
+        };
+        let used = fit(items, fixed, room.max(reach));
         carry = room as i64 - used as i64;
+        total += used;
     };
     // 지금 프로젝트를 먼저 맞춘다. 상한 안의 must 가 몫을 넘으면 그만큼 안의 규칙과 전역 규칙이 줄어든다
-    take(&mut project_rules, project_fixed, SHARE_PROJECT);
-    take(&mut house_items, house_fixed, SHARE_HOUSE);
-    take(&mut global_must, global_fixed, SHARE_GLOBAL_MUST);
+    take(&mut project_rules, project_fixed, SHARE_PROJECT, false);
+    take(&mut house_items, house_fixed, SHARE_HOUSE, false);
+    take(&mut global_must, global_fixed, SHARE_GLOBAL_MUST, false);
     // 팀의 default 는 개인과 전체의 default 가 쓰고 남은 몫만 쓴다
-    take(&mut team_must, team_fixed, SHARE_TEAM);
-    take(&mut global_default, 0, SHARE_GLOBAL_DEFAULT);
-    take(&mut team_default, 0, 0);
-    take(&mut project_rest, 0, 0);
+    take(&mut team_must, team_fixed, SHARE_TEAM, false);
+    // 개인과 전체의 기본 규칙에는 상황이 와도 찾을 낱말이 없는 규칙(인계 등)이 있어, 몫을 넘어도 묶음 상한까지 싣는다.
+    // 넘은 만큼은 뒤 범위의 몫에서 빼므로 팀 default 와 사례는 전처럼 남는 몫만 쓴다
+    take(&mut global_default, 0, SHARE_GLOBAL_DEFAULT, true);
+    take(&mut team_default, 0, 0, false);
+    take(&mut project_rest, 0, 0, false);
     // 프로젝트 must 의 첫 줄은 남은 몫이 있을 때 앞의 것부터 붙인다
     let mut left = carry.max(0) as usize;
     for i in project_rules.iter_mut().filter(|i| i.shown && i.pick > 0) {
@@ -4369,6 +4371,13 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
                     .map(|i| i.text().to_string()),
             );
         }
+        let rest = project_rest
+            .iter()
+            .filter(|i| !i.shown && i.group == gi)
+            .count();
+        if rest > 0 {
+            out.push(rest_note(rest));
+        }
     }
     out.extend(alerts);
 
@@ -4386,55 +4395,56 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     };
     let dropped: Vec<&Item> = all().filter(|i| !i.shown).collect();
     let shortened = all().filter(|i| i.shown && i.pick > 0).count();
+    let defaults_out = global_default.iter().filter(|i| !i.shown).count();
     let mut text: String = out.iter().map(|l| format!("{l}\n")).collect();
+    if !dropped.is_empty() || shortened > 0 {
+        text.push('\n');
+    }
     if !dropped.is_empty() {
         let musts = dropped.iter().filter(|i| i.must).count();
-        let mut keys: HashMap<&str, usize> = HashMap::new();
-        for i in &dropped {
-            for k in &i.keys {
-                *keys.entry(k.as_str()).or_default() += 1;
-            }
-        }
-        let mut keys: Vec<(&str, usize)> = keys.into_iter().filter(|k| k.1 > 1).collect();
-        keys.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-        let mut topics = String::from("빠진 기억의 주제(찾기 낱말과 개수):");
-        for (i, (k, n)) in keys.iter().enumerate() {
-            let part = format!("{} {k} {n}", if i == 0 { "" } else { "," });
-            if lines_size(&topics) + part.chars().count() + 30 > SHARE_TOPICS {
-                break;
-            }
-            topics.push_str(&part);
-        }
-        topics.push_str(". pensieve_search 로 찾는다.");
+        text.push_str(&dropped_note(dropped.len(), musts));
         text.push('\n');
-        if !keys.is_empty() {
-            text.push_str(&topics);
-            text.push('\n');
-        }
-        let must_note = if musts > 0 {
-            format!("(must {musts}개 포함)")
-        } else {
-            String::new()
-        };
-        text.push_str(&format!(
-            "(길어서 기억 {}개{must_note}를 뺐다. 빠진 규칙은 pensieve_search 로, 프로젝트의 나머지는 그 project 로 찾는다)\n",
-            dropped.len()
-        ));
+    }
+    if defaults_out > 0 {
+        text.push_str(&default_note(defaults_out));
+        text.push('\n');
     }
     if shortened > 0 {
-        if dropped.is_empty() {
-            text.push('\n');
-        }
-        text.push_str(&format!(
-            "(기억 {shortened}개는 첫 줄이나 본문 없이 제목만 실었다. 필요하면 pensieve_get 으로 읽는다)\n"
-        ));
+        text.push_str(&shortened_note(shortened));
+        text.push('\n');
     }
-    // 몫의 합이 START_MAX 안이지만, 범위의 머리 줄이 몫보다 길 때를 위해 마지막으로 줄 단위로 자른다
-    while text.chars().count() > START_MAX {
+    // 몫의 합이 상한 안이지만, 범위의 머리 줄이 몫보다 길 때를 위해 마지막으로 줄 단위로 자른다
+    while text.chars().count() > START_HOOK_MAX {
         let end = text.trim_end_matches('\n').rfind('\n').unwrap_or(0);
         text.truncate(end + 1);
     }
     text
+}
+
+fn dropped_note(n: usize, musts: usize) -> String {
+    let must_note = if musts > 0 {
+        format!("(must {musts}개 포함)")
+    } else {
+        String::new()
+    };
+    format!(
+        "(길어서 기억 {n}개{must_note}를 뺐다. 빠진 규칙은 pensieve_search 로, 프로젝트의 나머지는 그 project 로 찾는다)"
+    )
+}
+
+fn default_note(n: usize) -> String {
+    format!(
+        "(기본 규칙 {n}개는 묶음 상한에 걸려 뺐다. 이번 일을 마친 답 끝에 비슷한 규칙을 합치거나 안 쓰는 규칙을 내리자고 한 번 제안한다)"
+    )
+}
+
+fn shortened_note(n: usize) -> String {
+    format!("(기억 {n}개는 첫 줄이나 본문 없이 제목만 실었다. 필요하면 pensieve_get 으로 읽는다)")
+}
+
+/// 프로젝트 절 끝에 붙는 빠진 사례와 할 일의 수
+fn rest_note(n: usize) -> String {
+    format!("(사례와 할 일 {n}개는 길어서 뺐다. pensieve_search 의 project 로 찾는다)")
 }
 
 /// 알림 줄: 기한 지남, 개선 후보, 쓰기 거절. 몫을 넘으면 개선 후보 목록을 뒤에서부터 뺀다

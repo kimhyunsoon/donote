@@ -151,8 +151,12 @@ fn start_text_cut_keeps_front_defaults() {
     ];
     let start = json!({ "global": global, "projects": [{ "id": "m_p", "title": "앱", "items": items }], "overdue": 0 });
     let text = store::start_text(&house, &start, Some("~/workspace/app"), today);
-    assert!(text.chars().count() <= store::START_MAX);
+    assert!(text.chars().count() <= store::START_HOOK_MAX);
     assert!(text.contains("(m_d0)"), "앞쪽 default 는 남는다");
+    assert!(
+        text.contains("(기본 규칙 "),
+        "상한에 걸린 기본 규칙은 정리를 제안한다"
+    );
     assert!(!text.contains("(m_d399)"), "뒤쪽 default 부터 뺀다");
     assert!(
         text.contains("프로젝트 기본 (m_pd)"),
@@ -853,7 +857,9 @@ async fn pensieve_tools() {
         "links": [{ "rel": "applies_to", "to": donote }],
         "reason": "사용자가 정함"
     });
-    let rule = id_of(tool(&app, w, "pensieve_write", rule).await);
+    let made = tool(&app, w, "pensieve_write", rule).await.unwrap();
+    assert!(made["house_note"].is_string(), "{made}");
+    let rule = made["id"].as_str().unwrap().to_string();
     let e = err(tool(
         &app,
         w,
@@ -956,7 +962,25 @@ async fn pensieve_tools() {
     assert_eq!(got["history"][1]["action"], "link");
     assert_eq!(got["history"][2]["action"], "create");
 
-    // 태그 pensieve 인 규칙은 안내의 규칙이 된다
+    // 개인 규칙도 key pensieve 만으로는 안의 규칙이 아니고, props.house 표시가 있어야 한다
+    let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
+    assert!(
+        guide["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["id"] != json!(rule)),
+        "{guide}"
+    );
+    let up = tool(
+        &app,
+        w,
+        "pensieve_write",
+        json!({ "id": rule, "rev": 2, "props": { "house": true }, "reason": "사용자가 안의 규칙으로 하라고 함" }),
+    )
+    .await
+    .unwrap();
+    assert!(up.get("house_note").is_none(), "{up}");
     let guide = tool(&app, r, "pensieve_guide", json!({})).await.unwrap();
     assert_eq!(guide["rules"][0]["id"], rule);
     assert!(guide["rules"][0]["text"].as_str().unwrap().contains("misc"));
@@ -1441,6 +1465,7 @@ async fn pensieve_tools() {
     );
     let mut house = rule_of("Pensieve 읽기는 세션 처음에", "must", "user");
     house["keys"] = json!(["pensieve", "펜시브", "읽기"]);
+    house["props"] = json!({ "house": true });
     let house = id_of(tool(&app, w, "pensieve_write", house).await);
     let mut scoped = rule_of("서버는 명령을 보이고 승인받는다", "must", "user");
     scoped["links"] = json!([{ "rel": "applies_to", "to": series }]);
@@ -1541,7 +1566,7 @@ async fn pensieve_tools() {
     // 쓰기 쪽 안의 규칙은 시작 때 제목과 첫 줄이 보이고, topic write 로 전문을 다시 받는다
     let mut later = rule_of("Pensieve 쓰기 전에 같은 주제를 찾기", "must", "user");
     later["keys"] = json!(["pensieve", "펜시브", "쓰기", "write"]);
-    later["props"] = json!({ "phase": "write" });
+    later["props"] = json!({ "phase": "write", "house": true });
     later["body"] = body::of_text("쓰기 쪽 전문 문장\n쓰기 쪽 둘째 문장");
     let later = id_of(tool(&app, w, "pensieve_write", later).await);
     let brief = tool(&app, r, "pensieve_guide", json!({ "brief": true }))

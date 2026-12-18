@@ -175,10 +175,21 @@ async fn pensieve_house() {
 
     // 팀 계층(개인도 전체도 아닌 계층)의 규칙은 key 가 있어도 안의 규칙이 아니다
     let team = write(amy, rule("안시험 팀 규칙", "must", keys.clone(), json!({})));
+    assert!(team["house_note"].is_string(), "{team}");
     let team = team["id"].as_str().unwrap().to_string();
     assert!(
+        !house_ids(amy).contains(&team),
+        "개인 계층도 표시가 없으면 안의 규칙이 아니다"
+    );
+    db::run(
+        &db::conn(),
+        "UPDATE pv_entries SET props = json_set(props, '$.house', json('true')) WHERE id = ?",
+        params![&team],
+    )
+    .unwrap();
+    assert!(
         house_ids(amy).contains(&team),
-        "개인 계층이면 안의 규칙이다"
+        "표시한 개인 규칙이면 안의 규칙이다"
     );
     db::run(
         &db::conn(),
@@ -311,10 +322,19 @@ fn start_budget_many() {
     });
     let text = store::start_text(&house, &start, Some("~/work/a"), today);
     assert!(
-        text.chars().count() <= store::START_MAX,
+        text.chars().count() <= store::START_HOOK_MAX,
         "{}",
         text.chars().count()
     );
+    // 몫을 넘어 더 실은 것은 개인과 전체의 기본 규칙과 그 정리 제안 줄뿐이다
+    let rest = |text: &str| {
+        text.lines()
+            .filter(|l| !l.contains("(m_gd") && !l.starts_with("(기본 규칙 "))
+            .map(|l| l.chars().count() + 1)
+            .sum::<usize>()
+    };
+    assert!(rest(&text) <= store::START_MAX, "{}", rest(&text));
+    assert!(text.contains("(m_gd0)") && text.contains("(기본 규칙 "));
     for p in ["pa", "pb"] {
         for i in 0..store::MUST_MAX_PROJECT {
             assert!(text.contains(&format!("(m_{p}m{i})")), "{p} {i}\n{text}");
@@ -328,10 +348,8 @@ fn start_budget_many() {
             && text.contains("개선 후보 2개")
             && text.contains("쓰기 거절 3번")
     );
-    assert!(
-        text.contains("빠진 기억의 주제") && text.contains("배포"),
-        "{text}"
-    );
+    assert!(!text.contains("빠진 기억의 주제"), "{text}");
+    assert!(text.contains("(사례와 할 일 40개는 길어서 뺐다"), "{text}");
     assert!(text.contains("must") && text.contains("를 뺐다"));
     // 상한 밖의 전역 must 는 첫 줄 없이 실린다
     assert!(!text.contains(&format!("(m_gm{}): ", store::MUST_MAX_PERSONAL)));
@@ -348,10 +366,11 @@ fn start_budget_many() {
     start3["projects"] = json!([wide("qa"), wide("qb"), wide("qc")]);
     let text = store::start_text(&house, &start3, Some("~/work/a"), today);
     assert!(
-        text.chars().count() <= store::START_MAX,
+        text.chars().count() <= store::START_HOOK_MAX,
         "{}",
         text.chars().count()
     );
+    assert!(rest(&text) <= store::START_MAX, "{}", rest(&text));
     for p in ["qa", "qb", "qc"] {
         for i in 0..store::MUST_MAX_PROJECT {
             assert!(text.contains(&format!("(m_{p}w{i})")), "{p} {i}");
