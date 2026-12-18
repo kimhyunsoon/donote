@@ -177,6 +177,8 @@ const OWNER: &str = "owner";
 const LAYER_NAME: &str = "layer_name";
 /// 기억 줄과 함께 읽는, 보는 계정이 속하지 않은 팀의 기억인지의 칸
 const OTHER_TEAM: &str = "other_team";
+/// 쓰기 props 의 승격 원본 칸. 기억에는 남기지 않고 제안의 payload 맨 위에 싣는다
+const PROMOTE_FROM: &str = "promote_from";
 /// 속하지 않은 팀의 기억을 읽은 결과에 붙이는 글
 const OTHER_TEAM_NOTE: &str = "other_team 표시가 있는 것은 이 계정이 속하지 않은 팀의 기억이에요. 참고로만 쓰고 이 계정의 규칙처럼 따르지 마세요. 근거로 쓰면 다른 팀 기억이라고 밝히고, 기한이 지났으면 그것도 밝혀요. 고치기, 내리기, 기한 늘리기는 그 팀 구성원만 해요";
 
@@ -1002,15 +1004,18 @@ fn json_text<T: serde::Serialize>(v: &T) -> String {
 /// 새로 쓰기(`id` 없음) 또는 고치기(`id` 와 `rev`). 받은 칸만 바뀐다
 pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let (args, want) = layer_arg(c, who.user, args)?;
+    let (args, promote) = promote_arg(&args)?;
     let args = &args;
+    if let Some(from) = promote.as_deref() {
+        check_promote(c, who.user, from, want.as_deref(), args)?;
+    }
     match args.get("id") {
         None | Some(Value::Null) => {
             if let Some(l) = want.as_deref()
                 && l != LAYER_PERSONAL
                 && !owns(c, l, who.user)?
             {
-                let owner = owners(c, l)?.first().copied();
-                return propose_write(c, who, l, owner, None, args, today);
+                return propose_write(c, who, l, None, args, promote.as_deref(), today);
             }
         }
         Some(_) => {
@@ -1023,25 +1028,38 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             }
             if owner_of(&row) != who.user {
                 let l = layer(&row).to_string();
-                let owner = Some(owner_of(&row)).filter(|o| *o != 0);
-                return propose_write(c, who, &l, owner, Some(&row), args, today);
+                return propose_write(c, who, &l, Some(&row), args, None, today);
             }
         }
     }
     let layer = want.as_deref().unwrap_or(LAYER_PERSONAL);
     let tx = c.unchecked_transaction()?;
     let done = apply(&tx, who, args, layer, today)?;
+    let promoted = match promote.as_deref() {
+        Some(from) => Some(promote_original(&tx, who, from, &done.id)?),
+        None => None,
+    };
     tx.commit()?;
     let id = done.id;
     let row = need_own(c, who.user, &id)?;
+    let mut changed = done.changed;
+    if let Some(p) = &promoted
+        && p["status"] == RETIRED
+        && let Some(from) = p["from"].as_str()
+    {
+        changed.push(from.to_string());
+    }
     let mut out = json!({
         "id": id,
         "rev": done.rev,
         "status": status(&row, today),
         "review_due": s(&row, "review_due"),
         "links_added": done.linked,
-        "changed": done.changed,
+        "changed": changed,
     });
+    if let Some(p) = promoted {
+        out["promoted"] = p;
+    }
     if let Some(note) = must_note(c, who.user, &row)? {
         out["must_note"] = json!(note);
     }
@@ -1180,6 +1198,102 @@ fn layer_arg(c: &Connection, user: i64, args: &Value) -> Result<(Value, Option<S
     Ok((out, Some(want)))
 }
 
+/// `props.promote_from` 을 꺼낸 인자와 그 값. 승격의 원본은 기억에 남기지 않고 제안에만 싣는다
+fn promote_arg(args: &Value) -> Result<(Value, Option<String>)> {
+    let mut out = args.clone();
+    let Some(Value::Object(props)) = out.get_mut("props") else {
+        return Ok((out, None));
+    };
+    let Some(v) = props.remove(PROMOTE_FROM) else {
+        return Ok((out, None));
+    };
+    let Some(from) = v.as_str().map(String::from) else {
+        return Err(bad("props.promote_from 은 올릴 원본 기억의 id 예요"));
+    };
+    if props.is_empty()
+        && let Some(m) = out.as_object_mut()
+    {
+        m.remove("props");
+    }
+    Ok((out, Some(from)))
+}
+
+/// 승격의 원본이 이 계정이 올릴 수 있는 것인지: 새로 쓰는 계층 기억이고, 원본은 이 계정의 유효한 개인 기억이거나
+/// (전체로 올릴 때) 이 계정이 속한 팀의 기억이며, 새 기억과 같은 종류다
+fn check_promote(
+    c: &Connection,
+    user: i64,
+    from: &str,
+    to: Option<&str>,
+    args: &Value,
+) -> Result<()> {
+    if !matches!(args.get("id"), None | Some(Value::Null)) {
+        return Err(bad(
+            "props.promote_from 은 새로 쓸 때만 적어요. 원본을 위 계층에 새로 쓰며 적어 주세요",
+        ));
+    }
+    let Some(to) = to.filter(|l| *l != LAYER_PERSONAL) else {
+        return Err(bad(
+            "props.promote_from 은 props.layer 에 올릴 계층(전체 all 이나 이 계정이 속한 팀 id)과 함께 적어요",
+        ));
+    };
+    // 남의 개인 기억과 속하지 않은 팀의 기억은 없는 기억과 같은 문장으로 거절한다
+    let Some(r) = entry_row(c, user, from)? else {
+        return Err(bad(format!(
+            "promote_from {from} 은 이 계정이 올릴 수 있는 기억이 아니에요. 자기 개인 기억(전체로는 속한 팀의 기억도)만 올려요"
+        )));
+    };
+    if !current(&r) {
+        return Err(bad(format!(
+            "promote_from {from} 은 내린 기억이라 올릴 수 없어요"
+        )));
+    }
+    let ok = match layer(&r) {
+        LAYER_PERSONAL => owner_of(&r) == user,
+        LAYER_ALL => false,
+        _ => to == LAYER_ALL,
+    };
+    if !ok {
+        return Err(bad(format!(
+            "promote_from {from} 은 {}이라 이 계층으로 올릴 수 없어요. 개인 기억은 팀이나 전체로, 팀 기억은 전체로만 올려요",
+            layer_memory(c, layer(&r))?
+        )));
+    }
+    if args.get("kind").and_then(Value::as_str) != Some(s(&r, "kind")) {
+        return Err(bad(format!(
+            "승격은 같은 종류로만 해요. promote_from {from} 은 {} 예요",
+            s(&r, "kind")
+        )));
+    }
+    Ok(())
+}
+
+/// 승격이 반영된 뒤 원본을 정리한다. 원본의 오너면 관계 없이 내리고(이력 이유에 새 id), 오너가 아니면(구성원인 팀의
+/// 기억) 그 팀 오너에게 내리기 제안을 올린다. 그사이 내렸거나 더는 보이지 않는 원본은 그대로 둔다
+fn promote_original(c: &Connection, who: Who, from: &str, to_id: &str) -> Result<Value> {
+    let reason = format!("승격: {to_id}");
+    let skipped = |why: &str| json!({ "from": from, "status": "skipped", "note": why });
+    let Some(row) = entry_row(c, who.user, from)? else {
+        return Ok(skipped(
+            "원본이 더는 이 계정의 기억이 아니라 그대로 두었어요",
+        ));
+    };
+    if !current(&row) {
+        return Ok(skipped("원본은 이미 내려져 있어요"));
+    }
+    if owner_of(&row) == who.user {
+        retire_in(c, who, who.user, &row, None, Some(&reason))?;
+        return Ok(json!({ "from": from, "status": RETIRED }));
+    }
+    if owners(c, layer(&row))?.is_empty() {
+        return Ok(skipped("원본 팀에 오너가 없어 그대로 두었어요"));
+    }
+    let v = propose_retire(c, who, &row, &json!({ "id": from, "reason": reason }))?;
+    Ok(
+        json!({ "from": from, "status": PROPOSAL_PENDING, "proposal": v["proposal"], "note": "원본은 그 팀의 기억이라 그 팀 오너에게 내리기 제안으로 올렸어요" }),
+    )
+}
+
 /// 쓰기 하나의 결과
 struct Applied {
     id: String,
@@ -1251,14 +1365,35 @@ fn propose_write(
     c: &Connection,
     who: Who,
     to: &str,
-    owner: Option<i64>,
     row: Option<&Row>,
     args: &Value,
+    promote: Option<&str>,
     today: NaiveDate,
 ) -> Result<Value> {
+    // 시험 쓰기를 할 오너. 고치기는 그 기억을 읽은 오너 칸이다
+    let owner = match row {
+        None => owners(c, to)?.first().copied(),
+        Some(r) => Some(owner_of(r)).filter(|o| *o != 0),
+    };
     let Some(owner) = owner else {
         return Err(no_owner(c, to));
     };
+    // 같은 원본의 승격은 어느 계층으로든 하나만 기다린다
+    if let Some(from) = promote
+        && let Some(p) = db::get(
+            c,
+            "SELECT id, layer FROM pv_proposals WHERE action = 'create' AND status = ? \
+             AND json_extract(payload, '$.promote_from') = ? ORDER BY created_at LIMIT 1",
+            params![PROPOSAL_PENDING, from],
+        )?
+    {
+        let mut out = proposed(c, s(&p, "id"), s(&p, "layer"), "create", false)?;
+        out["note"] = json!(format!(
+            "{from} 을 올리는 승격 제안이 이미 기다리고 있어요. {}",
+            out["note"].as_str().unwrap_or("")
+        ));
+        return Ok(out);
+    }
     let args = &without_house(args);
     let base_rev = match row {
         None => None,
@@ -1313,8 +1448,18 @@ fn propose_write(
         }));
     }
     let action = if row.is_some() { "update" } else { "create" };
-    let pid = new_proposal(c, who, to, action, row.map(|r| s(r, "id")), base_rev, args)?;
+    let mut kept = args.clone();
+    if let Some(from) = promote {
+        kept[PROMOTE_FROM] = json!(from);
+    }
+    let pid = new_proposal(c, who, to, action, row.map(|r| s(r, "id")), base_rev, &kept)?;
     let mut out = proposed(c, &pid, to, action, false)?;
+    if let Some(from) = promote {
+        out["note"] = json!(format!(
+            "{}. 승인되면 원본 {from} 은 내려요(팀 기억이면 그 팀 오너에게 내리기 제안). 그때까지 원본은 그대로 따르세요",
+            out["note"].as_str().unwrap_or("")
+        ));
+    }
     if !near.is_empty() {
         out["similar"] = json!(near);
         out["similar_note"] = json!(format!(
@@ -1649,6 +1794,10 @@ pub fn approve(
     let by = db::int(&p, "user_id").unwrap_or(0);
     let mark = format!("제안 {pid}({})", username(c, by)?);
     let mut args = without_house(&parsed(&p, "payload"));
+    let promote = args
+        .as_object_mut()
+        .and_then(|m| m.remove(PROMOTE_FROM))
+        .and_then(|v| v.as_str().map(String::from));
     let reason = match args.get("reason").and_then(Value::as_str) {
         Some(r) => format!("{mark}: {r}"),
         None => mark,
@@ -1761,11 +1910,26 @@ pub fn approve(
     if done.changes != 1 {
         return Err(decided_already(pid));
     }
+    // 승격의 원본은 제안한 계정의 것으로 정리한다(개인 기억은 오너에게 보이지 않는다)
+    let promoted = match (promote.as_deref(), result.as_deref()) {
+        (Some(from), Some(id)) if action == "create" => {
+            let proposer = Who {
+                user: by,
+                key: None,
+            };
+            Some(promote_original(&tx, proposer, from, id)?)
+        }
+        _ => None,
+    };
     let line = proposal_line(&tx, &p)?;
     let n = tell(&tx, by, user, pid, "Pensieve 제안 승인", &line)?;
     tx.commit()?;
     crate::socket::notice(by, n);
-    Ok(json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result }))
+    let mut out = json!({ "proposal": pid, "status": PROPOSAL_APPROVED, "id": result });
+    if let Some(p) = promoted {
+        out["promoted"] = p;
+    }
+    Ok(out)
 }
 
 /// 오너가 제안을 반려한다. 사유는 적지 않아도 되고, 적으면 제안한 계정의 알림에 간다
@@ -2166,6 +2330,9 @@ fn tried(
         return Ok(None);
     };
     let mut args = payload.clone();
+    if let Some(m) = args.as_object_mut() {
+        m.remove(PROMOTE_FROM);
+    }
     if action == "update" {
         match row {
             Some(r) if current(r) => args["rev"] = json!(rev_of(r)),
