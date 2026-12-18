@@ -277,16 +277,23 @@ pub fn fill(batch: usize) -> Result<usize, String> {
     let mut made: Vec<(String, i64, String, Option<Vec<u8>>)> = vec![];
     for (id, rev, text, old) in todo {
         let hash = digest(&text);
-        // 글이 그대로면(기한, 상태만 바뀜) 판만 맞춘다
+        // 글이 그대로면(기한, 상태만 바뀜) rev 만 맞춘다
         if old.as_deref() == Some(hash.as_str()) {
             made.push((id, rev, hash, None));
             continue;
         }
-        let v = {
+        let got = {
             let mut sess = m.sess.lock().unwrap_or_else(|p| p.into_inner());
-            m.run(&mut sess, &text, PASSAGE_TOKENS)?
+            m.run(&mut sess, &text, PASSAGE_TOKENS)
         };
-        let bytes: Vec<u8> = v.iter().flat_map(|x| x.to_le_bytes()).collect();
+        // 만들지 못한 기억은 빈 벡터로 두어 채우기를 막지 않는다(뜻으로는 안 잡히고, 고치면 다시 만든다)
+        let bytes: Vec<u8> = match got {
+            Ok(v) => v.iter().flat_map(|x| x.to_le_bytes()).collect(),
+            Err(e) => {
+                tracing::warn!("pensieve 기억 {id} 벡터 실패: {e}");
+                vec![]
+            }
+        };
         made.push((id, rev, hash, Some(bytes)));
     }
     let n = made.len();
@@ -329,7 +336,7 @@ pub fn vectors(c: &Connection, model: &str, ids: &HashSet<&str>) -> HashMap<Stri
     }) else {
         return out;
     };
-    for (id, b) in rows.flatten() {
+    for (id, b) in rows.flatten().filter(|x| !x.1.is_empty()) {
         let v = b
             .as_chunks::<4>()
             .0

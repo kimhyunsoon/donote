@@ -1,12 +1,124 @@
 //! Pensieve 뜻 찾기: 실제 모델로 벡터를 채우고, 앞 5개는 낱말 순서 그대로, 낱말이 안 맞은 것은 meaning 을 달고
 //! total 에 세지 않는지, 새로 쓸 때 similar 에 뜻이 가까운 기억이 오는지 본다.
 //! 모델 폴더(PENSIEVE_TEST_MODEL_DIR)가 없으면 건너뛴다
-use donote_backend::bootstrap;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Request, header};
+use donote_backend::core::app::App;
 use donote_backend::core::db;
-use donote_backend::params;
 use donote_backend::pensieve::store::{self, Error, Who};
 use donote_backend::pensieve::{embed, today};
+use donote_backend::{bootstrap, params, server};
 use serde_json::{Value, json};
+use tokio::sync::watch;
+use tower::ServiceExt;
+
+const MODERN: &str = "2026-07-28";
+
+async fn http(
+    app: &Arc<App>,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> (u16, Value) {
+    let mut b = Request::builder().method(method).uri(path);
+    for (k, v) in headers {
+        b = b.header(*k, *v);
+    }
+    let body = match body {
+        Some(v) => {
+            b = b.header(header::CONTENT_TYPE, "application/json");
+            Body::from(v.to_string())
+        }
+        None => Body::empty(),
+    };
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx)
+        .oneshot(b.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = res.status().as_u16();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 24)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn login(app: &Arc<App>, username: &str) -> String {
+    let body = json!({ "username": username, "password": "secret-pw" }).to_string();
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let (_stop, rx) = watch::channel(false);
+    let res = server::router(app.clone(), rx).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), 200);
+    let v = res.headers()[header::SET_COOKIE].to_str().unwrap();
+    v.split(';').next().unwrap().to_string()
+}
+
+async fn make_key(app: &Arc<App>, cookie: &str, name: &str, scopes: Value) -> String {
+    let (status, v) = http(
+        app,
+        "POST",
+        "/api/mcp/keys",
+        &[("cookie", cookie)],
+        Some(json!({ "name": name, "scopes": scopes })),
+    )
+    .await;
+    assert_eq!(status, 200);
+    format!("Bearer {}", v["secret"].as_str().unwrap())
+}
+
+fn modern(method: &str, params: Value) -> Value {
+    let mut params = params;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": MODERN,
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params })
+}
+
+/// JSON-RPC 응답 전체
+async fn raw(app: &Arc<App>, key: &str, method: &str, params: Value) -> Value {
+    let (status, v) = http(
+        app,
+        "POST",
+        "/api/mcp",
+        &[("authorization", key)],
+        Some(modern(method, params)),
+    )
+    .await;
+    assert!(status == 200, "{status} {v}");
+    v
+}
+
+/// 도구 결과. 실패면 Err(문장과 내용)
+async fn tool(app: &Arc<App>, key: &str, name: &str, args: Value) -> Result<Value, Value> {
+    let v = raw(
+        app,
+        key,
+        "tools/call",
+        json!({ "name": name, "arguments": args }),
+    )
+    .await;
+    let r = &v["result"];
+    assert!(r.is_object(), "{v}");
+    let text: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    if r["isError"] == true {
+        Err(text)
+    } else {
+        assert_eq!(text, r["structuredContent"]);
+        Ok(text)
+    }
+}
 
 fn ok(r: store::Result<Value>) -> Value {
     match r {
@@ -60,7 +172,7 @@ async fn pensieve_embed() {
         // 뒤에서 채우는 스레드 없이 이 시험이 직접 띄우고 채운다
         std::env::set_var("PENSIEVE_EMBED", "off");
     }
-    let _app = bootstrap::app().await.unwrap();
+    let app = Arc::new(bootstrap::app().await.unwrap());
     let boss = db::get(
         &db::conn(),
         "SELECT id FROM users WHERE username = ?",
@@ -193,5 +305,44 @@ async fn pensieve_embed() {
     ));
     let near = out["similar"].as_array().cloned().unwrap_or_default();
     assert!(near.iter().any(|x| x["id"] == target.as_str()), "{out}");
+
+    // MCP 도구 길: 질의 벡터를 연결 전에 만들어 같은 결과를 내고, 새로 쓸 때 similar 가 온다
+    let cookie = login(&app, "boss").await;
+    let key = make_key(&app, &cookie, "뜻", json!(["pensieve:write"])).await;
+    let v = tool(
+        &app,
+        &key,
+        "pensieve_search",
+        json!({ "query": "프로덕션 머신 수정 오케이" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(v["total"], 0, "{v}");
+    assert!(
+        v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|x| x["id"] == target.as_str() && x["meaning"] == true),
+        "{v}"
+    );
+    let v = tool(
+        &app,
+        &key,
+        "pensieve_write",
+        memo(
+            "운영 서버에 명령을 내기 전에는 보여 주고 승인받기",
+            &["nuc", "명령", "허락"],
+            "운영 서버에 명령을 내기 전에 무엇을 할지 보이고 사용자 승인을 받는다.",
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(
+        v["similar"]
+            .as_array()
+            .is_some_and(|l| l.iter().any(|x| x["id"] == target.as_str())),
+        "{v}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
