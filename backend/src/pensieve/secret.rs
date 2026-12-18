@@ -149,13 +149,12 @@ const FILE_ENDS: [&str; 18] = [
     "svelte", "sql", "lock", "go", "java",
 ];
 
-/// 사람의 주소가 아닌 것: 자리표시 도메인, 보내기 전용, git 원격(git@host:), 저장소@파일(owner/repo@ 나 파일 이름)
-fn not_person(local: &str, domain: &str, colon: bool, after_slash: bool) -> bool {
+/// 사람의 주소가 아닌 것: 자리표시 도메인, 보내기 전용, git 원격(git@host:), 저장소@파일 이름
+fn not_person(local: &str, domain: &str, colon: bool) -> bool {
     let local = local.to_ascii_lowercase();
     let domain = domain.to_ascii_lowercase();
     let end = domain.rsplit('.').next().unwrap_or("");
     colon
-        || after_slash
         || FILE_ENDS.contains(&end)
         || local == "git"
         || local.contains("noreply")
@@ -180,12 +179,10 @@ pub fn find_personal(s: &str) -> Option<&'static str> {
         return Some("계좌번호");
     }
     let email = EMAIL.captures_iter(s).any(|c| {
-        let at = c.get(0).map_or(0, |m| m.start());
         !not_person(
             &c[1],
             &c[2],
             c.get(3).is_some_and(|m| !m.as_str().is_empty()),
-            s[..at].ends_with('/'),
         )
     });
     if email {

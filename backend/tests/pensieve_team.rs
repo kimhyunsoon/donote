@@ -590,6 +590,9 @@ fn other_team(boss: i64, amy: i64, dan: i64, dev_rule: &str, ops_rule: &str) {
         .unwrap_or_else(|| panic!("{got}"));
     assert_eq!(link["other_team"], true);
     assert!(got["other_team_note"].is_string(), "{got}");
+    // 화면 하나 보기는 보이는 기억만 관계로 보인다
+    let screen = sure(store::screen_entry(&db::conn(), boss, &note, today())).unwrap();
+    assert!(!screen.to_string().contains(dev_rule), "{screen}");
     let add = json!({ "add": [{ "from": note, "rel": "related", "to": ops_rule }] });
     assert_eq!(
         ok(store::link(&db::conn(), who(boss), &add, today()))["added"],
@@ -691,6 +694,14 @@ fn other_team(boss: i64, amy: i64, dan: i64, dev_rule: &str, ops_rule: &str) {
     );
     let listed = ok(store::projects(&db::conn(), who(boss), today()));
     assert!(!listed.to_string().contains(&project), "{listed}");
+    // 다른 팀 프로젝트에 범위를 둔 개인 규칙은 전역 규칙으로 실리지 않는다
+    let mut scoped = rule("팀시험 남의 프로젝트에 둔 개인 규칙", None);
+    scoped["links"] = json!([{ "rel": "applies_to", "to": project }]);
+    let scoped = ok(write(boss, scoped))["id"].as_str().unwrap().to_string();
+    for cwd in [None, cwd] {
+        let start = ok(store::start(&db::conn(), who(boss), cwd, today()));
+        assert!(!start.to_string().contains(&scoped), "{start}");
+    }
     // 찾기로는 읽힌다
     assert!(reads(boss, &must) && reads(boss, &project));
     let out = search(boss, json!({ "project": project }));
@@ -752,5 +763,44 @@ fn personal_info(boss: i64, amy: i64, dan: i64, dev_rule: &str) {
         json!({ "id": dev_rule, "rev": rev, "title": "팀시험 개발 규칙 셋", "reason": "010-1111-2222 가 말함" }),
     ));
     assert!(m.contains("전화번호"), "{m}");
+    assert_eq!(rev_of(amy, dev_rule), rev);
+    let m = refused(write(
+        amy,
+        with("팀시험 경로 연락처", "담당/kim@corp.io", Some("dev")),
+    ));
+    assert!(m.contains("이메일 주소"), "{m}");
+    // 계층 기억의 내리기, 연장, 관계의 이유도 같다(구성원의 제안 포함). 개인 기억은 받는다
+    let m = refused(store::retire(
+        &db::conn(),
+        who(dan),
+        &json!({ "id": dev_rule, "reason": "010-1111-2222 가 그만 쓰자고 함" }),
+        today(),
+    ));
+    assert!(m.contains("전화번호"), "{m}");
+    let m = refused(store::extend(
+        &db::conn(),
+        who(amy),
+        &json!({ "id": dev_rule, "reason": "a@corp.io 에 확인" }),
+        today(),
+    ));
+    assert!(m.contains("이메일 주소"), "{m}");
+    let all2 = ok(write(boss, rule("팀시험 전체 규칙 둘", Some("all"))))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let add =
+        json!({ "add": [{ "from": all, "rel": "related", "to": all2 }], "reason": "02-123-4567" });
+    let m = refused(store::link(&db::conn(), who(boss), &add, today()));
+    assert!(m.contains("전화번호"), "{m}");
+    let mine = ok(write(amy, rule("팀시험 개인 이유", None)))["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    ok(store::retire(
+        &db::conn(),
+        who(amy),
+        &json!({ "id": mine, "reason": "010-1111-2222 가 그만 쓰자고 함" }),
+        today(),
+    ));
     assert_eq!(rev_of(amy, dev_rule), rev);
 }

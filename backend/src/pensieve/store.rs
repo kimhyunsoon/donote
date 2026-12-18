@@ -322,7 +322,7 @@ const NOTICE_LINE: usize = 200;
 
 /// 계층 오너 역할
 const ROLE_OWNER: &str = "owner";
-/// 구성원만 읽는 계층의 종류
+/// 팀 계층의 종류. 구성원의 시작 묶음과 떠올리기에 싣고, 팀 밖 계정은 찾기와 get 으로 읽기만 한다
 const KIND_TEAM: &str = "team";
 
 /// 전체 계층의 오너 가운데 하나(가장 먼저 만든 계정). 오너 권한으로 해 보는 검사에 쓴다
@@ -806,7 +806,7 @@ fn team_name(row: &Row, v: &mut Value) {
 pub fn get(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?;
     let row = need_read(c, who.user, id)?;
-    let mut v = view(c, who.user, &row, today)?;
+    let mut v = view(c, who.user, &row, true, today)?;
     if other_team(&row)
         || v["links"]
             .to_string()
@@ -817,7 +817,8 @@ pub fn get(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<V
     Ok(v)
 }
 
-fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value> {
+/// 기억 하나와 관계, 이력. `wide` 면 관계에 속하지 않은 팀의 기억도 넣는다(get). 화면과 제안 결과는 보이는 것만
+fn view(c: &Connection, user: i64, row: &Row, wide: bool, today: NaiveDate) -> Result<Value> {
     let id = s(row, "id");
     let mut v = entry(row, today);
     let rows = db::all(
@@ -827,7 +828,11 @@ fn view(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value>
              JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
              WHERE (l.src = ?1 OR l.dst = ?1) AND l.retired_at IS NULL AND {} \
              ORDER BY l.created_at",
-            readable("e", 2)
+            if wide {
+                readable("e", 2)
+            } else {
+                visible("e", 2)
+            }
         ),
         params![id, user],
     )?;
@@ -887,7 +892,7 @@ fn check_memories(c: &Connection, user: i64, from: &str, b: &Body) -> Result<()>
     Ok(())
 }
 
-/// 계층 기억(`from`)이 가리킬 수 없는 기억(`to`)인지. 팀 기억은 그 팀 밖에 새지 않게 같은 팀에서만 가리키고,
+/// 계층 기억(`from`)이 가리킬 수 없는 기억(`to`)인지. 팀 기억은 그 팀의 구성원이 함께 쓰므로 같은 팀에서만 가리키고,
 /// 팀 기억은 구성원이 함께 읽으므로 개인 기억을 가리키지 않는다
 fn crosses(from: &str, to: &str) -> bool {
     match from {
@@ -921,6 +926,17 @@ fn personal_free(args: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 계층 기억의 이력에 남는 이유에 개인정보가 없는지
+fn layer_reason(row: &Row, reason: Option<&str>) -> Result<()> {
+    if layer(row) == LAYER_PERSONAL {
+        return Ok(());
+    }
+    match reason.and_then(secret::find_personal) {
+        Some(what) => Err(bad(secret::personal_refusal("reason", what))),
+        None => Ok(()),
+    }
 }
 
 /// 지켜야 하는 규칙은 사용자가 확인한 것만 둔다
@@ -1075,7 +1091,8 @@ fn must_note(c: &Connection, user: i64, row: &Row) -> Result<Option<String>> {
     }
     let id = s(row, "id");
     let rows = entries_of_user(c, user)?;
-    let links = links_of_user(c, user)?;
+    // 범위(applies_to)는 속하지 않은 팀의 프로젝트로 둔 것까지 본다. 세는 must 는 보이는 기억만
+    let links = links_read(c, user)?;
     let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
     let scoped: Vec<&str> = links
         .iter()
@@ -1261,7 +1278,7 @@ fn propose_write(
                 return Err(Error::Changed(
                     "그사이 바뀌었어요. 아무것도 제안하지 않았어요. 지금 내용(now)을 보고 지금 rev 로 다시 써 주세요"
                         .into(),
-                    view(c, who.user, r, today)?,
+                    view(c, who.user, r, false, today)?,
                 ));
             }
             Some(asked)
@@ -1657,7 +1674,7 @@ pub fn approve(
                             "제안한 뒤에 {id} 가 바뀌었어요(제안 때 rev {}, 지금 {now_rev}). 지금 내용(now)과 다시 견주고 지금 rev 로 승인해 주세요",
                             db::int(&p, "base_rev").unwrap_or(0)
                         ),
-                        view(c, user, &row, today)?,
+                        view(c, user, &row, false, today)?,
                     ));
                 }
                 args["rev"] = json!(now_rev);
@@ -2105,7 +2122,7 @@ pub fn screen_proposal(
 
 /// 화면이 그리는 기억 하나. 이력은 빼고 관계와 본문 블럭을 싣는다
 fn sheet(c: &Connection, user: i64, row: &Row, today: NaiveDate) -> Result<Value> {
-    let mut v = view(c, user, row, today)?;
+    let mut v = view(c, user, row, false, today)?;
     if let Some(m) = v.as_object_mut() {
         m.remove("history");
     }
@@ -2459,7 +2476,7 @@ fn update(
         return Err(Error::Changed(
             "그사이 바뀌었어요. 아무것도 저장하지 않았어요. 지금 내용(now)을 보고 지금 rev 로 다시 써 주세요"
                 .into(),
-            view(c, who.user, &row, today)?,
+            view(c, who.user, &row, false, today)?,
         ));
     }
     let kind = s(&row, "kind").to_string();
@@ -2658,6 +2675,7 @@ fn add_link(
         return Err(bad(format!("{} 를 자기 자신과 이을 수 없어요", sp.src)));
     }
     let a = need_write(c, who.user, &sp.src, LINK_FROM)?;
+    layer_reason(&a, reason)?;
     // 개인 기억에서는 속하지 않은 팀의 기억도 참고로 잇는다. 계층 기억에서는 crosses 가 막는다
     let b = need_read(c, who.user, &sp.dst)?;
     if crosses(layer(&a), layer(&b)) {
@@ -2739,7 +2757,10 @@ pub fn link(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<
         }
     }
     for (i, sp) in close.iter().enumerate() {
-        need_write(&tx, who.user, &sp.src, LINK_FROM)?;
+        layer_reason(
+            &need_write(&tx, who.user, &sp.src, LINK_FROM)?,
+            reason.as_deref(),
+        )?;
         need_read(&tx, who.user, &sp.dst)?;
         let n = db::run(
             &tx,
@@ -2844,6 +2865,7 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
     };
     let seen = need_member(c, who.user, &id)?;
+    layer_reason(&seen, reason.as_deref())?;
     if owner_of(&seen) != who.user {
         return propose_retire(c, who, &seen, args);
     }
@@ -2883,6 +2905,7 @@ pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
     let seen = need_member(c, who.user, &id)?;
+    layer_reason(&seen, reason.as_deref())?;
     if owner_of(&seen) != who.user && layer(&seen) != LAYER_PERSONAL {
         return propose_extend(c, who, &seen, args, today);
     }
@@ -3629,7 +3652,7 @@ pub fn screen_entry(
     let Some(row) = entry_row(c, user, id)? else {
         return Ok(None);
     };
-    let mut v = view(c, user, &row, today)?;
+    let mut v = view(c, user, &row, false, today)?;
     if let Some(m) = v.as_object_mut() {
         m.remove("history");
     }
@@ -3957,7 +3980,9 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
     let rows = entries_of_user(c, who.user)?;
     let links = links_of_user(c, who.user)?;
     let by_id: HashMap<&str, &Row> = rows.iter().map(|r| (s(r, "id"), r)).collect();
-    let scoped: HashSet<&str> = links
+    // 속하지 않은 팀의 프로젝트에 범위를 둔 개인 규칙도 전역 규칙이 아니다(그 프로젝트는 싣지 않으므로 빠진다)
+    let read_links = links_read(c, who.user)?;
+    let scoped: HashSet<&str> = read_links
         .iter()
         .filter(|l| l.rel == "applies_to")
         .map(|l| l.src.as_str())
