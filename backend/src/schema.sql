@@ -297,3 +297,13 @@ CREATE TABLE IF NOT EXISTS pv_dirs (
   at      TEXT NOT NULL,                -- 한국 시각
   PRIMARY KEY (user_id, dir)
 );
+
+-- Pensieve 뜻 찾기 벡터. 기억에서 다시 만들 수 있어 백업하지 않는다. rev 가 기억과 다르면 다시 보고 글(hash)이 바뀌었을 때만 새로 만든다
+CREATE TABLE IF NOT EXISTS pv_vecs (
+  entry_id TEXT NOT NULL REFERENCES pv_entries(id) ON DELETE CASCADE,
+  model    TEXT NOT NULL,
+  rev      INTEGER NOT NULL,
+  hash     TEXT NOT NULL,
+  vec      BLOB NOT NULL,                 -- f32 리틀 엔디언, 길이 1
+  PRIMARY KEY (entry_id, model)
+);

@@ -400,8 +400,13 @@ fn reading(
 
 pub fn search(key: &Key, args: &Value) -> Out {
     let fields = ["query", "kind", "area", "key", "project", "status"];
+    // 질의 벡터는 DB 연결을 잡기 전에 만든다
+    let qvec = args
+        .get("query")
+        .and_then(Value::as_str)
+        .and_then(crate::pensieve::embed::query);
     reading(key, "pensieve_search", args, &fields, |c, who, today| {
-        store::search(c, who, args, today)
+        store::search_with(c, who, args, today, qvec.as_deref())
     })
 }
 
@@ -464,8 +469,14 @@ const WRITE_LISTS: &[&str] = &[
 
 pub fn write(key: &Key, args: &Value) -> Out {
     let args = unquoted(args, WRITE_LISTS);
+    // 새 기억의 벡터는 DB 연결을 잡기 전에 만든다
+    let pvec = if args.get("id").is_none_or(Value::is_null) {
+        crate::pensieve::embed::passage_of(&args)
+    } else {
+        None
+    };
     with(key, "pensieve_write", |c, who, today| {
-        store::write(c, who, &args, today)
+        store::write_with(c, who, &args, today, pvec.as_deref())
     })
 }
 

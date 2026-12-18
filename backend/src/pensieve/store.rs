@@ -28,6 +28,9 @@ const SEARCH_MAX: u64 = 100;
 const HISTORY_SHOWN: i64 = 5;
 const CURSOR_LEN: usize = 300;
 const SIMILAR_MAX: usize = 5;
+/// similar 에 뜻으로만 더하는 하한과 개수. e5-small 에서 실제 기억 쌍의 0.90 이상은 같은 주제였다
+const SIMILAR_MEANING: f32 = 0.90;
+const SIMILAR_MEANING_MAX: usize = 2;
 /// 시작 묶음에서 범위별 몫의 합(잘림 안내 줄 자리 포함). 매 호출 다시 읽히므로 작게 둔다
 pub const START_MAX: usize = 9000;
 /// 시작 묶음 글의 글자 상한. 개인과 전체의 기본 규칙만 몫을 넘어 이 상한까지 싣는다.
@@ -1017,6 +1020,18 @@ fn json_text<T: serde::Serialize>(v: &T) -> String {
 
 /// 새로 쓰기(`id` 없음) 또는 고치기(`id` 와 `rev`). 받은 칸만 바뀐다
 pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    write_with(c, who, args, today, None)
+}
+
+/// 쓰기. `pvec` 는 DB 연결을 잡기 전에 만든 새 기억의 벡터(embed::passage_of)이고, 있으면 similar 에
+/// 뜻으로 가까운 기억을 더한다
+pub fn write_with(
+    c: &Connection,
+    who: Who,
+    args: &Value,
+    today: NaiveDate,
+    pvec: Option<&[f32]>,
+) -> Result<Value> {
     let (args, want) = layer_arg(c, who.user, args)?;
     let (args, promote) = promote_arg(&args)?;
     let args = &args;
@@ -1087,7 +1102,7 @@ pub fn write(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     }
     if done.created {
         let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
-        let near = similar(c, who.user, &row, &scope, None, today)?;
+        let near = similar(c, who.user, &row, &scope, None, today, pvec)?;
         if !near.is_empty() {
             out["similar"] = json!(near);
             out["similar_note"] = json!(
@@ -1444,7 +1459,7 @@ fn propose_write(
         Ok(done) if done.created => {
             let r = need_own(&tx, owner, &done.id)?;
             let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
-            similar(&tx, owner, &r, &scope, Some(to), today)?
+            similar(&tx, owner, &r, &scope, Some(to), today, None)?
         }
         _ => vec![],
     };
@@ -2370,7 +2385,7 @@ fn tried(
             // (오너의 개인 기억과 다른 팀 기억은 남에게 보이지 않게 뺀다)
             let near = if done.created {
                 let scope: Vec<&str> = done.scope.iter().map(String::as_str).collect();
-                similar(&tx, layer_owner, &r, &scope, Some(to), today)?
+                similar(&tx, layer_owner, &r, &scope, Some(to), today, None)?
             } else {
                 vec![]
             };
@@ -2484,6 +2499,7 @@ fn similar(
     scope: &[&str],
     within: Option<&str>,
     today: NaiveDate,
+    pvec: Option<&[f32]>,
 ) -> Result<Vec<Value>> {
     let id = s(row, "id");
     let kind = s(row, "kind");
@@ -2505,7 +2521,17 @@ fn similar(
     let mut hits = vec![];
     let mut pool = 0usize;
     let mut df = vec![0usize; words.len()];
-    for r in current_entries(c, user)? {
+    let rows = current_entries(c, user)?;
+    let vecs = match (pvec, super::embed::ready()) {
+        (Some(_), Some(model)) => {
+            let ids: HashSet<&str> = rows.iter().map(|r| s(r, "id")).collect();
+            super::embed::vectors(c, model, &ids)
+        }
+        _ => HashMap::new(),
+    };
+    // 낱말로는 고르지 않았지만 뜻이 아주 가까운 것
+    let mut close: Vec<(f32, Value)> = vec![];
+    for r in rows {
         let rid = s(&r, "id");
         if rid == id
             || s(&r, "kind") != kind
@@ -2536,6 +2562,11 @@ fn similar(
         pool += 1;
         if common >= 2 || (together && common >= 1) || shared >= 3 {
             hits.push((parts, together, brief(&r, today)));
+        } else if let (Some(q), Some(v)) = (pvec, vecs.get(rid)) {
+            let sim = super::embed::dot(q, v);
+            if sim >= SIMILAR_MEANING {
+                close.push((sim, brief(&r, today)));
+            }
         }
     }
     // 찾기와 같은 점수: 맞은 칸의 점수에 낱말의 드문 정도를 곱한다(제목과 keys 만 본다)
@@ -2555,7 +2586,16 @@ fn similar(
         })
         .collect();
     scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(b.1.cmp(&a.1)));
-    Ok(scored.into_iter().take(SIMILAR_MAX).map(|h| h.2).collect())
+    let mut out: Vec<Value> = scored.into_iter().take(SIMILAR_MAX).map(|h| h.2).collect();
+    close.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, mut v) in close.into_iter().take(SIMILAR_MEANING_MAX) {
+        if out.len() >= SIMILAR_MAX {
+            break;
+        }
+        v[MEANING] = json!(true);
+        out.push(v);
+    }
+    Ok(out)
 }
 
 fn create(
@@ -3200,6 +3240,18 @@ fn opt_str<'a>(args: &'a Value, key: &str, list: &[&str]) -> Result<Option<&'a s
 
 /// 거르기와 낱말 찾기. 낱말이 없으면 거르기만 한다
 pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
+    search_with(c, who, args, today, None)
+}
+
+/// 찾기. `qvec` 는 DB 연결을 잡기 전에 만든 질의 벡터(embed::query)이고, 있으면 6번째부터 뜻으로 가까운
+/// 기억을 섞는다
+pub fn search_with(
+    c: &Connection,
+    who: Who,
+    args: &Value,
+    today: NaiveDate,
+    qvec: Option<&[f32]>,
+) -> Result<Value> {
     let f = Filter {
         query: opt_str(args, "query", &[])?.unwrap_or(""),
         kind: opt_str(args, "kind", &super::KINDS)?,
@@ -3215,9 +3267,13 @@ pub fn search(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         .and_then(Value::as_u64)
         .unwrap_or(SEARCH_LIMIT)
         .clamp(1, SEARCH_MAX) as usize;
-    let hits = found(c, who.user, &f, true, today)?;
-    let total = hits.len();
-    let full = hits.iter().filter(|h| h.get("matched").is_none()).count();
+    let hits = found(c, who.user, &f, true, today, qvec)?;
+    // 뜻으로만 가까운 것은 맞은 수에 세지 않는다
+    let total = hits.iter().filter(|h| h.get(MEANING).is_none()).count();
+    let full = hits
+        .iter()
+        .filter(|h| h.get("matched").is_none() && h.get(MEANING).is_none())
+        .count();
     let results: Vec<Value> = hits.into_iter().take(limit).collect();
     let others = results.iter().any(|r| r[OTHER_TEAM] == true);
     let mut out = json!({ "results": results, "total": total, "all_words": full });
@@ -3251,6 +3307,7 @@ fn found(
     f: &Filter,
     wide: bool,
     today: NaiveDate,
+    qvec: Option<&[f32]>,
 ) -> Result<Vec<Value>> {
     let near: Option<HashSet<String>> = match f.project {
         None => None,
@@ -3293,32 +3350,44 @@ fn found(
     let mut pool = 0usize;
     let mut hits: Vec<Hit> = vec![];
     let rows = entries_found(c, user, wide, f.which == "current")?;
-    for row in rows {
-        let st = status(&row, today);
+    // 뜻 찾기: 거른 기억 가운데 질의 벡터와 가까운 것
+    let vecs = match (qvec, super::embed::ready()) {
+        (Some(_), Some(model)) if !words.is_empty() && mode != Rank::Plain => {
+            let ids: HashSet<&str> = rows.iter().map(|r| s(r, "id")).collect();
+            super::embed::vectors(c, model, &ids)
+        }
+        _ => HashMap::new(),
+    };
+    let mut sem: Vec<(f32, usize)> = vec![];
+    for (ri, row) in rows.iter().enumerate() {
+        let st = status(row, today);
         let keep = match f.which {
             "current" => in_use(st),
             "overdue" => st == super::OVERDUE || st == EXPIRED,
             "retired" => st == RETIRED || st == SUPERSEDED,
             _ => true,
         };
-        let k = s(&row, "kind");
+        let k = s(row, "kind");
         if !keep
             || f.kind.is_some_and(|x| x != k)
             || (f.kind.is_none() && !f.chores && k == "chore")
             || f.area
-                .is_some_and(|a| !strings(&row, "areas").iter().any(|x| x == a))
+                .is_some_and(|a| !strings(row, "areas").iter().any(|x| x == a))
             || f.key.is_some_and(|t| {
                 let t = squash(t);
-                !strings(&row, "keys").iter().any(|x| squash(x) == t)
+                !strings(row, "keys").iter().any(|x| squash(x) == t)
             })
-            || near.as_ref().is_some_and(|n| !n.contains(s(&row, "id")))
+            || near.as_ref().is_some_and(|n| !n.contains(s(row, "id")))
         {
             continue;
         }
         pool += 1;
-        let title = squash(s(&row, "title"));
-        let keys: Vec<Vec<char>> = strings(&row, "keys").iter().map(|k| squash(k)).collect();
-        let (folded, text) = search_text(&row);
+        if let (Some(q), Some(v)) = (qvec, vecs.get(s(row, "id"))) {
+            sem.push((super::embed::dot(q, v), ri));
+        }
+        let title = squash(s(row, "title"));
+        let keys: Vec<Vec<char>> = strings(row, "keys").iter().map(|k| squash(k)).collect();
+        let (folded, text) = search_text(row);
         let mut parts = vec![];
         for (w, st) in words.iter().zip(&stems) {
             let p = parts_of(w, &keys, &title, &folded);
@@ -3348,7 +3417,7 @@ fn found(
                     .and_then(|x| find(&folded, x))
             })
         });
-        let mut v = summary(&row, today);
+        let mut v = summary(row, today);
         if let Some(at) = at {
             let chars: Vec<char> = text.chars().collect();
             v["snippet"] = json!(snippet(&chars, at));
@@ -3362,13 +3431,13 @@ fn found(
         // 기한 지남은 기한을 챙기는 오너에게만 뒤로 보내고(구성원에게는 유효와 같은 자리), 만료는 모두에게 뒤로
         let rank = match st {
             VALID => 0,
-            super::OVERDUE if owner_of(&row) == user => 1,
+            super::OVERDUE if owner_of(row) == user => 1,
             super::OVERDUE => 0,
             EXPIRED => 2,
             _ => 3,
         };
         // 같은 점수와 상태 안에서 속하지 않은 팀의 기억은 소속 기억 뒤로
-        let other = other_team(&row);
+        let other = other_team(row);
         hits.push(Hit {
             plain_n: plain.iter().filter(|n| **n > 0).count(),
             plain: plain.iter().sum(),
@@ -3377,6 +3446,7 @@ fn found(
             weight: 0.0,
             rank,
             other,
+            ri,
             v,
         });
     }
@@ -3424,10 +3494,62 @@ fn found(
     });
     idx.extend(rest);
     let mut slots: Vec<Option<Hit>> = hits.into_iter().map(Some).collect();
-    Ok(idx
+    let lex: Vec<(usize, Value)> = idx
         .into_iter()
-        .filter_map(|i| slots[i].take().map(|h| h.v))
-        .collect())
+        .filter_map(|i| slots[i].take().map(|h| (h.ri, h.v)))
+        .collect();
+    if sem.is_empty() {
+        return Ok(lex.into_iter().map(|x| x.1).collect());
+    }
+    sem.sort_by(|a, b| b.0.total_cmp(&a.0));
+    sem.truncate(RRF_DEPTH);
+    Ok(blend(lex, &sem, &rows, today))
+}
+
+/// 뜻으로만 가까운 결과의 표시
+const MEANING: &str = "meaning";
+/// 낱말 순서와 뜻 순서에서 각각 이만큼까지 합친다
+const RRF_DEPTH: usize = 50;
+const RRF_K: f64 = 60.0;
+
+/// 앞 FIXED_TOP 개는 낱말 순서 그대로 두고, 그 뒤는 낱말 순서와 뜻 순서를 RRF 로 합친다.
+/// 낱말이 하나도 맞지 않은 것은 `meaning` 을 단다
+fn blend(
+    lex: Vec<(usize, Value)>,
+    sem: &[(f32, usize)],
+    rows: &[Row],
+    today: NaiveDate,
+) -> Vec<Value> {
+    let vrank: HashMap<usize, usize> = sem.iter().enumerate().map(|(i, x)| (x.1, i + 1)).collect();
+    let rrf = |r: usize| 1.0 / (RRF_K + r as f64);
+    let in_lex: HashSet<usize> = lex.iter().map(|x| x.0).collect();
+    let mut out = vec![];
+    // (점수, 낱말 자리, 뜻 자리, 값)
+    let mut rest: Vec<(f64, usize, usize, Value)> = vec![];
+    for (i, (ri, v)) in lex.into_iter().enumerate() {
+        if i < FIXED_TOP {
+            out.push(v);
+            continue;
+        }
+        let lr = i + 1;
+        let vr = vrank.get(&ri).copied().unwrap_or(usize::MAX);
+        let mut score = if lr <= RRF_DEPTH { rrf(lr) } else { 0.0 };
+        if vr != usize::MAX {
+            score += rrf(vr);
+        }
+        rest.push((score, lr, vr, v));
+    }
+    for (vr, (_, ri)) in sem.iter().enumerate() {
+        if in_lex.contains(ri) {
+            continue;
+        }
+        let mut v = summary(&rows[*ri], today);
+        v[MEANING] = json!(true);
+        rest.push((rrf(vr + 1), usize::MAX, vr + 1, v));
+    }
+    rest.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    out.extend(rest.into_iter().map(|x| x.3));
+    out
 }
 
 /// 하나도 맞지 않았을 때 낱말과 글자 두 개씩 묶음이 가장 많이 겹치는 지금 기억의 keys
@@ -3500,6 +3622,8 @@ struct Hit {
     rank: u8,
     /// 속하지 않은 팀의 기억
     other: bool,
+    /// 거른 줄의 자리
+    ri: usize,
     v: Value,
 }
 
@@ -3778,7 +3902,7 @@ pub fn screen_list(
         which,
         chores: true,
     };
-    let results = found(c, user, &f, false, today)?;
+    let results = found(c, user, &f, false, today, None)?;
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
     let rows = entries_of_user(c, user)?;
@@ -5181,4 +5305,36 @@ fn history_line(mut h: Row) -> Value {
         .unwrap_or(Value::Null);
     h.insert("before".into(), b);
     Value::Object(h)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(id: &str) -> Row {
+        let v = json!({"id": id, "kind": "rule", "title": id, "status": "valid", "review_due": "2099-01-01",
+            "areas": "[]", "keys": "[]", "basis": "ai", "updated_at": "2026-12-18T00:00:00", "props": "{}", "layer": "personal"});
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn blend_keeps_top_and_marks_meaning() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 18).unwrap();
+        let rows: Vec<Row> = (0..10).map(|i| row(&format!("m_{i}"))).collect();
+        // 낱말로 맞은 것 0..7, 뜻 순서는 9, 8, 6, 0
+        let lex: Vec<(usize, Value)> = (0..7)
+            .map(|i| (i, json!({"id": format!("m_{i}")})))
+            .collect();
+        let sem = [(0.9, 9), (0.8, 8), (0.7, 6), (0.6, 0)];
+        let out = blend(lex, &sem, &rows, today);
+        let ids: Vec<&str> = out.iter().map(|v| v["id"].as_str().unwrap()).collect();
+        assert_eq!(&ids[..5], &["m_0", "m_1", "m_2", "m_3", "m_4"]);
+        // 낱말과 뜻 둘 다 맞은 m_6 이 먼저, 뜻으로만 맞은 것은 표시
+        assert_eq!(ids[5], "m_6");
+        assert_eq!(ids.len(), 9);
+        for v in &out {
+            let only = matches!(v["id"].as_str(), Some("m_8" | "m_9"));
+            assert_eq!(v.get(MEANING).is_some(), only, "{v}");
+        }
+    }
 }

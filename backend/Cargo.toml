@@ -39,6 +39,10 @@ p256 = { version = "0.14.0", features = ["ecdh", "ecdsa"] }
 aes-gcm = "0.11.1"
 hkdf = "0.13.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+# Pensieve 뜻 찾기. ONNX Runtime 은 이미지의 공식 라이브러리를 실행 때 읽는다
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-31"] }
+spm_precompiled = "0.1.4"
+unicode-segmentation = "1.12"
 
 [dev-dependencies]
 tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }

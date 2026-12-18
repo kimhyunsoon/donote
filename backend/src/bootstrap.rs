@@ -54,6 +54,7 @@ pub async fn app() -> db::Result<App> {
             tracing::info!("pensieve 전체 계층: {seeded}");
         }
     }
+    crate::pensieve::embed::start();
     session::init_store()?;
     files::measure_all()?;
     store::open().map_err(|e| db::DbError::msg(e.to_string()))?;
