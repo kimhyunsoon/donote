@@ -403,7 +403,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_due",
                 "기한 지난 기억",
-                "검토 기한이 지난 유효한 기억. within_days 를 주면 그 날수 안에 기한이 닿는 것까지. 근거로 쓰기 전에 사용자에게 아직 맞는지 묻는다.",
+                "검토 기한이 지난 유효한 기억. within_days 를 주면 그 날수 안에 기한이 닿는 것까지. confirm 이 ai 인 것(사실)은 묻지 않고 코드, 설정, 문서로 확인하고, author 인 것(사용자가 정한 선호 규칙)은 쓴 계정에게 묶어 한 번 묻는다.",
                 json!({ "within_days": { "type": "integer", "minimum": 0, "maximum": 365 } }),
                 true,
             )
@@ -519,7 +519,7 @@ const TOOLS: &[Tool] = &[
             spec(
                 "pensieve_extend",
                 "기한 늘리기",
-                "사용자가 아직 맞다고 한 기억의 검토 기한을 늘린다. review_due 를 적지 않으면 오늘부터 종류별 기본 날수.",
+                "아직 맞다고 확인한 기억의 검토 기한을 늘린다. 사실은 AI 가 확인한 곳을, 선호 규칙은 사용자가 맞다고 한 것을 reason 에 적는다. 주인이 아닌 계층 기억은 연장 제안이 된다. review_due 를 적지 않으면 오늘부터 종류별 기본 날수.",
                 json!({
                     "id": { "type": "string", "description": MEMORY, "x-required": true },
                     "review_due": { "type": "string", "description": "YYYY-MM-DD" },

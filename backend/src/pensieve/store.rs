@@ -3131,7 +3131,7 @@ pub fn screen_retire(
     retire(c, who, &json!({ "id": id, "reason": SCREEN_RETIRE }), today).map(Some)
 }
 
-/// 기한 늘리기. 사용자가 아직 맞다고 했을 때
+/// 기한 늘리기. 사실은 AI 가 확인했을 때, 선호 규칙은 사용자가 맞다고 했을 때
 /// 오너가 아닌 계정이 계층 기억에 부르면 연장 제안이 된다
 pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
