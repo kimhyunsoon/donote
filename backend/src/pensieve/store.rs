@@ -3382,7 +3382,10 @@ fn found(
             continue;
         }
         pool += 1;
-        if let (Some(q), Some(v)) = (qvec, vecs.get(s(row, "id"))) {
+        // 만료된 기억은 뜻으로는 올리지 않는다(낱말로 맞으면 지금처럼 뒤에 둔다)
+        if let (Some(q), Some(v)) = (qvec, vecs.get(s(row, "id")))
+            && st != EXPIRED
+        {
             sem.push((super::embed::dot(q, v), ri));
         }
         let title = squash(s(row, "title"));

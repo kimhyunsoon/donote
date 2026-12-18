@@ -344,5 +344,22 @@ async fn pensieve_embed() {
             .is_some_and(|l| l.iter().any(|x| x["id"] == target.as_str())),
         "{v}"
     );
+
+    // 만료된 기억(기한 지난 사실)은 뜻으로만 가까워도 넣지 않는다
+    db::conn()
+        .execute(
+            "UPDATE pv_entries SET basis = 'ai', review_due = '2026-01-01' WHERE id = ?1",
+            [&target],
+        )
+        .unwrap();
+    let v = search(boss, "프로덕션 머신 수정 오케이");
+    assert!(
+        v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|x| x["id"] != target.as_str()),
+        "{v}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
