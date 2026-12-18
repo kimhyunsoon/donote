@@ -38,7 +38,7 @@
 | `applies_to` | rule, case, chore -> project. 그 프로젝트에만 해당 |
 | `proposes` | chore -> rule. 재발 방지 규칙 |
 | `supersedes` | 새 것 -> 옛 것(같은 종류). `pensieve_retire` 의 `superseded_by` 로만 |
-| `related` | rule, case, chore 사이 |
+| `related` | rule, case, chore 사이. 다른 기억이지만 함께 봐야 틀리게 쓰지 않는 것(예외, 함께 지킬 것, 같은 일의 사례). props `{"note": "예외: 회사 저장소는 회사 계정"}` 처럼 이 관계의 뜻을 한 줄로 적는다. get 의 links 에 제목, 첫 줄과 함께 보인다 |
 
 관계 하나는 `{"rel", "from", "to", "props"}` 다. `pensieve_write` 에서는 from 이나 to 를 비우면 지금 쓰는 기억이다(예: 할 일을 쓰며 `{"rel":"found_in","to":"m_project"}`).
 
@@ -65,7 +65,7 @@
 - 팀 기억을 전체로 올려도 다른 팀의 같은 기억은 그대로다. 자기 팀 기억과 같은 뜻의 전체 기억을 보면 그 팀 기억의 내리기를 제안한다.
 
 ## 도구(쓰기)
-- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, keys, sources)과 body 는 적으면 통째로 바뀐다. 출처나 찾기 낱말만 더할 때는 `add_sources`, `add_keys` 로 지금 목록 뒤에 붙인다(먼저 읽지 않아도 되고, rev 는 찾기 결과의 것을 쓴다). 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다. 낱말은 다르지만 뜻이 아주 가까워 더한 것에는 `meaning` 이 붙는다. `scope_note` 가 오면 적용 범위가 다른 사용자 규칙이 있다는 뜻이다.
+- `pensieve_write` 는 새로 쓰기(id 없이) 또는 고치기(id 와 rev). 고칠 때는 적은 칸만 바뀐다. 목록 칸(areas, keys, sources)과 body 는 적으면 통째로 바뀐다. 출처나 찾기 낱말만 더할 때는 `add_sources`, `add_keys` 로 지금 목록 뒤에 붙인다(먼저 읽지 않아도 되고, rev 는 찾기 결과의 것을 쓴다). 쓰기 전에 같은 주제가 있는지 찾고, 있으면 고치거나 대체한다. 새로 쓴 결과에 `similar` 가 오면 같은 주제인지 보고 같으면 하나로 합친다. 다른 기억이지만 함께 봐야 하면(예외, 함께 지킬 것) related 로 잇고 note 를 적는다. 낱말은 다르지만 뜻이 아주 가까워 더한 것에는 `meaning` 이 붙는다. `scope_note` 가 오면 적용 범위가 다른 사용자 규칙이 있다는 뜻이다.
 - `pensieve_retire` 는 내리기, `superseded_by` 를 적으면 대체. 이유가 필요하다.
 - `pensieve_extend` 는 아직 맞다고 확인했을 때 기한을 늘린다. 사실은 AI 가 코드, 설정, 문서로 확인하고 reason 에 확인한 곳을 적는다. 선호 규칙은 사용자가 맞다고 했을 때만.
 - `pensieve_forget` 은 이미 내린 기억 하나를 이력의 옛 내용까지 지운다. 비밀값이 들어갔을 때처럼 사용자가 지우라고 했을 때만 쓴다.

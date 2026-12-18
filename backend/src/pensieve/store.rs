@@ -859,6 +859,12 @@ fn view(c: &Connection, user: i64, row: &Row, wide: bool, today: NaiveDate) -> R
         .iter()
         .map(|r| {
             let mut b = brief(r, today);
+            if wide {
+                let first = first_line(r);
+                if !first.is_empty() {
+                    b["first"] = json!(first);
+                }
+            }
             b["rel"] = json!(s(r, "rel"));
             b["dir"] = json!(if s(r, "src") == id { "out" } else { "in" });
             let props = serde_json::from_str::<Value>(db::text(r, "link_props").unwrap_or("{}"))
@@ -1106,7 +1112,7 @@ pub fn write_with(
         if !near.is_empty() {
             out["similar"] = json!(near);
             out["similar_note"] = json!(
-                "같은 주제일 수 있는 기억이에요. 같은 뜻이면 하나로 합치고(고치거나 superseded_by 로 대체), 다르면 그대로 두세요"
+                "같은 주제일 수 있는 기억이에요. 같은 뜻이면 하나로 합치고(고치거나 superseded_by 로 대체), 다르지만 함께 봐야 하면(예외, 함께 지킬 것) related 로 잇고 props.note 에 뜻을 한 줄로 적고, 상관없으면 그대로 두세요"
             );
             let shared: Vec<&str> = near
                 .iter()
@@ -2897,6 +2903,11 @@ fn add_link(
     }
     let a = need_write(c, who.user, &sp.src, LINK_FROM)?;
     layer_reason(&a, reason)?;
+    if layer(&a) != LAYER_PERSONAL
+        && let Some(what) = sp.props.get("note").and_then(secret::scan_personal)
+    {
+        return Err(bad(secret::personal_refusal("관계의 note", what)));
+    }
     // 개인 기억에서는 속하지 않은 팀의 기억도 참고로 잇는다. 계층 기억에서는 crosses 가 막는다
     let b = need_read(c, who.user, &sp.dst)?;
     if crosses(layer(&a), layer(&b)) {
@@ -3274,8 +3285,28 @@ pub fn search_with(
         .iter()
         .filter(|h| h.get("matched").is_none() && h.get(MEANING).is_none())
         .count();
-    let results: Vec<Value> = hits.into_iter().take(limit).collect();
-    let others = results.iter().any(|r| r[OTHER_TEAM] == true);
+    let mut results: Vec<Value> = hits.into_iter().take(limit).collect();
+    // 덧붙이기는 켤 때만 하고, 결과를 돕는 것이라 실패하면 빼고 결과는 그대로 준다
+    if std::env::var("PENSIEVE_SEE").as_deref() == Ok("on")
+        && let Err(e) = see_related(c, who.user, &mut results, today)
+    {
+        let why = match e {
+            Error::Db(d) => format!("{d:?}"),
+            Error::Bad(m) | Error::Changed(m, _) => m,
+        };
+        tracing::warn!("Pensieve see 를 붙이지 못함: {why}");
+        for r in &mut results {
+            if let Some(m) = r.as_object_mut() {
+                m.remove(SEE);
+            }
+        }
+    }
+    let others = results.iter().any(|r| {
+        r[OTHER_TEAM] == true
+            || r[SEE]
+                .as_array()
+                .is_some_and(|v| v.iter().any(|x| x[OTHER_TEAM] == true))
+    });
     let mut out = json!({ "results": results, "total": total, "all_words": full });
     if others {
         out["other_team_note"] = json!(OTHER_TEAM_NOTE);
@@ -3284,6 +3315,80 @@ pub fn search_with(
         out["near"] = json!(near_keys(c, who.user, f.query, today)?);
     }
     Ok(out)
+}
+
+/// 찾기 결과에 덧붙이는 관계의 칸
+const SEE: &str = "see";
+/// 앞에서 이만큼의 결과에 related 로 이어진 기억을 덧붙인다
+const SEE_TOP: usize = 3;
+/// 결과 하나에 덧붙이는 관계의 최대 수
+const SEE_MAX: usize = 3;
+
+/// 앞 SEE_TOP 개 결과마다 related 로 이어진 지금 기억(예외, 함께 지킬 것)을 제목과 첫 줄로 덧붙인다.
+/// 결과의 순서와 개수는 그대로이고, 이미 결과에 있거나 앞 결과에 덧붙인 기억은 빼며, 관계에 note 가 있는 것,
+/// must, 최근에 고친 것이 먼저다
+fn see_related(c: &Connection, user: i64, results: &mut [Value], today: NaiveDate) -> Result<()> {
+    let mut shown: HashSet<String> = results
+        .iter()
+        .filter_map(|r| r["id"].as_str().map(str::to_string))
+        .collect();
+    for r in results.iter_mut().take(SEE_TOP) {
+        let Some(id) = r["id"].as_str().map(str::to_string) else {
+            continue;
+        };
+        let rows = db::all(
+            c,
+            &format!(
+                "SELECT {E_ALL2}, l.props AS link_props FROM pv_links l \
+                 JOIN pv_entries e ON e.id = CASE WHEN l.src = ?1 THEN l.dst ELSE l.src END \
+                 WHERE (l.src = ?1 OR l.dst = ?1) AND l.rel = 'related' AND l.retired_at IS NULL AND {}",
+                readable("e", 2)
+            ),
+            params![id, user],
+        )?;
+        let mut picked: Vec<(bool, bool, String, Value)> = vec![];
+        for row in &rows {
+            let other = s(row, "id");
+            let st = status(row, today);
+            // 할 일은 찾기 기본에서 빠지므로 덧붙이지도 않는다
+            if shown.contains(other)
+                || !(st == VALID || st == super::OVERDUE)
+                || s(row, "kind") == "chore"
+            {
+                continue;
+            }
+            let note = serde_json::from_str::<Value>(db::text(row, "link_props").unwrap_or("{}"))
+                .ok()
+                .and_then(|p| p["note"].as_str().map(str::to_string));
+            let mut b = brief(row, today);
+            let first = first_line(row);
+            if !first.is_empty() {
+                b["first"] = json!(first);
+            }
+            if let Some(n) = &note {
+                b["note"] = json!(n);
+            }
+            picked.push((
+                note.is_some(),
+                subtype(row) == "must",
+                s(row, "updated_at").to_string(),
+                b,
+            ));
+        }
+        picked.sort_by(|a, b| (b.0, b.1, &b.2).cmp(&(a.0, a.1, &a.2)));
+        let see: Vec<Value> = picked
+            .into_iter()
+            .take(SEE_MAX)
+            .map(|x| {
+                shown.insert(x.3["id"].as_str().unwrap_or("").to_string());
+                x.3
+            })
+            .collect();
+        if !see.is_empty() {
+            r[SEE] = Value::Array(see);
+        }
+    }
+    Ok(())
 }
 
 struct Filter<'a> {

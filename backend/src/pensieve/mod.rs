@@ -117,7 +117,10 @@ pub const RELS: [(&str, &str); 7] = [
         "supersedes",
         "새 것 -> 옛 것(같은 종류). pensieve_retire 의 superseded_by 로만 만든다",
     ),
-    ("related", "rule, case, chore 사이. 같은 주제"),
+    (
+        "related",
+        "rule, case, chore 사이. 함께 봐야 할 것(예외, 함께 지킬 것)",
+    ),
 ];
 
 /// 관계의 양 끝(종류, 세부)이 허용 조합인지. 아니면 고칠 수 있는 문장
