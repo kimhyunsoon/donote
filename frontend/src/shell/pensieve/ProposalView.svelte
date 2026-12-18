@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, fieldLabel, scopeText } from '../../lib/pensieve';
+  import { PROPOSAL_STATUS_LABEL, fieldLabel, proposalLabel, scopeText } from '../../lib/pensieve';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
   import { toast } from '../../stores/toast.svelte';
@@ -21,6 +21,7 @@
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
   const heading = $derived(p?.after?.title ?? p?.current?.title ?? p?.entry?.title ?? '제목 없음');
   /** 승인하면 범위가 지금과 달라진다 */
+  const everyone = $derived(!p?.current_scope || p.current_scope.layer === 'all' ? '모든 계정' : `${p.current_scope.layer_name ?? p.current_scope.layer} 팀의 모든 계정`);
   const scopeMoves = $derived(!!p?.current_scope && !!p.after_scope && scopeText(p.current_scope) !== scopeText(p.after_scope));
 
   /** 반려 사유의 글자 수 상한. 서버의 이유 칸과 같다 */
@@ -68,7 +69,7 @@
   {#if p}
     <article in:fade>
       <p class="chips">
-        <span class="chip">{PROPOSAL_ACTION_LABEL[p.action]}</span>
+        <span class="chip">{proposalLabel(p)}</span>
         {#if p.status !== 'pending'}<span class="chip" class:no={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
       </p>
       <h1 class="disp">{heading}</h1>
@@ -99,13 +100,14 @@
 
       <h2 class="disp">적용 범위</h2>
       {#if p.action === 'retire'}
-        <p class="scope">승인하면 {p.current_scope && p.current_scope.layer !== 'all' ? '그 팀의 모든 계정' : '모든 계정'}에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
+        <p class="scope">승인하면 {everyone}에서 내려져요. AI 가 근거로 쓰지 않아요.</p>
       {:else if p.action === 'extend'}
-        <p class="scope">승인하면 {p.current_scope && p.current_scope.layer !== 'all' ? '그 팀의 모든 계정' : '모든 계정'}에 검토 기한이 늘어나요.</p>
+        <p class="scope">승인하면 {everyone}에 검토 기한이 늘어나요.</p>
       {:else if p.action === 'off'}
         <p class="scope">{p.by ?? '요청한'} 계정에서만 빠져요. 다른 계정에는 그대로 보여요.</p>
       {:else if p.after_scope}
         <p class="scope">{scopeText(p.after_scope)}</p>
+        {#if p.promote}<p class="scope">승격이에요. 승인하면 {p.by ?? '요청한'} 계정의 원본 기억은 내려지고 이 기억으로 옮겨져요.</p>{/if}
         {#if scopeMoves && p.current_scope}<p class="sub small">지금은 {scopeText(p.current_scope)}</p>{/if}
       {:else if p.current_scope}
         <p class="scope">{scopeText(p.current_scope)}</p>

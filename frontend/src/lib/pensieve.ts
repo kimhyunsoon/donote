@@ -161,6 +161,8 @@ export type ProposalAction = 'create' | 'update' | 'retire' | 'extend' | 'off';
 export type ProposalStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn';
 
 export const PROPOSAL_ACTION_LABEL: Record<ProposalAction, string> = { create: '덧붙이기', update: '고치기', retire: '내리기', extend: '기한 연장', off: '끄기' };
+/** 제안 종류 이름. 승격은 덧붙이기와 따로 부른다 */
+export const proposalLabel = (p: { action: ProposalAction; promote: boolean }): string => (p.promote ? '승격' : PROPOSAL_ACTION_LABEL[p.action]);
 export const PROPOSAL_STATUS_LABEL: Record<ProposalStatus, string> = { pending: '대기', approved: '승인됨', rejected: '반려', withdrawn: '철회됨' };
 
 /** 제안이 바꾸는 칸의 이름 */
@@ -190,6 +192,8 @@ export interface ProposalSummary {
   decided_at: string | null;
   /** 승인하거나 반려한 주인의 이름 */
   decided_by: string | null;
+  /** 아래 계층의 기억을 옮겨 오는 덧붙이기. 승인하면 원본이 내려진다 */
+  promote: boolean;
 }
 
 export interface ProposalList {

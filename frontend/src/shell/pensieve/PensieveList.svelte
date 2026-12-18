@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_ACTION_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, layerLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, layerLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
@@ -103,7 +103,7 @@
             <a href={href({ name: 'proposal', id: p.id })}>
               <span class="title">{p.title}</span>
               <span class="meta">
-                <span class="st">{PROPOSAL_ACTION_LABEL[p.action]}</span>
+                <span class="st">{proposalLabel(p)}</span>
                 {#if p.status !== 'pending'}<span class="st" class:no={p.status === 'rejected'}>{PROPOSAL_STATUS_LABEL[p.status]}</span>{/if}
                 {#if p.by}<span class="sub">{p.by}</span>{/if}
                 {#if p.status !== 'pending' && p.decided_by}<span class="sub">정한 계정 {p.decided_by}</span>{/if}

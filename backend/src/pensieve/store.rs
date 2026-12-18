@@ -2057,6 +2057,7 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
             "created_at": s(p, "created_at"),
             "decided_at": p.get("decided_at"),
             "decided_by": p.get("decided_name"),
+            "promote": payload.get(PROMOTE_FROM).is_some(),
         }));
     }
     let pending = list
@@ -2306,6 +2307,7 @@ pub fn screen_proposal(
         "now_rev": now_rev,
         "moved": open && action == "update" && base_rev != now_rev,
         // 연장 제안이 적은 기한. 없으면 승인한 날부터 기본 날수다
+        "promote": payload.get(PROMOTE_FROM).is_some(),
         "review_due": if action == ACTION_EXTEND { payload.get("review_due").cloned().unwrap_or(Value::Null) } else { Value::Null },
         "fields": fields,
         "current": current.as_ref().map(|x| &x.0),
