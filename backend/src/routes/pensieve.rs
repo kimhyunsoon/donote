@@ -1,4 +1,4 @@
-//! 화면에서 Pensieve 를 열람한다. 세션 오너의 기억과 전체 기억이 보인다. 기억의 글은 고치지 않고,
+//! 화면에서 Pensieve 를 열람한다. 세션 오너의 기억, 전체 기억, 팀 기억(속하지 않은 팀은 읽기만)이 보인다. 기억의 글은 고치지 않고,
 //! 자기 기억의 보관, 전체 기억 제안의 승인과 반려(오너), 철회(제안한 계정)만 한다
 use serde_json::{Value, json};
 
@@ -36,7 +36,7 @@ async fn run(
     })
 }
 
-/// `?q=낱말&kind=종류&layer=계층`. 계층은 all, personal, 팀 id. `due=1` 이면 기한 지난 것만, `retired=1` 이면 내린 것과 대체된 것만
+/// `?q=낱말&kind=종류&layer=계층`. 계층이 없으면 내 기억, every 면 속하지 않은 팀까지, 그 밖은 all, personal, 팀 id. `due=1` 이면 기한 지난 것만, `retired=1` 이면 내린 것과 대체된 것만
 async fn list(req: Req) -> HResult {
     let user = user(&req);
     let query = req.query_str("q").unwrap_or("").to_string();

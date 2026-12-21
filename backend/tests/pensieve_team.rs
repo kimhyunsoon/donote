@@ -120,8 +120,8 @@ fn valid(c: &rusqlite::Connection, id: &str) -> bool {
         .is_some_and(|r| db::text(&r, "status") == Some("valid"))
 }
 
-/// 시작 묶음, 떠올리기, 화면 목록과 하나 보기에 실리는지(속한 팀의 기억만). 모두 같아야 하고,
-/// 실리는 지금 기억은 찾기로도 읽힌다
+/// 시작 묶음, 떠올리기, 화면의 내 기억 목록에 실리는지(속한 팀의 기억만). 모두 같아야 하고,
+/// 실리는 지금 기억은 찾기로도 읽힌다. 화면의 하나 보기와 이력은 찾기처럼 속하지 않은 팀의 기억도 연다
 fn sees(user: i64, id: &str) -> bool {
     let c = db::conn();
     let found = ok(store::screen_list(
@@ -146,13 +146,13 @@ fn sees(user: i64, id: &str) -> bool {
     for (name, v) in [("시작 묶음", start), ("떠올리기", recall)] {
         assert_eq!(found, v, "화면 목록과 {name} 이 다르다: {user} {id}");
     }
-    // 내린 기억은 목록에서 빠져도 id 로는 화면에 열린다. 열리는지는 계층 소속으로만 정해진다
+    // 내린 기억은 목록에서 빠져도 id 로는 화면에 열린다. 열리는지는 읽을 수 있는지로만 정해진다
+    let opens = anyone_reads(&c, user, id);
     for (name, v) in [("화면 하나", entry), ("화면 이력", history)] {
-        if valid(&c, id) {
-            assert_eq!(found, v, "화면 목록과 {name} 이 다르다: {user} {id}");
-        } else {
-            assert_eq!(member_reads(&c, user, id), v, "{name}: {user} {id}");
-        }
+        assert_eq!(opens, v, "{name}: {user} {id}");
+    }
+    if valid(&c, id) {
+        assert!(!found || opens, "목록에 실리면 열린다: {user} {id}");
     }
     drop(c);
     if found {
@@ -174,6 +174,19 @@ fn member_reads(c: &rusqlite::Connection, user: i64, id: &str) -> bool {
     )
     .unwrap()
     .is_some()
+}
+
+/// 읽히는지: 소속으로 보이는 것과 남아 있는 팀의 기억
+fn anyone_reads(c: &rusqlite::Connection, user: i64, id: &str) -> bool {
+    member_reads(c, user, id)
+        || db::get(
+            c,
+            "SELECT 1 AS n FROM pv_entries e JOIN pv_layers l ON l.id = e.layer \
+             WHERE e.id = ? AND l.kind = 'team'",
+            params![id],
+        )
+        .unwrap()
+        .is_some()
 }
 
 fn notices(user: i64, pid: &str) -> usize {
@@ -666,9 +679,16 @@ fn other_team(boss: i64, amy: i64, dan: i64, dev_rule: &str, ops_rule: &str) {
         .unwrap_or_else(|| panic!("{got}"));
     assert_eq!(link["other_team"], true);
     assert!(got["other_team_note"].is_string(), "{got}");
-    // 화면 하나 보기는 보이는 기억만 관계로 보인다
+    // 화면 하나 보기도 속하지 않은 팀의 기억을 표시와 함께 관계로 보인다
     let screen = sure(store::screen_entry(&db::conn(), boss, &note, today())).unwrap();
-    assert!(!screen.to_string().contains(dev_rule), "{screen}");
+    assert!(
+        screen["links"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l["id"] == dev_rule && l["other_team"] == true),
+        "{screen}"
+    );
     let add = json!({ "add": [{ "from": note, "rel": "related", "to": ops_rule }] });
     assert_eq!(
         ok(store::link(&db::conn(), who(boss), &add, today()))["added"],
@@ -973,11 +993,34 @@ fn screen_layers() {
     );
     assert!(!ids(&v).is_empty());
 
-    // 기억 없는 팀은 비어 있고, 속하지 않은 팀은 없는 팀과 결과가 같다
+    // 기억 없는 팀은 비어 있고, 속하지 않은 팀은 고르면 읽기로 보인다
     let v = list(eve, Some("doc"), "current");
     assert!(ids(&v).is_empty());
     assert_eq!(v["stored"], 0);
     let v = list(eve, Some("far"), "current");
-    assert_eq!(v, list(eve, Some("nope"), "current"));
-    assert_eq!(v["stored"], 0);
+    assert_eq!(ids(&v), sorted(&[&far]), "{v}");
+    assert_eq!(v["results"][0]["other_team"], true, "{v}");
+    assert_eq!(v["stored"], 1, "{v}");
+    assert_eq!(list(eve, Some("nope"), "current")["stored"], 0);
+    assert!(v["others"].to_string().contains("\"far\""), "{v}");
+    assert!(!v["others"].to_string().contains("\"qa\""), "{v}");
+
+    // 모든 기억은 내 기억에 속하지 않은 팀의 기억을 더한다
+    let every = list(eve, Some("every"), "current");
+    let mut want = all.clone();
+    want.push(far.clone());
+    want.sort();
+    assert_eq!(ids(&every), want, "{every}");
+    assert_eq!(
+        every["stored"].as_u64(),
+        Some(
+            v["stored"].as_u64().unwrap() + list(eve, None, "current")["stored"].as_u64().unwrap()
+        )
+    );
+
+    // 속하지 않은 팀의 기억도 화면에서 열리고 관계도에 실린다
+    let c = db::conn();
+    assert!(sure(store::screen_entry(&c, eve, &far, today())).is_some());
+    let g = ok(store::screen_graph(&c, eve, today()));
+    assert!(g["memories"].to_string().contains(&far), "{g}");
 }

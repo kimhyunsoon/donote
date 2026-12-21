@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../../lib/api';
   import { fade } from '../../lib/motion';
-  import { KIND_LABEL, byLayer, company, kindLabel, relLabel, type Layer, type MemoryGraph, type MemoryName } from '../../lib/pensieve';
+  import { EVERY, KIND_LABEL, byLayer, company, kindLabel, relLabel, type Layer, type MemoryGraph, type MemoryName } from '../../lib/pensieve';
   import { href } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import LayerTag from './LayerTag.svelte';
@@ -24,16 +24,20 @@
   }
   onMount(() => void load());
 
-  const byId = $derived(new Map((graph?.memories ?? []).map((m) => [m.id, m])));
-  const linked = $derived(new Set((graph?.links ?? []).flatMap((l) => [l.from, l.to])));
-  const drawn = $derived((graph?.memories ?? []).filter((m) => linked.has(m.id)));
-  const alone = $derived(byLayer((graph?.memories ?? []).filter((m) => !linked.has(m.id) && shows(m))));
+  /** 속하지 않은 팀의 기억은 모든 기억이나 그 팀을 골랐을 때만 그린다 */
+  const wide = $derived(only === EVERY || (graph?.memories ?? []).some((m) => m.other_team && layerOf(m) === only));
+  const pool = $derived((graph?.memories ?? []).filter((m) => wide || !m.other_team));
+  const byId = $derived(new Map(pool.map((m) => [m.id, m])));
+  const links = $derived((graph?.links ?? []).filter((l) => byId.has(l.from) && byId.has(l.to)));
+  const linked = $derived(new Set(links.flatMap((l) => [l.from, l.to])));
+  const drawn = $derived(pool.filter((m) => linked.has(m.id)));
+  const alone = $derived(byLayer(pool.filter((m) => !linked.has(m.id) && shows(m))));
   const layers = $derived(byLayer(graph?.memories ?? []));
   const plan = $derived(
-    graph && width > 0 && drawn.length > 0
+    width > 0 && drawn.length > 0
       ? arrange(
           drawn.map((m) => m.id),
-          graph.links,
+          links,
           new Map(drawn.filter((m) => m.kind === 'project').map((m) => [m.id, labelWidth(short(m.title))])),
           width,
         )
@@ -41,7 +45,7 @@
   );
 
   const lines = $derived(
-    (graph?.links ?? []).flatMap((l) => {
+    links.flatMap((l) => {
       const a = plan?.spots.get(l.from);
       const b = plan?.spots.get(l.to);
       return a && b ? [{ l, a, b }] : [];
@@ -54,7 +58,7 @@
     }),
   );
 
-  const near = $derived(picked === null ? [] : (graph?.links ?? []).filter((l) => l.from === picked || l.to === picked));
+  const near = $derived(picked === null ? [] : links.filter((l) => l.from === picked || l.to === picked));
   const lit = $derived(new Set(picked === null ? [] : [picked, ...near.flatMap((l) => [l.from, l.to])]));
   /** 고른 기억에서 본 상대를 관계 이름으로 묶은 것 */
   const others = $derived.by(() => {
@@ -70,7 +74,7 @@
   const chosen = $derived(picked === null ? undefined : byId.get(picked));
 
   const layerOf = (m: MemoryName): Layer => m.layer ?? 'personal';
-  const shows = (m: MemoryName): boolean => only === '' || layerOf(m) === only;
+  const shows = (m: MemoryName): boolean => only === '' || only === EVERY || layerOf(m) === only;
   const tone = (m: MemoryName): string => (layerOf(m) === 'all' ? 'all' : layerOf(m) === 'personal' ? 'mine' : 'team');
   /** 그림에는 설명을 뺀 이름만 단다 */
   const short = (title: string): string => title.split('(')[0]!.trim();
@@ -111,7 +115,8 @@
   {:else if graph}
     <div class="tools">
       <select aria-label="계층으로 거르기" bind:value={only}>
-        <option value="">모든 기억</option>
+        <option value="">내 기억</option>
+        <option value={EVERY}>모든 기억</option>
         {#each layers as g (g.layer)}<option value={g.layer}>{g.name}</option>{/each}
       </select>
       <ul class="legend" aria-label="점의 뜻">

@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, company, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { EVERY, KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, company, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router, type AdminPart } from '../../stores/route.svelte';
@@ -144,10 +144,12 @@
         <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
       </label>
       <select aria-label="계층으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
-        <option value="">모든 기억</option>
+        <option value="">내 기억</option>
+        <option value={EVERY}>모든 기억</option>
         <option value="all">{company()}</option>
         {#each pensieve.teams as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
         <option value="personal">개인</option>
+        {#each pensieve.others as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
       </select>
     </div>
 

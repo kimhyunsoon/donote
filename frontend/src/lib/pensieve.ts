@@ -84,6 +84,9 @@ export const company = (): string => session.company || '회사';
 /** all 은 모든 계정이 함께 읽는 기억(화면에서는 회사 이름), personal 은 이 계정만의 기억, 그 밖은 팀 id(구성원만 읽는 팀 기억) */
 export type Layer = string;
 
+/** 고르기 칸에서 속하지 않은 팀까지 모두 보는 값. 고르지 않으면 내 기억(회사, 속한 팀, 개인)이다 */
+export const EVERY = 'every';
+
 /** 계층을 화면에 보이는 이름으로. 개인 기억은 없다 */
 export function layerLabel(layer: Layer | undefined, name?: string): string | null {
   if (layer === 'all') return company();
@@ -97,7 +100,7 @@ export interface LayerGroup<T extends MemoryName> {
   items: T[];
 }
 
-/** 목록을 회사, 팀, 개인 차례로 묶는다. 묶음 안의 차례는 그대로다 */
+/** 목록을 회사, 속한 팀, 개인, 속하지 않은 팀 차례로 묶는다. 묶음 안의 차례는 그대로다 */
 export function byLayer<T extends MemoryName>(list: readonly T[]): LayerGroup<T>[] {
   const groups = new Map<Layer, LayerGroup<T>>();
   for (const m of list) {
@@ -106,7 +109,7 @@ export function byLayer<T extends MemoryName>(list: readonly T[]): LayerGroup<T>
     if (g) g.items.push(m);
     else groups.set(layer, { layer, name: layerLabel(layer, m.layer_name) ?? '개인', items: [m] });
   }
-  const rank = (g: LayerGroup<T>): number => (g.layer === 'all' ? 0 : g.layer === 'personal' ? 2 : 1);
+  const rank = (g: LayerGroup<T>): number => (g.layer === 'all' ? 0 : g.layer === 'personal' ? 2 : g.items[0]?.other_team ? 3 : 1);
   return [...groups.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'ko'));
 }
 
@@ -119,6 +122,8 @@ export interface MemoryName {
   layer?: Layer;
   /** 팀 기억의 팀 이름 */
   layer_name?: string;
+  /** 이 계정이 속하지 않은 팀의 기억. 읽기만 한다 */
+  other_team?: boolean;
 }
 
 export interface MemorySummary extends MemoryName {
@@ -184,6 +189,8 @@ export interface MemoryList {
   stored: number;
   /** 이 계정이 속한 팀 */
   teams: MemoryTeam[];
+  /** 이 계정이 속하지 않은 팀 */
+  others: MemoryTeam[];
 }
 
 export interface GraphLink {

@@ -1,5 +1,5 @@
 import { ApiError, api } from '../lib/api';
-import { KINDS, type HistoryLine, type Layer, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type MemoryTeam, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
+import { EVERY, KINDS, type HistoryLine, type Layer, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type MemoryTeam, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
 
 type State = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
 
@@ -19,10 +19,12 @@ class Pensieve {
 
   query = $state('');
   kind = $state<MemoryKind | null>(null);
-  /** 이 계층의 기억만. 없으면 모두 */
+  /** 이 계층의 기억만. 없으면 내 기억(회사, 속한 팀, 개인), EVERY 면 속하지 않은 팀까지 */
   layer = $state<Layer | null>(null);
   /** 고를 수 있는 팀 */
   teams = $state.raw<MemoryTeam[]>([]);
+  /** 읽기만 하는 속하지 않은 팀 */
+  others = $state.raw<MemoryTeam[]>([]);
   /** 내린 것과 대체된 것만 */
   retired = $state(false);
   /** 기한 지난 것만 */
@@ -97,8 +99,9 @@ class Pensieve {
       // 먼저 떠난 요청이 늦게 오면 버린다
       if (seq !== this.#listSeq) return;
       this.teams = got.teams;
-      // 고른 팀에서 빠졌으면 고르기 칸에 없는 값이 남지 않게 모두 보기로 돌린다
-      if (this.layer && this.layer !== 'all' && this.layer !== 'personal' && !got.teams.some((t) => t.id === this.layer)) {
+      this.others = got.others;
+      // 고른 팀이 없어졌으면 고르기 칸에 없는 값이 남지 않게 내 기억으로 돌린다
+      if (this.layer && this.layer !== 'all' && this.layer !== 'personal' && this.layer !== EVERY && ![...got.teams, ...got.others].some((t) => t.id === this.layer)) {
         this.layer = null;
         return await this.load();
       }
@@ -284,6 +287,7 @@ class Pensieve {
     this.known = false;
     this.layer = null;
     this.teams = [];
+    this.others = [];
     this.list = [];
     this.late = [];
     this.listState = 'idle';

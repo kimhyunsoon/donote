@@ -418,6 +418,19 @@ fn teams_to(c: &Connection, user: i64) -> Result<Vec<(String, String)>> {
     .collect())
 }
 
+/// 이 계정이 속하지 않은 모든 팀(id, 이름). 화면에서 읽기만 한다
+fn unjoined_teams(c: &Connection, user: i64) -> Result<Vec<Value>> {
+    Ok(db::all(
+        c,
+        "SELECT l.id, l.name FROM pv_layers l WHERE l.kind = ?1 AND NOT EXISTS \
+         (SELECT 1 FROM pv_members m WHERE m.layer = l.id AND m.user_id = ?2) ORDER BY l.name, l.id",
+        params![KIND_TEAM, user],
+    )?
+    .iter()
+    .map(|r| json!({ "id": s(r, "id"), "name": s(r, "name") }))
+    .collect())
+}
+
 /// 이 계정이 속하지 않았지만 제안할 수 있는 팀. 관리자에게만 있다
 fn other_teams(c: &Connection, user: i64) -> Result<Vec<Value>> {
     let mine = teams_of(c, user)?;
@@ -873,7 +886,7 @@ pub fn get(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<V
     Ok(v)
 }
 
-/// 기억 하나와 관계, 이력. `wide` 면 관계에 속하지 않은 팀의 기억도 넣는다(get). 화면과 제안 결과는 보이는 것만
+/// 기억 하나와 관계, 이력. `wide` 면 관계에 속하지 않은 팀의 기억도 넣는다(get, 화면). 제안 결과는 보이는 것만
 fn view(c: &Connection, user: i64, row: &Row, wide: bool, today: NaiveDate) -> Result<Value> {
     let id = s(row, "id");
     let mut v = entry(row, today);
@@ -4045,10 +4058,14 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
     Ok(json!({ "source": source, "at": at, "before": before, "updated_at": now }))
 }
 
+/// 화면 목록에서 속하지 않은 팀까지 모두 보는 값
+pub const SCREEN_EVERY: &str = "every";
+
 /// 화면의 목록과 종류별 개수(기한 지나지 않은 유효한 것), 기한 지난 수, 내린 것까지 센 `stored`.
 /// `which` 는 current, overdue, retired 이고 retired 는 내린 것과 대체된 것만 넣는다.
-/// `only` 는 all, personal, 팀 id 이고 목록과 모든 개수를 그 계층으로 거른다. 보이는 기억 안에서만 거르므로
-/// 속하지 않은 팀은 없는 팀과 같이 비어 있다. `teams` 는 고를 수 있는(속한) 팀이다
+/// `only` 가 없으면 내 기억(회사, 속한 팀, 개인), `every` 면 속하지 않은 팀까지 모두, 그 밖은 all, personal,
+/// 팀 id 로 목록과 모든 개수를 그 계층으로 거른다(속하지 않은 팀도 된다). `teams` 는 속한 팀, `others` 는
+/// 속하지 않은 팀이다
 pub fn screen_list(
     c: &Connection,
     user: i64,
@@ -4058,6 +4075,8 @@ pub fn screen_list(
     which: &str,
     today: NaiveDate,
 ) -> Result<Value> {
+    let wide = only.is_some();
+    let only = only.filter(|x| *x != SCREEN_EVERY);
     let f = Filter {
         query,
         kind,
@@ -4068,10 +4087,10 @@ pub fn screen_list(
         which,
         chores: true,
     };
-    let results = found(c, user, &f, false, today, None)?;
+    let results = found(c, user, &f, wide, today, None)?;
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
-    let mut rows = entries_of_user(c, user)?;
+    let mut rows = entries_found(c, user, wide, false)?;
     rows.retain(|r| only.is_none_or(|x| x == layer(r)));
     let stored = rows.len();
     for row in rows {
@@ -4093,17 +4112,18 @@ pub fn screen_list(
     Ok(json!({
         "results": results,
         "teams": teams,
+        "others": unjoined_teams(c, user)?,
         "counts": counts,
         "overdue": overdue,
         "stored": stored,
     }))
 }
 
-/// 관계도: 이 계정에 보이는 지금 기억(기한 지난 것 포함)과 그 사이의 열린 관계
+/// 관계도: 이 계정에 읽히는 지금 기억(기한 지난 것과 속하지 않은 팀의 것 포함)과 그 사이의 열린 관계
 pub fn screen_graph(c: &Connection, user: i64, today: NaiveDate) -> Result<Value> {
-    let rows = current_entries(c, user)?;
+    let rows = entries_found(c, user, true, true)?;
     let ids: HashSet<&str> = rows.iter().map(|r| s(r, "id")).collect();
-    let links: Vec<Value> = links_of_user(c, user)?
+    let links: Vec<Value> = links_read(c, user)?
         .iter()
         .filter(|l| ids.contains(l.src.as_str()) && ids.contains(l.dst.as_str()))
         .map(|l| json!({ "from": l.src, "to": l.dst, "rel": l.rel }))
@@ -4123,7 +4143,7 @@ fn screen_body(
     let blocks = body::load(db::text(row, "body"));
     let mut names = Map::new();
     for id in body::memories(&blocks) {
-        if let Some(r) = entry_row(c, user, &id)? {
+        if let Some(r) = read_row(c, user, &id)? {
             names.insert(id, brief(&r, today));
         }
     }
@@ -4132,17 +4152,17 @@ fn screen_body(
     Ok(())
 }
 
-/// 화면의 하나 보기. 이 계정의 것이 아니면 None
+/// 화면의 하나 보기. 속하지 않은 팀의 기억도 읽기만 한다. 읽히지 않으면 None
 pub fn screen_entry(
     c: &Connection,
     user: i64,
     id: &str,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some(row) = entry_row(c, user, id)? else {
+    let Some(row) = read_row(c, user, id)? else {
         return Ok(None);
     };
-    let mut v = view(c, user, &row, false, today)?;
+    let mut v = view(c, user, &row, true, today)?;
     if let Some(m) = v.as_object_mut() {
         m.remove("history");
     }
@@ -4156,7 +4176,7 @@ const BUMPS: &str = "('update', 'retire', 'supersede', 'extend')";
 
 /// 화면의 이력 전체. 최근 것이 먼저다
 pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Value>> {
-    if entry_row(c, user, id)?.is_none() {
+    if read_row(c, user, id)?.is_none() {
         return Ok(None);
     }
     let rows = db::all(
@@ -4180,7 +4200,7 @@ pub fn screen_history(c: &Connection, user: i64, id: &str) -> Result<Option<Valu
             let before = parsed(r, "before");
             let dst = before["dst"].as_str().unwrap_or("");
             let mut link = json!({ "rel": before["rel"], "id": dst });
-            if let Some(other) = entry_row(c, user, dst)? {
+            if let Some(other) = read_row(c, user, dst)? {
                 link["title"] = json!(s(&other, "title"));
             }
             v["link"] = link;
@@ -4218,7 +4238,7 @@ pub fn screen_at(
     rev: i64,
     today: NaiveDate,
 ) -> Result<Option<Value>> {
-    let Some(row) = entry_row(c, user, id)? else {
+    let Some(row) = read_row(c, user, id)? else {
         return Ok(None);
     };
     let then = if rev == rev_of(&row) {
