@@ -34,7 +34,7 @@ pub struct Config {
     pub backup_url: Option<String>,
     /// 백업에 쓰는 ssh 열쇠(`id_ed25519`)와 `known_hosts` 가 있는 폴더
     pub backup_ssh_dir: Option<String>,
-    /// Pensieve 전체 계층의 오너 계정 이름. 처음 지정할 때만 쓴다
+    /// Pensieve 의 첫 관리자(전체 계층의 오너) 계정 이름. 관리자가 한 명도 없을 때만 쓰고, 그 뒤로는 화면에서 정한 것을 따른다
     pub pensieve_all_owner: String,
     /// 전체 계층이 비었으면 기본 안의 규칙으로 채운다. 빈 Pensieve 를 전제로 하는 시험만 끈다
     pub pensieve_seed: bool,

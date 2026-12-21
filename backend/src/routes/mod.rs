@@ -1,3 +1,4 @@
+pub mod admin;
 pub mod auth;
 pub mod backup;
 pub mod files;
@@ -17,6 +18,7 @@ pub fn build() -> Routes {
         Ok(Reply::ok(json!({ "ok": true })))
     });
     auth::register(&mut r);
+    admin::register(&mut r);
     backup::register(&mut r);
     pages::register(&mut r);
     notices::register(&mut r);

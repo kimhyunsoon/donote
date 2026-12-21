@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { api } from '../../lib/api';
   import { fade } from '../../lib/motion';
-  import { KIND_LABEL, byLayer, kindLabel, relLabel, type Layer, type MemoryGraph, type MemoryName } from '../../lib/pensieve';
+  import { KIND_LABEL, byLayer, company, kindLabel, relLabel, type Layer, type MemoryGraph, type MemoryName } from '../../lib/pensieve';
   import { href } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import LayerTag from './LayerTag.svelte';
@@ -115,7 +115,7 @@
         {#each layers as g (g.layer)}<option value={g.layer}>{g.name}</option>{/each}
       </select>
       <ul class="legend" aria-label="점의 뜻">
-        <li><svg viewBox="0 0 16 16"><circle class="all" cx="8" cy="8" r="6" /></svg>전체</li>
+        <li><svg viewBox="0 0 16 16"><circle class="all" cx="8" cy="8" r="6" /></svg>{company()}</li>
         <li><svg viewBox="0 0 16 16"><circle class="team" cx="8" cy="8" r="6" /></svg>팀</li>
         <li><svg viewBox="0 0 16 16"><circle class="mine" cx="8" cy="8" r="6" /></svg>개인</li>
         <li class="gap"><svg viewBox="0 0 16 16"><circle class="plain" cx="8" cy="8" r="7" /></svg>{KIND_LABEL.project}</li>

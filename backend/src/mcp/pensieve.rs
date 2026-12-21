@@ -89,7 +89,7 @@ pub fn guide(key: &Key, args: &Value) -> Out {
         }
         let (global, global_more) = capped(&start["global"], GUIDE_GLOBAL_MAX);
         let mut v = json!({
-            "guide": GUIDE,
+            "guide": GUIDE.replace("{company}", &store::company(c)?),
             "today": day,
             "kinds": KINDS,
             "areas": AREAS,

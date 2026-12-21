@@ -416,7 +416,7 @@ async fn setup_flow(app: &Arc<App>, mine_w: &str) {
         .unwrap();
     assert!(pv.get("rules").is_none(), "기본 규칙은 보이지 않는다: {pv}");
     assert!(pv.get("hand_made").is_none());
-    assert!(pv["note"].as_str().unwrap().contains("전체 계층"));
+    assert!(pv["note"].as_str().unwrap().contains("회사 계층"));
     let allow = pv["claude_code"]["allow"].to_string();
     assert!(allow.contains("pensieve_write"));
     for no in ["pensieve_retire", "pensieve_forget", "pensieve_setup"] {

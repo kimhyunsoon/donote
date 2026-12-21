@@ -209,7 +209,7 @@ pub fn scan_personal(v: &Value) -> Option<&'static str> {
 /// 계층 기억의 개인정보 거절 문장
 pub fn personal_refusal(field: &str, what: &str) -> String {
     format!(
-        "{field} 에 {what}로 보이는 글이 있어 저장하지 않았어요. 전체와 팀 기억은 여러 계정이 읽으므로 \
+        "{field} 에 {what}로 보이는 글이 있어 저장하지 않았어요. 여러 계정이 함께 읽는 기억에는 \
          전화번호, 계좌번호, 이메일 주소를 두지 않아요. 그 값을 빼거나 <연락처> 처럼 바꿔서 다시 써 주세요"
     )
 }

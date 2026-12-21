@@ -358,6 +358,7 @@
         ontheme={(t) => applyTheme((theme = t))}
         onlogout={() => {}}
         onrename={async (n) => (n.trim() === '민수' ? '다른 사람이 쓰는 이름이에요.' : ((kitName = n.trim()), ''))}
+        onpassword={async (now) => (now === '1234' ? '' : '지금 비밀번호가 맞지 않아요.')}
       />
     </section>
 

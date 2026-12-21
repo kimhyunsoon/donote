@@ -35,7 +35,7 @@ class Pensieve {
   proposals = $state.raw<ProposalSummary[]>([]);
   /** 기다리는 제안 수. 오너는 모든 계정의 것, 다른 계정은 자기 것 */
   pending = $state(0);
-  /** 이 계정이 전체 기억의 오너다 */
+  /** 이 계정이 오너인 계층(회사나 팀)이 있다 */
   owner = $state(false);
   proposalsState = $state<State>('idle');
   proposal = $state.raw<Proposal | null>(null);
@@ -266,6 +266,8 @@ class Pensieve {
   changed(ids: readonly string[]): void {
     if (this.#onPageId) void this.loadPage(this.#onPageId);
     if (this.known || this.listState !== 'idle') void this.load();
+    // 무엇이 바뀌었는지 모르면 오너인 계층도 달라졌을 수 있다
+    if (ids.length === 0 && this.proposalsState !== 'idle') void this.loadProposals();
     const open = this.entry?.id;
     if (open && (ids.length === 0 || ids.includes(open))) void this.open(open);
   }

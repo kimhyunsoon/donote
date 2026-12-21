@@ -1,8 +1,10 @@
 use serde_json::{Value, json};
 
+use crate::config::CONFIG;
 use crate::core::app::{AppError, HResult, Reply, Req, Routes, require_auth};
 use crate::core::{db, password, session};
 use crate::params;
+use crate::pensieve::store;
 use crate::users::{self, Refused};
 
 /// `const { username, password } = req.body` - body 가 undefined/null 이면 TypeError
@@ -19,6 +21,25 @@ pub fn destructure(req: &Req, first: &str) -> Result<(Option<Value>, Option<Valu
     }
 }
 
+/// 읽은 뒤로 비밀번호가 그대로이고 뺀 계정이 아닌지
+fn unchanged(c: &rusqlite::Connection, user: &db::Row) -> db::Result<bool> {
+    let sql = "SELECT 1 AS n FROM users WHERE id = ? AND password_hash = ? AND left_at IS NULL";
+    let args = params![db::int(user, "id"), db::text(user, "password_hash")];
+    Ok(db::get(c, sql, args)?.is_some())
+}
+
+/// 화면이 아는 나: 프로필과 관리자인지, 전체 계층의 이름(회사 이름)
+fn profile(id: i64) -> db::Result<Option<Value>> {
+    let c = db::conn();
+    let sql = "SELECT id, username, name, emoji FROM users WHERE id = ?";
+    let Some(mut row) = db::get(&c, sql, params![id])? else {
+        return Ok(None);
+    };
+    row.insert("admin".into(), json!(store::owns_all(&c, id)?));
+    row.insert("company".into(), json!(store::company(&c)?));
+    Ok(Some(Value::Object(row)))
+}
+
 async fn login(req: Req) -> HResult {
     let (username, password) = destructure(&req, "username")?;
     let addr = req.client_ip().unwrap_or_default();
@@ -29,7 +50,7 @@ async fn login(req: Req) -> HResult {
         let c = db::conn();
         db::get(
             &c,
-            "SELECT id, username, name, emoji, password_hash FROM users WHERE username = ?",
+            "SELECT id, username, name, emoji, password_hash FROM users WHERE username = ? AND left_at IS NULL",
             &db::js_arg(username.as_ref()),
         )?
     };
@@ -44,7 +65,12 @@ async fn login(req: Req) -> HResult {
         },
         _ => false,
     };
-    let Some(user) = user.filter(|_| ok) else {
+    // 확인하는 동안 비밀번호가 바뀌었거나 뺀 계정이면 받지 않는다
+    let user = match user.filter(|_| ok) {
+        Some(u) if unchanged(&db::conn(), &u)? => Some(u),
+        _ => None,
+    };
+    let Some(user) = user else {
         password::failed(&addr);
         return Ok(Reply::error(401, "invalid_credentials"));
     };
@@ -63,9 +89,7 @@ async fn login(req: Req) -> HResult {
             s.set("userId", user["id"].clone());
         }
     });
-    Ok(Reply::ok(
-        json!({ "id": user["id"], "username": user["username"], "name": user["name"], "emoji": user["emoji"] }),
-    ))
+    shown(db::int(&user, "id").unwrap_or(0))
 }
 
 async fn logout(req: Req) -> HResult {
@@ -78,15 +102,68 @@ async fn logout(req: Req) -> HResult {
 }
 
 async fn me(req: Req) -> HResult {
-    let c = db::conn();
-    match db::get(
-        &c,
-        "SELECT id, username, name, emoji FROM users WHERE id = ?",
-        params![req.user_id()],
-    )? {
-        Some(u) => Ok(Reply::ok(Value::Object(u))),
-        None => Ok(Reply::error(401, "unauthorized")),
+    shown(req.user_id().unwrap_or(0))
+}
+
+fn shown(id: i64) -> HResult {
+    Ok(match profile(id)? {
+        Some(u) => Reply::ok(u),
+        None => Reply::error(401, "unauthorized"),
+    })
+}
+
+/// `{"current": 지금 비밀번호, "next": 새 비밀번호}`. 이 기기를 뺀 세션은 끝난다
+async fn set_password(req: Req) -> HResult {
+    let (Some(Value::String(current)), Some(Value::String(next))) =
+        (req.field_opt("current"), req.field_opt("next"))
+    else {
+        return Ok(Reply::error(400, "invalid_password"));
+    };
+    if !users::password_fits(&next) {
+        return Ok(Reply::error(400, "invalid_password"));
     }
+    let id = req.user_id().unwrap_or(0);
+    let addr = req.client_ip().unwrap_or_default();
+    let Some(_turn) = password::wait_turn(&addr).await else {
+        return Ok(Reply::error(429, "too_many_attempts"));
+    };
+    let row = {
+        let c = db::conn();
+        db::get(
+            &c,
+            "SELECT id, password_hash FROM users WHERE id = ?",
+            params![id],
+        )?
+    };
+    let Some(row) = row else {
+        return Ok(Reply::error(401, "unauthorized"));
+    };
+    let hash = db::text(&row, "password_hash").unwrap_or("").to_string();
+    if !password::verify(hash, current).await {
+        password::failed(&addr);
+        return Ok(Reply::error(403, "wrong_password"));
+    }
+    password::succeeded(&addr);
+    let hash = password::hash(next).await;
+    // 이 요청의 세션은 남긴다
+    let keep = session::cookie_value(req.header("cookie"))
+        .and_then(|v| session::unsign(&v, &CONFIG.session_secret));
+    let changed = {
+        let c = db::conn();
+        db::transaction::<_, db::DbError>(&c, |c| {
+            // 확인하는 동안 관리자가 비밀번호를 다시 정했으면 그것을 따른다
+            if !unchanged(c, &row)? {
+                return Ok(false);
+            }
+            users::set_password(c, id, &hash, keep.as_deref())?;
+            Ok(true)
+        })?
+    };
+    if !changed {
+        return Ok(Reply::error(403, "wrong_password"));
+    }
+    crate::socket::sessions_changed();
+    Ok(Reply::ok(json!({ "ok": true })))
 }
 
 async fn rename(req: Req) -> HResult {
@@ -125,5 +202,6 @@ pub fn register(r: &mut Routes) {
     r.add("POST", p, "/logout", Some(require_auth), logout);
     r.add("GET", p, "/me", Some(require_auth), me);
     r.add("POST", p, "/name", Some(require_auth), rename);
+    r.add("POST", p, "/password", Some(require_auth), set_password);
     r.add("POST", p, "/emoji", Some(require_auth), set_emoji);
 }

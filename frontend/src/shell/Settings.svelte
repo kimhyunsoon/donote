@@ -4,6 +4,7 @@
   import { logout } from '../lib/auth';
   import { dateLabel } from '../lib/dates';
   import { desktop, desktopMain, desktopUpdates, downloadInstaller, installerVersion } from '../lib/desktop';
+  import { PASSWORD_RULE } from '../lib/password';
   import { applyTheme, currentTheme } from '../lib/theme';
   import { confirm } from '../stores/confirm.svelte';
   import { push } from '../stores/push.svelte';
@@ -88,6 +89,18 @@
     return '';
   }
 
+  async function setPassword(current: string, next: string): Promise<string> {
+    try {
+      await api('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) });
+    } catch (e) {
+      if (!(e instanceof ApiError)) throw e;
+      if (e.code === 'wrong_password') return '지금 비밀번호가 맞지 않아요.';
+      return e.code === 'invalid_password' ? PASSWORD_RULE : e.message;
+    }
+    toast.show('비밀번호를 바꿨어요. 다른 기기에서는 로그아웃돼요.');
+    return '';
+  }
+
   async function leave(): Promise<void> {
     if (!(await confirm.ask({ title: '로그아웃할까요?', action: '로그아웃' }))) return;
     try {
@@ -128,6 +141,7 @@
     ontheme={(t) => applyTheme((theme = t))}
     onlogout={() => void leave()}
     onrename={rename}
+    onpassword={setPassword}
   />
 {/if}
 {#if only === undefined || only === 'link'}

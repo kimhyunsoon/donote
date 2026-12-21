@@ -18,6 +18,7 @@
   import IconPicker from './IconPicker.svelte';
   import Icon from './Icon.svelte';
   import NameField from './NameField.svelte';
+  import PasswordField from './PasswordField.svelte';
   import Segmented from './Segmented.svelte';
   import SettingRow from './SettingRow.svelte';
   import Toggle from './Toggle.svelte';
@@ -58,8 +59,10 @@
     onlogout: () => void;
     /** 이름을 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
     onrename: (name: string) => Promise<string>;
+    /** 비밀번호를 바꾼다. 거절되면 그 까닭, 되면 빈 글 */
+    onpassword: (current: string, next: string) => Promise<string>;
   }
-  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, emoji = null, onemoji, only, grouped = false, backup, onpush, ontheme, onlogout, onrename }: Props = $props();
+  let { push, pushNote = '', autostart, onautostart, installer, oninstall, appVersion, onupdate, theme, name, emoji = null, onemoji, only, grouped = false, backup, onpush, ontheme, onlogout, onrename, onpassword }: Props = $props();
 
   const show = (part: SettingsPart): boolean => only === undefined || only === part;
 
@@ -92,6 +95,7 @@
       <div class="picker"><IconPicker value={emoji ?? undefined} label="프로필 이모지" search="이모지 찾기" onpick={(e) => pickEmoji(e)} onclear={emoji ? () => pickEmoji(null) : undefined} /></div>
     {/if}
     <SettingRow label="이름"><NameField {name} onsave={onrename} /></SettingRow>
+    <PasswordField onsave={onpassword} />
     <SettingRow label="화면">
       <Segmented round label="화면" options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} value={theme} onchange={ontheme} />
     </SettingRow>

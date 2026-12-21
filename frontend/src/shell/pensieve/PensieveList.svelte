@@ -2,31 +2,44 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, company, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
-  import { href, router } from '../../stores/route.svelte';
+  import { href, router, type AdminPart } from '../../stores/route.svelte';
+  import { session } from '../../stores/session.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import Segmented from '../../ui/Segmented.svelte';
+  import Admin from './Admin.svelte';
   import LayerTag from './LayerTag.svelte';
   import MemoryGraph from './MemoryGraph.svelte';
 
-  type View = 'pensieve' | 'graph' | 'proposals';
-  let { onsettings, view }: { onsettings: () => void; view: View } = $props();
+  type View = 'pensieve' | 'graph' | 'proposals' | 'admin';
+  let { onsettings, view, part = 'accounts' }: { onsettings: () => void; view: View; part?: AdminPart } = $props();
 
-  // 화면은 두 단이다. 맨 위에서 목록, 관계도, 제안을 고르고, 목록 안에서 종류와 상태를 따로 거른다
-  const views = $derived([
-    { value: 'pensieve' as const, label: '목록' },
-    { value: 'graph' as const, label: '관계도' },
-    { value: 'proposals' as const, label: pensieve.pending > 0 ? `제안 ${pensieve.pending}` : '제안' },
+  // 화면은 두 단이다. 맨 위에서 목록, 관계도, 제안, 관리를 고르고, 목록 안에서 종류와 상태를 따로 거른다
+  const views = $derived<{ value: View; label: string }[]>([
+    { value: 'pensieve', label: '목록' },
+    { value: 'graph', label: '관계도' },
+    { value: 'proposals', label: pensieve.pending > 0 ? `제안 ${pensieve.pending}` : '제안' },
+    ...(session.admin ? [{ value: 'admin' as const, label: '관리' }] : []),
   ]);
+
+  function show(name: View): void {
+    router.go(name === 'admin' ? { name, part: 'accounts' } : { name });
+  }
+
+  // 관리자가 아니거나 그사이 빠졌으면 목록으로 돌린다
+  $effect(() => {
+    if (view === 'admin' && !session.admin) router.replace({ name: 'pensieve' });
+  });
 
   const lead = $derived(
     {
       pensieve: 'AI 가 쓰고 고치는 기억이에요.',
       graph: '기억이 서로 어떻게 이어지는지 보여요.',
-      proposals: pensieve.owner ? '승인하면 전체나 팀 기억에 반영돼요.' : '오너가 승인하면 전체나 팀 기억에 반영돼요.',
+      proposals: pensieve.owner ? `승인하면 ${company()}, 팀 기억에 반영돼요.` : `오너가 승인하면 ${company()}, 팀 기억에 반영돼요.`,
+      admin: '계정과 팀, 회사 이름을 관리해요.',
     }[view],
   );
 
@@ -79,10 +92,12 @@
       <h1 class="disp"><Icon name="brain" size={28} />Pensieve</h1>
       <p class="sub lead">{lead}</p>
     </div>
-    {#if !empty}<Segmented round small label="보기" options={views} value={view} onchange={(name) => router.go({ name })} />{/if}
+    {#if !empty || session.admin}<Segmented round small label="보기" options={views} value={view} onchange={show} />{/if}
   </div>
 
-  {#if empty}
+  {#if view === 'admin'}
+    {#if session.admin}<Admin {part} />{/if}
+  {:else if empty}
     <div class="note" in:fade>
       <p>AI 를 연결하면 여기에 기억이 쌓여요.</p>
       <p class="small">연결한 AI 에게 이 문장을 말하면 처음 설정을 도와줘요.</p>
@@ -130,7 +145,7 @@
       </label>
       <select aria-label="계층으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
         <option value="">모든 기억</option>
-        <option value="all">전체</option>
+        <option value="all">{company()}</option>
         {#each pensieve.teams as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
         <option value="personal">개인</option>
       </select>

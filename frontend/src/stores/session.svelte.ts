@@ -4,6 +4,10 @@ export interface Me {
   name: string;
   /** 프로필 이모지. 없으면 기본 모양 */
   emoji?: string | null;
+  /** 관리자(모든 계정이 함께 읽는 기억의 오너) */
+  admin: boolean;
+  /** 회사 이름. 모든 계정이 함께 읽는 기억에 붙는다 */
+  company: string;
 }
 
 class Session {
@@ -11,11 +15,15 @@ class Session {
   id = $state(0);
   name = $state('');
   emoji = $state<string | null>(null);
+  admin = $state(false);
+  company = $state('');
 
   enter(me: Me): void {
     this.id = me.id;
     this.name = me.name;
     this.emoji = me.emoji ?? null;
+    this.admin = me.admin;
+    this.company = me.company;
     this.state = 'in';
   }
 
@@ -23,6 +31,8 @@ class Session {
     this.id = 0;
     this.name = '';
     this.emoji = null;
+    this.admin = false;
+    this.company = '';
     this.state = 'out';
   }
 }

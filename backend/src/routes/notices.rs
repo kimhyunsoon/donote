@@ -14,7 +14,7 @@ fn id_of(req: &Req) -> i64 {
 }
 
 async fn users(_req: Req) -> HResult {
-    let sql = "SELECT id, name, emoji FROM users ORDER BY name";
+    let sql = "SELECT id, name, emoji FROM users WHERE left_at IS NULL ORDER BY name";
     let list = db::all(&db::conn(), sql, &[])?;
     Ok(Reply::ok(json!({ "users": list })))
 }

@@ -325,7 +325,7 @@ async fn pensieve_promote() {
         amy,
         rule("승격시험 팀에서 팀", Some("dev"), Some(&t1)),
     ));
-    assert!(m.contains("팀 기억은 전체로만"), "{m}");
+    assert!(m.contains("팀 기억은 회사 기억으로만"), "{m}");
     let m = refused(write(
         amy,
         rule("승격시험 내린 원본", Some("dev"), Some(&p1)),

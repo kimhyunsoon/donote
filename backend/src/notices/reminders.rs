@@ -85,10 +85,14 @@ pub fn check(now: &str) -> Result<()> {
         let c = db::conn();
         db::transaction::<_, DbError>(&c, |c| {
             let mut added = vec![];
-            let users: BTreeSet<i64> = db::all(c, "SELECT id FROM users ORDER BY id", &[])?
-                .iter()
-                .filter_map(|r| db::int(r, "id"))
-                .collect();
+            let users: BTreeSet<i64> = db::all(
+                c,
+                "SELECT id FROM users WHERE left_at IS NULL ORDER BY id",
+                &[],
+            )?
+            .iter()
+            .filter_map(|r| db::int(r, "id"))
+            .collect();
             for (found, place, at, to) in &found {
                 let sql = "INSERT OR IGNORE INTO reminded (place, at) VALUES (?, ?)";
                 if db::run(c, sql, params![place.as_str(), at.as_str()])?.changes == 0 {

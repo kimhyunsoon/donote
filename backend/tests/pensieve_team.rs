@@ -382,7 +382,7 @@ async fn pensieve_team() {
     let mut args = rule("팀시험 개발 제안 관계", Some("dev"));
     args["links"] = json!([{ "rel": "related", "to": ops_rule }]);
     let m = refused(write(dan, args));
-    assert!(m.contains("같은 팀이나 전체"), "{m}");
+    assert!(m.contains("같은 팀 기억이나 회사 기억"), "{m}");
     // 개인 기억에서 팀 기억으로는 이을 수 있다
     let mut args = rule("팀시험 개인에서 팀으로", None);
     args["links"] = json!([{ "rel": "related", "to": dev_rule }]);

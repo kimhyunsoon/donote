@@ -307,7 +307,7 @@ async fn pensieve_layer() {
     bad_args["props"] = json!({ "layer": "all" });
     bad_args["links"] = json!([{ "rel": "related", "to": bob_own }]);
     let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
-    assert!(e.contains("전체 기억만 가리킬 수 있어요"), "{e}");
+    assert!(e.contains("회사 기억만 가리킬 수 있어요"), "{e}");
     // 오너의 개인 기억도, 없는 기억도 같은 문장으로 거절한다
     for target in [boss_own.as_str(), "m_nothere"] {
         bad_args["links"] = json!([{ "rel": "related", "to": target }]);
@@ -315,14 +315,14 @@ async fn pensieve_layer() {
         assert_eq!(
             e,
             format!(
-                "{target} 는 전체 기억이 아니에요. 전체 기억은 모든 계정이 읽으므로 관계와 본문의 memory 는 전체 기억만 가리킬 수 있어요"
+                "{target} 는 회사 기억이 아니에요. 회사 기억은 모든 계정이 읽으므로 관계와 본문의 memory 는 회사 기억만 가리킬 수 있어요"
             )
         );
     }
     bad_args["links"] = json!([]);
     bad_args["body"] = json!([{ "t": "text", "c": [{ "memory": boss_own }] }]);
     let e = refused(store::write(&db::conn(), who(b), &bad_args, today()));
-    assert!(e.contains("전체 기억만 가리킬 수 있어요"), "{e}");
+    assert!(e.contains("회사 기억만 가리킬 수 있어요"), "{e}");
     // 전체 기억을 가리키는 것은 된다
     bad_args["body"] = json!([{ "t": "text", "c": [{ "memory": all_house }] }]);
     bad_args["links"] = json!([{ "rel": "related", "to": all_house }]);
@@ -617,7 +617,7 @@ fn line_of<'a>(text: &'a str, id: &str) -> Option<&'a str> {
     text.lines().find(|l| l.contains(&format!("({id})")))
 }
 
-/// 오너, 다른 계정, 처음 설정을 한 계정의 시작 묶음: [전체] 표시, 기한 지남, 처음 설정 문구
+/// 오너, 다른 계정, 처음 설정을 한 계정의 시작 묶음: [회사] 표시, 기한 지남, 처음 설정 문구
 fn start_bundle(boss: i64, all_house: &str) {
     let carol = user("carol");
     let dan = user("dan");
@@ -644,19 +644,19 @@ fn start_bundle(boss: i64, all_house: &str) {
     let (tb, tc, td) = (bundle(boss), bundle(carol), bundle(dan));
     for t in [&tb, &tc, &td] {
         let l = line_of(t, all_house).expect("전체 안의 규칙이 있다");
-        assert!(l.starts_with("- [전체] 계층시험"), "{l}");
-        assert!(t.contains("[전체] 는 모든 계정이"), "{t}");
+        assert!(l.starts_with("- [회사] 계층시험"), "{l}");
+        assert!(t.contains("[회사] 는 모든 계정이"), "{t}");
     }
     // 기한 지남은 모든 계정에 보인다. 사용자가 정한 선호 규칙이라 만료되지 않고, 쓴 계정에만 묻는 알림이 온다
     let lb = line_of(&tb, &late).expect("오너 묶음에 있다");
     assert!(
-        lb.contains("기한 지남") && lb.contains("[전체] 묶음시험"),
+        lb.contains("기한 지남") && lb.contains("[회사] 묶음시험"),
         "{lb}"
     );
     assert!(tb.contains("기한 지난 선호 규칙 1개"), "{tb}");
     let lc = line_of(&tc, &late).expect("다른 계정 묶음에 있다");
     assert!(
-        lc.contains("기한 지남") && lc.contains("[전체] 묶음시험"),
+        lc.contains("기한 지남") && lc.contains("[회사] 묶음시험"),
         "{lc}"
     );
     assert!(
@@ -699,7 +699,7 @@ fn start_bundle(boss: i64, all_house: &str) {
     let v = ok(store::write(&db::conn(), who(carol), &similar, today()));
     let note = v["all_note"].as_str().expect("all_note");
     assert!(
-        note.starts_with("전체에 이미 있어요") && note.contains(&late),
+        note.starts_with("회사 기억에 이미 있어요") && note.contains(&late),
         "{note}"
     );
 

@@ -4,7 +4,7 @@
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import { titleOf } from '../../lib/page';
-  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, layerLabel, relLabel, sourceLabel, subtypeLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
+  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, company, kindLabel, layerLabel, relLabel, sourceLabel, subtypeLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
   import { confirm } from '../../stores/confirm.svelte';
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
@@ -109,7 +109,7 @@
         <p class="banner warn">검토 기한이 지나 만료됐어요. AI 가 처음에 읽지 않고, 확인해 기한을 늘리면 다시 쓰여요.</p>
       {/if}
       {#if m.layer === 'all' && !m.mine}
-        <p class="banner">모든 계정이 함께 읽는 전체 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 오너 계정이 승인해야 해요.</p>
+        <p class="banner">모든 계정이 함께 읽는 {company()} 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 오너 계정이 승인해야 해요.</p>
       {:else if m.layer !== 'all' && layerLabel(m.layer, m.layer_name) && !m.mine}
         <p class="banner">팀 구성원이 함께 읽는 팀 기억이에요. 바꾸거나 내리려면 AI 가 제안을 올리고 그 팀의 오너 계정이 승인해야 해요.</p>
       {/if}

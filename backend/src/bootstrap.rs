@@ -56,6 +56,7 @@ pub async fn app() -> db::Result<App> {
     }
     crate::pensieve::embed::start();
     session::init_store()?;
+    crate::users::guard_sessions(&db::conn())?;
     files::measure_all()?;
     store::open().map_err(|e| db::DbError::msg(e.to_string()))?;
     pending::start()?;

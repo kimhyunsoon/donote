@@ -1,10 +1,13 @@
 import { closeAll } from '../lib/modal';
 
 // 주소(해시)는 두 틀이 함께 쓴다. 모든 주소는 두 틀에서 모두 그려진다
-export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number } | { name: 'pensieve' } | { name: 'graph' } | { name: 'memory'; id: string } | { name: 'proposals' } | { name: 'proposal'; id: string };
+export type Route = { name: 'home' } | { name: 'page'; id: string } | { name: 'notice'; id: number } | { name: 'pensieve' } | { name: 'graph' } | { name: 'memory'; id: string } | { name: 'proposals' } | { name: 'proposal'; id: string } | { name: 'admin'; part: AdminPart };
+
+/** 관리 화면에서 고르는 것 */
+export type AdminPart = 'accounts' | 'teams' | 'company';
 
 /** Pensieve 화면의 주소인지 */
-export const inPensieve = (r: Route): boolean => r.name === 'pensieve' || r.name === 'graph' || r.name === 'memory' || r.name === 'proposals' || r.name === 'proposal';
+export const inPensieve = (r: Route): boolean => r.name === 'pensieve' || r.name === 'graph' || r.name === 'memory' || r.name === 'proposals' || r.name === 'proposal' || r.name === 'admin';
 
 export function parse(hash: string): Route {
   const body = hash.replace(/^#/, '');
@@ -19,6 +22,8 @@ export function parse(hash: string): Route {
   if (body === '/pensieve/proposals') return { name: 'proposals' };
   const proposal = /^\/pensieve\/proposals\/(p_[a-z0-9]+)$/.exec(body);
   if (proposal?.[1]) return { name: 'proposal', id: proposal[1] };
+  const admin = /^\/pensieve\/admin(?:\/(accounts|teams|company))?$/.exec(body);
+  if (admin) return { name: 'admin', part: (admin[1] ?? 'accounts') as AdminPart };
   return { name: 'home' };
 }
 
@@ -30,6 +35,7 @@ export function href(r: Route): string {
   if (r.name === 'graph') return '#/pensieve/graph';
   if (r.name === 'proposals') return '#/pensieve/proposals';
   if (r.name === 'proposal') return `#/pensieve/proposals/${r.id}`;
+  if (r.name === 'admin') return `#/pensieve/admin/${r.part}`;
   return `#/page/${r.id}`;
 }
 

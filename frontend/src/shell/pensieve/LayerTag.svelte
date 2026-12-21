@@ -1,7 +1,7 @@
 <script lang="ts">
   import { layerLabel, type Layer } from '../../lib/pensieve';
 
-  // 기억의 가장 큰 분류. 전체는 진한 바탕, 팀은 색 바탕, 개인은 테두리로 나눈다
+  // 기억의 가장 큰 분류. 회사는 진한 바탕, 팀은 색 바탕, 개인은 테두리로 나눈다
   let { layer, name }: { layer: Layer | undefined; name?: string } = $props();
   const kind = $derived(layer === 'all' ? 'all' : layerLabel(layer, name) ? 'team' : 'mine');
 </script>

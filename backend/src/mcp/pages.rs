@@ -84,7 +84,8 @@ fn object(v: Value) -> Map<String, Value> {
 
 /// 안내 글과 멘션에 쓰는 사용자. `me` 는 키 주인이다
 pub fn guide(key: &Key, _args: &Value) -> Out {
-    let users = db::all(&db::conn(), "SELECT id, name FROM users ORDER BY id", &[])?;
+    let sql = "SELECT id, name FROM users WHERE left_at IS NULL ORDER BY id";
+    let users = db::all(&db::conn(), sql, &[])?;
     Ok(json!({ "guide": GUIDE, "users": users, "me": key.user_id }))
 }
 

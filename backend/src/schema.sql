@@ -4,7 +4,19 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,            -- argon2id
   name          TEXT NOT NULL DEFAULT '', -- 화면에 보이는 이름. 다른 사용자와 겹치지 않는다
   emoji         TEXT,                     -- 프로필 이모지(페이지 아이콘과 같은 이름). 없으면 기본 모양
-  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  left_at       TEXT                      -- 관리에서 뺀 한국 시각. 뺀 계정은 로그인하지 못하고 글과 이름은 남는다
+);
+
+-- 관리 화면에서 바꾼 일. 비밀번호는 바꾼 사실만 남긴다
+CREATE TABLE IF NOT EXISTS admin_log (
+  id      INTEGER PRIMARY KEY,
+  by_user INTEGER NOT NULL,               -- 바꾼 관리자
+  user_id INTEGER,                        -- 바뀐 계정. 팀과 회사 이름은 NULL
+  action  TEXT NOT NULL,                  -- account_create, account_remove, account_restore, password, team, team_owner, admin, team_create, team_rename, company_rename
+  before  TEXT,
+  after   TEXT,
+  at      TEXT NOT NULL                   -- 한국 시각
 );
 
 -- 올린 파일. 내용은 데이터 폴더의 files/<id> 에 있다
@@ -174,7 +186,7 @@ CREATE INDEX IF NOT EXISTS pv_entries_layer ON pv_entries (layer);
 -- 개인이 아닌 Pensieve 계층
 CREATE TABLE IF NOT EXISTS pv_layers (
   id   TEXT PRIMARY KEY,                  -- all 이나 팀 id
-  name TEXT NOT NULL,
+  name TEXT NOT NULL,                     -- all 은 회사 이름, 팀은 팀 이름. 서로 겹치지 않는다
   kind TEXT NOT NULL DEFAULT 'all'        -- all(모든 계정이 읽음), team(구성원만)
 );
 

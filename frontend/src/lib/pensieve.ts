@@ -1,6 +1,7 @@
+import { session } from '../stores/session.svelte';
 import type { Block } from './page';
 
-// Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람과 전체 기억 제안의 승인, 반려, 철회만 하고, 서버의 코드 값을 한글로 보인다
+// Pensieve 는 외부 AI 가 쓰는 기억이다. 화면은 열람과 계층 기억 제안의 승인, 반려, 철회, 관리만 하고, 서버의 코드 값을 한글로 보인다
 
 /** 연결한 AI 에게 Pensieve 처음 설정을 부탁하는 첫 문장 */
 export const SETUP_ASK = 'Pensieve 처음 설정을 도와줘';
@@ -77,12 +78,15 @@ export function relLabel(rel: string, dir: 'out' | 'in'): string {
   return dir === 'out' ? pair[0] : pair[1];
 }
 
-/** all 은 모든 계정이 함께 읽는 전체 기억, personal 은 이 계정만의 기억, 그 밖은 팀 id(구성원만 읽는 팀 기억) */
+/** 관리자가 정한 회사 이름. 모든 계정이 함께 읽는 기억(all)에 붙는다 */
+export const company = (): string => session.company || '회사';
+
+/** all 은 모든 계정이 함께 읽는 기억(화면에서는 회사 이름), personal 은 이 계정만의 기억, 그 밖은 팀 id(구성원만 읽는 팀 기억) */
 export type Layer = string;
 
 /** 계층을 화면에 보이는 이름으로. 개인 기억은 없다 */
 export function layerLabel(layer: Layer | undefined, name?: string): string | null {
-  if (layer === 'all') return '전체';
+  if (layer === 'all') return company();
   if (!layer || layer === 'personal') return null;
   return name ?? layer;
 }
@@ -93,7 +97,7 @@ export interface LayerGroup<T extends MemoryName> {
   items: T[];
 }
 
-/** 목록을 전체, 팀, 개인 차례로 묶는다. 묶음 안의 차례는 그대로다 */
+/** 목록을 회사, 팀, 개인 차례로 묶는다. 묶음 안의 차례는 그대로다 */
 export function byLayer<T extends MemoryName>(list: readonly T[]): LayerGroup<T>[] {
   const groups = new Map<Layer, LayerGroup<T>>();
   for (const m of list) {
@@ -235,7 +239,7 @@ export interface ProposalSummary {
 
 export interface ProposalList {
   proposals: ProposalSummary[];
-  /** 이 계정이 오너인 계층(전체나 팀)이 있다 */
+  /** 이 계정이 오너인 계층(회사나 팀)이 있다 */
   owner: boolean;
   pending: number;
 }

@@ -114,6 +114,9 @@ pub fn migrate() -> Result<()> {
     if !db::columns(&c, "users")?.iter().any(|n| n == "emoji") {
         db::exec(&c, "ALTER TABLE users ADD COLUMN emoji TEXT")?;
     }
+    if !db::columns(&c, "users")?.iter().any(|n| n == "left_at") {
+        db::exec(&c, "ALTER TABLE users ADD COLUMN left_at TEXT")?;
+    }
     if !db::columns(&c, "shares")?.iter().any(|n| n == "deep") {
         db::exec(
             &c,
