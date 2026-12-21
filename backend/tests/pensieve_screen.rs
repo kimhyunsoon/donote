@@ -233,6 +233,29 @@ async fn pensieve_screen() {
     let (status, _) = get(&app, &mine, "/api/pensieve?kind=nope").await;
     assert_eq!(status, 400);
 
+    // 관계도: 보이는 지금 기억과 관계만. 내린 것과 남의 것은 없다
+    let (status, _) = http(&app, "GET", "/api/pensieve/graph", &[], None).await;
+    assert_eq!(status, 401);
+    let (status, v) = get(&app, &mine, "/api/pensieve/graph").await;
+    assert_eq!(status, 200, "{v}");
+    let mut seen: Vec<&str> = v["memories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["id"].as_str().unwrap())
+        .collect();
+    seen.sort_unstable();
+    let mut want = [rule_id.as_str(), project_id.as_str(), chore_id.as_str()];
+    want.sort_unstable();
+    assert_eq!(seen, want, "{v}");
+    assert_eq!(
+        v["links"],
+        json!([{ "from": rule_id, "to": project_id, "rel": "applies_to" }])
+    );
+    let (_, v) = get(&app, &theirs, "/api/pensieve/graph").await;
+    assert_eq!(v["links"], json!([]), "{v}");
+    assert!(!v.to_string().contains(&rule_id), "{v}");
+
     // 하나 보기: 본문의 블럭 id 가 남고, 관계와 참조한 기억의 이름이 있다
     let (status, v) = get(&app, &mine, &format!("/api/pensieve/{rule_id}")).await;
     assert_eq!(status, 200, "{v}");

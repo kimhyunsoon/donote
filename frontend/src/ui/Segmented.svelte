@@ -9,8 +9,10 @@
     onchange: (value: T) => void;
     /** 양 끝이 완전히 둥글다 */
     round?: boolean;
+    /** 제목 옆에 놓는 작은 크기 */
+    small?: boolean;
   }
-  let { label, options, value, onchange, round = false }: Props = $props();
+  let { label, options, value, onchange, round = false, small = false }: Props = $props();
 
   let root: HTMLElement | undefined = $state();
 
@@ -26,7 +28,7 @@
   }
 </script>
 
-<div class="seg" class:round role="radiogroup" aria-label={label} tabindex="-1" bind:this={root} {onkeydown}>
+<div class="seg" class:round class:small role="radiogroup" aria-label={label} tabindex="-1" bind:this={root} {onkeydown}>
   {#each options as o (o.value)}
     <button
       type="button"
@@ -45,6 +47,8 @@
   button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 14px; border-radius: calc(var(--r) - 2px); min-height: max(32px, calc(var(--tap) - 8px)); color: var(--sub); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .round { border-radius: 999px; padding: 4px; }
   .round button { border-radius: 999px; }
+  .small { padding: 3px; }
+  .small button { min-height: max(26px, calc(var(--tap) - 10px)); padding: 0 11px; font-size: var(--fs-small); }
   .on { background: var(--sel); color: var(--ink); font-weight: 600; }
   button:disabled { opacity: 0.4; }
 </style>

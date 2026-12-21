@@ -160,8 +160,8 @@
     <div class="col" class:wide>
       {#if view.name === 'page'}
         <PageView />
-      {:else if view.name === 'pensieve' || view.name === 'proposals'}
-        <PensieveList proposals={view.name === 'proposals'} onsettings={() => ((linkFirst = true), pick('settings'))} />
+      {:else if view.name === 'pensieve' || view.name === 'graph' || view.name === 'proposals'}
+        <PensieveList view={view.name} onsettings={() => ((linkFirst = true), pick('settings'))} />
       {:else if view.name === 'proposal'}
         {#key view.id}<ProposalView id={view.id} />{/key}
       {:else if view.name === 'memory'}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { dateLabel } from '../../lib/dates';
-  import { KIND_COLOR, areaLabel, kindLabel, relLabel, sourceLabel, type MemoryKind, type MemorySheetData } from '../../lib/pensieve';
+  import { KIND_COLOR, areaLabel, kindLabel, relLabel, sourceLabel, subtypeLabel, type MemoryKind, type MemorySheetData } from '../../lib/pensieve';
   import { href } from '../../stores/route.svelte';
   import MemoryBody from './MemoryBody.svelte';
 
@@ -13,7 +13,8 @@
 <div class="sheet">
   <p class="title">{m.title}</p>
   <dl class="facts">
-    <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
+    <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind)}</span></dd>
+    {#if m.subtype}<dt>구분</dt><dd>{subtypeLabel(m.subtype)}</dd>{/if}
     <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
     {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}
     <dt>근거</dt><dd>{m.basis === 'ai' ? 'AI 추론' : '사용자가 말하거나 확인함'}</dd>

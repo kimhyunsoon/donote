@@ -63,10 +63,9 @@ const REL_LABEL: Record<string, [string, string]> = {
 /** rev 를 올리는 쓰기와 만들기. 그때의 내용을 볼 수 있다 */
 export const SNAPSHOT_ACTIONS = new Set(['create', 'update', 'retire', 'supersede', 'extend']);
 
-export function kindLabel(kind: string, subtype?: string | null): string {
-  const k = KIND_LABEL[kind as MemoryKind] ?? kind;
-  return subtype ? `${k}, ${SUBTYPE_LABEL[subtype] ?? subtype}` : k;
-}
+export const kindLabel = (kind: string): string => KIND_LABEL[kind as MemoryKind] ?? kind;
+/** 종류 안의 구분. 상세에서만 보인다 */
+export const subtypeLabel = (s: string): string => SUBTYPE_LABEL[s] ?? s;
 
 export const areaLabel = (a: string): string => AREA_LABEL[a] ?? a;
 export const sourceLabel = (s: string): string => SOURCE_LABEL[s] ?? s;
@@ -86,6 +85,25 @@ export function layerLabel(layer: Layer | undefined, name?: string): string | nu
   if (layer === 'all') return '전체';
   if (!layer || layer === 'personal') return null;
   return name ?? layer;
+}
+
+export interface LayerGroup<T extends MemoryName> {
+  layer: Layer;
+  name: string;
+  items: T[];
+}
+
+/** 목록을 전체, 팀, 개인 차례로 묶는다. 묶음 안의 차례는 그대로다 */
+export function byLayer<T extends MemoryName>(list: readonly T[]): LayerGroup<T>[] {
+  const groups = new Map<Layer, LayerGroup<T>>();
+  for (const m of list) {
+    const layer = m.layer ?? 'personal';
+    const g = groups.get(layer);
+    if (g) g.items.push(m);
+    else groups.set(layer, { layer, name: layerLabel(layer, m.layer_name) ?? '개인', items: [m] });
+  }
+  const rank = (g: LayerGroup<T>): number => (g.layer === 'all' ? 0 : g.layer === 'personal' ? 2 : 1);
+  return [...groups.values()].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'ko'));
 }
 
 export interface MemoryName {
@@ -162,6 +180,17 @@ export interface MemoryList {
   stored: number;
   /** 이 계정이 속한 팀 */
   teams: MemoryTeam[];
+}
+
+export interface GraphLink {
+  from: string;
+  to: string;
+  rel: string;
+}
+
+export interface MemoryGraph {
+  memories: MemoryName[];
+  links: GraphLink[];
 }
 
 /** off 는 계정마다 끄던 옛 제안이라 지난 제안에만 있다 */

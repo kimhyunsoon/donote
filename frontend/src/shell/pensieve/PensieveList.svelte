@@ -2,28 +2,33 @@
   import { onMount } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
-  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, kindLabel, layerLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
+  import { KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
   import CopyField from '../CopyField.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
   import { href, router } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
   import Segmented from '../../ui/Segmented.svelte';
+  import LayerTag from './LayerTag.svelte';
+  import MemoryGraph from './MemoryGraph.svelte';
 
-  /** proposals 면 기억 대신 제안을 보인다 */
-  let { onsettings, proposals = false }: { onsettings: () => void; proposals?: boolean } = $props();
+  type View = 'pensieve' | 'graph' | 'proposals';
+  let { onsettings, view }: { onsettings: () => void; view: View } = $props();
 
-  // 화면은 두 단이다. 맨 위에서 기억과 제안을 고르고, 기억 안에서 종류와 상태를 따로 거른다
-  type View = 'memories' | 'proposals';
-  const view = $derived<View>(proposals ? 'proposals' : 'memories');
+  // 화면은 두 단이다. 맨 위에서 목록, 관계도, 제안을 고르고, 목록 안에서 종류와 상태를 따로 거른다
   const views = $derived([
-    { value: 'memories' as const, label: '기억' },
+    { value: 'pensieve' as const, label: '목록' },
+    { value: 'graph' as const, label: '관계도' },
     { value: 'proposals' as const, label: pensieve.pending > 0 ? `제안 ${pensieve.pending}` : '제안' },
   ]);
 
-  function pickView(v: View): void {
-    router.go({ name: v === 'proposals' ? 'proposals' : 'pensieve' });
-  }
+  const lead = $derived(
+    {
+      pensieve: 'AI 가 쓰고 고치는 기억이에요.',
+      graph: '기억이 서로 어떻게 이어지는지 보여요.',
+      proposals: pensieve.owner ? '승인하면 전체나 팀 기억에 반영돼요.' : '오너가 승인하면 전체나 팀 기억에 반영돼요.',
+    }[view],
+  );
 
   // 보관 탭에는 내린 것과 기한 지난 것을 함께 둔다. 기한 지난 것은 현재에서 뺀다
   type Tab = MemoryKind | 'all' | 'retired';
@@ -60,6 +65,8 @@
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
   const empty = $derived(pensieve.known && pensieve.layer === null && pensieve.stored === 0);
 
+  const groups = $derived(byLayer(shown));
+
   function oninput(e: Event & { currentTarget: HTMLInputElement }): void {
     if (e instanceof InputEvent && e.isComposing) return;
     pensieve.filter({ query: e.currentTarget.value });
@@ -70,9 +77,9 @@
   <div class="top">
     <div>
       <h1 class="disp"><Icon name="brain" size={28} />Pensieve</h1>
-      <p class="sub lead">AI 가 쓰고 고치는 기억이에요.</p>
+      <p class="sub lead">{lead}</p>
     </div>
-    {#if !empty}<Segmented round label="보기" options={views} value={view} onchange={pickView} />{/if}
+    {#if !empty}<Segmented round small label="보기" options={views} value={view} onchange={(name) => router.go({ name })} />{/if}
   </div>
 
   {#if empty}
@@ -82,6 +89,8 @@
       <div class="ask"><CopyField label="첫 문장" value={SETUP_ASK} /></div>
       <Button onclick={onsettings}>설정 열기</Button>
     </div>
+  {:else if view === 'graph'}
+    <MemoryGraph />
   {:else if view === 'proposals'}
     {#if pensieve.proposalsState === 'error'}
       <div class="note" in:fade>
@@ -91,7 +100,6 @@
     {:else if pensieve.proposalsState === 'ready' && pensieve.proposals.length === 0}
       <p class="note" in:fade>{pensieve.owner ? '기다리는 제안이 없어요.' : '아직 올린 제안이 없어요.'}</p>
     {:else}
-      <p class="sub small hint">{pensieve.owner ? '다른 계정의 AI 가 이 계정이 오너인 전체나 팀 기억에 올린 제안과 이 계정의 제안이에요. 승인해야 반영돼요.' : '이 계정의 AI 가 전체나 팀 기억에 올린 제안이에요. 오너 계정이 승인하면 반영돼요.'}</p>
       <label class="pill">
         <Icon name="magnifying-glass" size={16} />
         <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={proposalQuery} />
@@ -120,11 +128,11 @@
         <Icon name="magnifying-glass" size={16} />
         <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
       </label>
-      <select aria-label="팀으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
-        <option value="">모두 보기</option>
+      <select aria-label="계층으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
+        <option value="">모든 기억</option>
+        <option value="all">전체</option>
         {#each pensieve.teams as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
-        <option value="all">전체 기억</option>
-        <option value="personal">개인 기억</option>
+        <option value="personal">개인</option>
       </select>
     </div>
 
@@ -142,33 +150,35 @@
     {:else if pensieve.listState === 'ready' && shown.length === 0}
       <p class="note" in:fade>조건에 맞는 기억이 없어요.</p>
     {:else}
-      <ul class="list">
-        {#each shown as m (m.id)}
-          <li>
-            <a href={href({ name: 'memory', id: m.id })} class:gone={m.status === 'retired' || m.status === 'superseded'}>
-              <span class="title">{m.title}</span>
-              <span class="meta">
-                <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
-                {#if m.layer === 'all'}<span class="st all" title="모든 계정이 함께 읽는 기억">전체</span>
-                {:else if layerLabel(m.layer, m.layer_name)}<span class="st all" title="팀 구성원이 함께 읽는 기억">{layerLabel(m.layer, m.layer_name)}</span>{/if}
-                {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
-                {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
-                {#if m.security}<span class="st sec">보안</span>{/if}
-                <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
-                <span class="sub num when">{dateLabel(m.updated_at)}</span>
-              </span>
-              {#if m.snippet}<span class="sub snippet">{m.snippet}</span>{/if}
-            </a>
-          </li>
-        {/each}
-      </ul>
+      {#each groups as g (g.layer)}
+        <h2 class="disp group">{g.name}<span class="num count">{g.items.length}</span></h2>
+        <ul class="list">
+          {#each g.items as m (m.id)}
+            <li>
+              <a href={href({ name: 'memory', id: m.id })} class:gone={m.status === 'retired' || m.status === 'superseded'}>
+                <span class="title">{m.title}</span>
+                <span class="meta">
+                  <LayerTag layer={m.layer} name={m.layer_name} />
+                  <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind)}</span>
+                  {#if m.status !== 'valid'}<span class="st {m.status}">{STATUS_LABEL[m.status]}</span>{/if}
+                  {#if m.basis === 'ai'}<span class="st" title="사용자가 확인하지 않은 AI 추론">AI 추론</span>{/if}
+                  {#if m.security}<span class="st sec">보안</span>{/if}
+                  <span class="sub">{m.areas.map(areaLabel).join(', ')}</span>
+                  <span class="sub num when">{dateLabel(m.updated_at)}</span>
+                </span>
+                {#if m.snippet}<span class="sub snippet">{m.snippet}</span>{/if}
+              </a>
+            </li>
+          {/each}
+        </ul>
+      {/each}
     {/if}
   {/if}
 </section>
 
 <style>
   .pensieve { padding-top: 12px; }
-  .top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px 20px; }
+  .top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; }
   h1 { display: flex; align-items: center; gap: 10px; font-size: var(--fs-title); }
   .lead { margin-top: 6px; font-size: var(--fs-small); }
   .pill { display: flex; align-items: center; gap: 6px; height: 40px; margin-top: 20px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
@@ -183,7 +193,9 @@
   .tabs button.on { border-color: var(--ink); background: var(--ink); color: var(--bg); }
   .count { opacity: 0.7; }
   .small { font-size: var(--fs-small); }
-  .list { margin: 10px 0 0; padding: 0; list-style: none; }
+  .group { display: flex; align-items: baseline; gap: 8px; margin-top: 28px; padding-bottom: 6px; border-bottom: 2px solid var(--ink); font-size: var(--fs-h3); }
+  .group .count { font-size: var(--fs-small); font-weight: 400; }
+  .list { margin: 4px 0 0; padding: 0; list-style: none; }
   .list a { display: flex; flex-direction: column; gap: 4px; padding: 12px 10px; margin: 0 -10px; border-radius: var(--r); transition: background-color var(--t-fast) var(--ease); }
   .list li + li a { border-top: 1px solid var(--line); border-radius: 0; }
   .title { font-weight: 500; overflow-wrap: anywhere; }
@@ -192,12 +204,14 @@
   .kind { padding: 0 8px; border-radius: var(--rt); font-weight: 500; }
   .st { padding: 0 8px; border: 1px solid var(--line); border-radius: var(--rt); color: var(--sub); }
   .st.overdue, .st.expired, .st.no { border-color: currentColor; color: var(--danger); }
-  .st.all { border-color: var(--acc); color: var(--acc); }
-  .hint { margin-top: 12px; }
   .when { margin-left: auto; }
   .snippet { font-size: var(--fs-small); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .ask { width: min(360px, 100%); }
   .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
+  /* 좁으면 늘 두 줄로 둔다. 설명 길이에 따라 라디오 자리가 옮겨 다니지 않는다 */
+  @media (max-width: 600px) {
+    .top { flex-direction: column; align-items: flex-start; }
+  }
   @media (hover: hover) {
       .list a:hover { background: var(--sel); }
     .tabs button:not(.on):hover { background: var(--sel); color: var(--ink); }

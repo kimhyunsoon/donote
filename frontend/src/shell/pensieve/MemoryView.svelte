@@ -4,7 +4,7 @@
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import { titleOf } from '../../lib/page';
-  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, layerLabel, relLabel, sourceLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
+  import { KIND_COLOR, SNAPSHOT_ACTIONS, STATUS_LABEL, actionLabel, areaLabel, kindLabel, layerLabel, relLabel, sourceLabel, subtypeLabel, type MemoryKind, type MemoryLink, type Source } from '../../lib/pensieve';
   import { confirm } from '../../stores/confirm.svelte';
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
@@ -12,6 +12,7 @@
   import { toast } from '../../stores/toast.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
+  import LayerTag from './LayerTag.svelte';
   import MemoryBody from './MemoryBody.svelte';
 
   let { id }: { id: string } = $props();
@@ -114,9 +115,9 @@
       {/if}
 
       <dl class="facts">
-        {#if m.layer === 'all'}<dt>계층</dt><dd>전체</dd>
-        {:else if layerLabel(m.layer, m.layer_name)}<dt>계층</dt><dd>{layerLabel(m.layer, m.layer_name)}</dd>{/if}
-        <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
+        <dt>계층</dt><dd><LayerTag layer={m.layer} name={m.layer_name} /></dd>
+        <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind)}</span></dd>
+        {#if m.subtype}<dt>구분</dt><dd>{subtypeLabel(m.subtype)}</dd>{/if}
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
         {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}
         <dt>상태</dt><dd class:warn={m.status === 'overdue' || m.status === 'expired'}>{STATUS_LABEL[m.status]}</dd>
@@ -161,7 +162,7 @@
             {#each g.items as l (l.id + l.rel)}
               <li>
                 <a class="pageref" class:gone={l.status === 'retired' || l.status === 'superseded'} href={href({ name: 'memory', id: l.id })}>{l.title}</a>
-                <span class="sub small">{kindLabel(l.kind, l.subtype)}</span>
+                <span class="sub small">{kindLabel(l.kind)}</span>
                 {#if l.rel === 'affects' && l.props && 'fixed' in l.props}<span class="st">{l.props.fixed === true ? '해결됨' : '미해결'}</span>{/if}
               </li>
             {/each}

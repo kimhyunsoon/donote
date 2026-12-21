@@ -4053,6 +4053,19 @@ pub fn screen_list(
     }))
 }
 
+/// 관계도: 이 계정에 보이는 지금 기억(기한 지난 것 포함)과 그 사이의 열린 관계
+pub fn screen_graph(c: &Connection, user: i64, today: NaiveDate) -> Result<Value> {
+    let rows = current_entries(c, user)?;
+    let ids: HashSet<&str> = rows.iter().map(|r| s(r, "id")).collect();
+    let links: Vec<Value> = links_of_user(c, user)?
+        .iter()
+        .filter(|l| ids.contains(l.src.as_str()) && ids.contains(l.dst.as_str()))
+        .map(|l| json!({ "from": l.src, "to": l.dst, "rel": l.rel }))
+        .collect();
+    let memories: Vec<Value> = rows.iter().map(|r| brief(r, today)).collect();
+    Ok(json!({ "memories": memories, "links": links }))
+}
+
 /// 화면이 그리는 본문. 토글과 목록의 키로 블럭 id 를 남긴다
 fn screen_body(
     c: &Connection,

@@ -26,7 +26,7 @@
         {#each list as m (m.id)}
           <li>
             <a href={href({ name: 'memory', id: m.id })}>
-              <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span>
+              <span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind)}</span>
               <span class="title">{m.title}</span>
               {#if layerLabel(m.layer, m.layer_name)}<span class="st">{layerLabel(m.layer, m.layer_name)}</span>{/if}
               {#if m.status === 'overdue' || m.status === 'expired'}<span class="st warn">{STATUS_LABEL[m.status]}</span>{/if}

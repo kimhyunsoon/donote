@@ -71,6 +71,11 @@ async fn list(req: Req) -> HResult {
     .await
 }
 
+async fn graph(req: Req) -> HResult {
+    let user = user(&req);
+    run(move |c| store::screen_graph(c, user, today()).map(Some)).await
+}
+
 async fn one(req: Req) -> HResult {
     let user = user(&req);
     let id = req.param("id").to_string();
@@ -205,6 +210,7 @@ async fn retire(req: Req) -> HResult {
 pub fn register(r: &mut Routes) {
     let auth = Some(require_auth as _);
     r.add("GET", "", "/api/pensieve", auth, list);
+    r.add("GET", "/api/pensieve", "/graph", auth, graph);
     r.add("GET", "/api/pensieve", "/:id", auth, one);
     r.add("GET", "/api/pensieve", "/:id/history", auth, history);
     r.add("GET", "/api/pensieve", "/:id/history/:rev", auth, at);
