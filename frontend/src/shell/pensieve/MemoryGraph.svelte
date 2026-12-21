@@ -220,6 +220,8 @@
   .rest { padding-bottom: 8px; font-size: var(--fs-small); }
   .rest a { padding: 5px 0; overflow-wrap: anywhere; }
   .note { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 12vh; color: var(--sub); text-align: center; }
+  /* 아래 제목의 위 여백 32px 와 더해 위아래가 같다 */
+  .draw .note { padding: 64px 0 32px; }
   @media (hover: hover) {
     .near button:hover, .rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
     .spot:hover .hit { fill: var(--sel); }
