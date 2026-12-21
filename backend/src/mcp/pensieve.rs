@@ -106,6 +106,12 @@ pub fn guide(key: &Key, args: &Value) -> Out {
         if start["teams"].as_array().is_some_and(|t| !t.is_empty()) {
             v["teams"] = start["teams"].clone();
         }
+        if start["other_teams"]
+            .as_array()
+            .is_some_and(|t| !t.is_empty())
+        {
+            v["other_teams"] = start["other_teams"].clone();
+        }
         if global_more > 0 {
             v["global_more"] = json!(global_more);
         }

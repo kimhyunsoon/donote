@@ -196,7 +196,7 @@ const OTHER_TEAM: &str = "other_team";
 /// 쓰기 props 의 승격 원본 칸. 기억에는 남기지 않고 제안의 payload 맨 위에 싣는다
 const PROMOTE_FROM: &str = "promote_from";
 /// 속하지 않은 팀의 기억을 읽은 결과에 붙이는 글
-const OTHER_TEAM_NOTE: &str = "other_team 표시가 있는 것은 이 계정이 속하지 않은 팀의 기억이에요. 참고로만 쓰고 이 계정의 규칙처럼 따르지 마세요. 근거로 쓰면 다른 팀 기억이라고 밝히고, 기한이 지났으면 그것도 밝혀요. 고치기, 내리기, 기한 늘리기는 그 팀 구성원만 해요";
+const OTHER_TEAM_NOTE: &str = "other_team 표시가 있는 것은 이 계정이 속하지 않은 팀의 기억이에요. 참고로만 쓰고 이 계정의 규칙처럼 따르지 마세요. 근거로 쓰면 다른 팀 기억이라고 밝히고, 기한이 지났으면 그것도 밝혀요. 고치기, 내리기, 기한 늘리기는 그 팀 구성원과 관리자만 제안할 수 있어요";
 
 /// 별칭 e 의 모든 칸과, 보는 계정(자리 표시 번호 `$n`)에게 그 기억의 오너인 칸, 팀 기억이면 팀 이름 칸,
 /// 보는 계정이 속하지 않은 팀의 기억인지의 칸.
@@ -279,6 +279,14 @@ fn need_member(c: &Connection, user: i64, id: &str) -> Result<Row> {
         )));
     }
     Ok(row)
+}
+
+/// 고치기, 내리기, 기한 늘리기를 할 수 있거나 제안할 수 있는 기억. 관리자는 속하지 않은 팀의 것도 제안한다
+fn need_propose(c: &Connection, user: i64, id: &str) -> Result<Row> {
+    if owns_all(c, user)? {
+        return need_read(c, user, id);
+    }
+    need_member(c, user, id)
 }
 
 /// 보이는 기억 하나
@@ -382,20 +390,6 @@ fn owns_any(c: &Connection, user: i64) -> Result<bool> {
     .is_some())
 }
 
-/// 이 계정이 읽는 계층인지. 전체는 모든 계정이, 팀은 그 구성원과 오너가 읽는다
-fn reads_layer(c: &Connection, layer: &str, user: i64) -> Result<bool> {
-    Ok(match layer {
-        LAYER_ALL => true,
-        LAYER_PERSONAL => false,
-        _ => db::get(
-            c,
-            "SELECT 1 AS n FROM pv_members WHERE layer = ? AND user_id = ?",
-            params![layer, user],
-        )?
-        .is_some(),
-    })
-}
-
 /// 이 계정이 속한 팀들(id, 이름)
 fn teams_of(c: &Connection, user: i64) -> Result<Vec<(String, String)>> {
     Ok(db::all(
@@ -407,6 +401,31 @@ fn teams_of(c: &Connection, user: i64) -> Result<Vec<(String, String)>> {
     .iter()
     .map(|r| (s(r, "id").to_string(), s(r, "name").to_string()))
     .collect())
+}
+
+/// 이 계정이 쓰거나 제안할 수 있는 팀들(id, 이름). 속한 팀이고, 관리자는 모든 팀이다
+fn teams_to(c: &Connection, user: i64) -> Result<Vec<(String, String)>> {
+    if !owns_all(c, user)? {
+        return teams_of(c, user);
+    }
+    Ok(db::all(
+        c,
+        "SELECT id, name FROM pv_layers WHERE kind = ? ORDER BY name, id",
+        params![KIND_TEAM],
+    )?
+    .iter()
+    .map(|r| (s(r, "id").to_string(), s(r, "name").to_string()))
+    .collect())
+}
+
+/// 이 계정이 속하지 않았지만 제안할 수 있는 팀. 관리자에게만 있다
+fn other_teams(c: &Connection, user: i64) -> Result<Vec<Value>> {
+    let mine = teams_of(c, user)?;
+    Ok(teams_to(c, user)?
+        .into_iter()
+        .filter(|t| !mine.contains(t))
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect())
 }
 
 /// 이 계정이 속한 팀과 오너인지. 시작 묶음과 처음 설정이 팀 기억이 없는 팀도 알린다
@@ -1073,7 +1092,7 @@ pub fn write_with(
             }
         }
         Some(_) => {
-            let row = need_member(c, who.user, id_arg(args, "id")?)?;
+            let row = need_propose(c, who.user, id_arg(args, "id")?)?;
             if want.as_deref().is_some_and(|l| l != layer(&row)) {
                 return Err(bad(format!(
                     "layer 는 바꿀 수 없어요({}). 새 계층으로 새로 쓰고 이것은 pensieve_retire 로 내려 주세요",
@@ -1216,7 +1235,7 @@ fn must_note(c: &Connection, user: i64, row: &Row) -> Result<Option<String>> {
 }
 
 /// `props.layer` 를 꺼낸 인자와 그 값. props 에는 남기지 않고, layer 만 있던 props 는 없앤다.
-/// 팀 id 는 이 계정이 속한 팀만 받는다(속하지 않은 팀은 없는 팀과 같은 문장으로 거절한다)
+/// 팀 id 는 이 계정이 쓰거나 제안할 수 있는 팀만 받는다(다른 팀은 없는 팀과 같은 문장으로 거절한다)
 fn layer_arg(c: &Connection, user: i64, args: &Value) -> Result<(Value, Option<String>)> {
     let mut out = args.clone();
     let Some(Value::Object(props)) = out.get_mut("props") else {
@@ -1227,9 +1246,9 @@ fn layer_arg(c: &Connection, user: i64, args: &Value) -> Result<(Value, Option<S
     };
     let want = match v.as_str() {
         Some(x @ (LAYER_ALL | LAYER_PERSONAL)) => x.to_string(),
-        Some(x) if teams_of(c, user)?.iter().any(|(id, _)| id == x) => x.to_string(),
+        Some(x) if teams_to(c, user)?.iter().any(|(id, _)| id == x) => x.to_string(),
         _ => {
-            let teams = teams_of(c, user)?;
+            let teams = teams_to(c, user)?;
             let all = layer_memory(c, LAYER_ALL)?;
             if teams.is_empty() {
                 return Err(bad(format!(
@@ -1241,7 +1260,7 @@ fn layer_arg(c: &Connection, user: i64, args: &Value) -> Result<(Value, Option<S
                 .map(|(id, name)| format!("{id}({name} 팀)"))
                 .collect();
             return Err(bad(format!(
-                "props.layer 는 {LAYER_ALL}(모든 계정이 읽는 {all}), {LAYER_PERSONAL}(이 계정만), 이 계정이 속한 팀 id {} 중 하나예요",
+                "props.layer 는 {LAYER_ALL}(모든 계정이 읽는 {all}), {LAYER_PERSONAL}(이 계정만), 팀 id {} 중 하나예요",
                 list.join(", ")
             )));
         }
@@ -1548,7 +1567,7 @@ fn all_only(c: &Connection, who: Who, to: &str, args: &Value, this: &str) -> Res
         if id == this {
             continue;
         }
-        let wide = entry_row(c, who.user, &id)?.is_some_and(|r| wider(layer(&r), to));
+        let wide = read_row(c, who.user, &id)?.is_some_and(|r| wider(layer(&r), to));
         if !wide {
             let all = layer_memory(c, LAYER_ALL)?;
             return Err(bad(if to == LAYER_ALL {
@@ -2047,13 +2066,15 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let owner = owns_any(c, user)?;
     let base = "SELECT p.*, u.name AS by_name, d.name AS decided_name FROM pv_proposals p \
          LEFT JOIN users u ON u.id = p.user_id LEFT JOIN users d ON d.id = p.decided_by";
-    // 오너인 계층의 기다리는 제안과 반려한 제안, 그리고 자기 제안(지금 읽는 계층의 것만)
+    // 오너인 계층의 기다리는 제안과 반려한 제안, 그리고 자기 제안(지금 제안할 수 있는 계층의 것만)
     let rows = db::all(
         c,
         &format!(
             "{base} WHERE (p.status IN (?2, ?3) AND p.layer IN \
              (SELECT m.layer FROM pv_members m WHERE m.user_id = ?1 AND m.role = ?4)) \
-             OR (p.user_id = ?1 AND (p.layer = ?5 OR p.layer IN (SELECT m.layer FROM pv_members m WHERE m.user_id = ?1))) \
+             OR (p.user_id = ?1 AND (p.layer = ?5 OR p.layer IN (SELECT m.layer FROM pv_members m WHERE m.user_id = ?1) \
+             OR (EXISTS (SELECT 1 FROM pv_members a WHERE a.layer = ?5 AND a.user_id = ?1 AND a.role = ?4) \
+             AND p.layer IN (SELECT z.id FROM pv_layers z)))) \
              ORDER BY p.status = ?3, p.created_at DESC, p.id LIMIT ?6"
         ),
         params![
@@ -2237,13 +2258,13 @@ fn proposal_fields(
         );
     }
     if let Some(list) = payload["links"].as_array().filter(|l| !l.is_empty()) {
-        // 상대는 보이는 기억이면 제목으로 보인다. 비운 끝은 이 기억이다
+        // 상대는 읽히는 기억이면 제목으로 보인다. 비운 끝은 이 기억이다
         let mut lines = vec![];
         for l in list {
             let end = |k: &str| -> Result<Value> {
                 Ok(match l[k].as_str() {
                     None | Some("") => Value::Null,
-                    Some(id) => match entry_row(c, user, id)? {
+                    Some(id) => match read_row(c, user, id)? {
                         Some(r) => json!({ "id": id, "title": s(&r, "title") }),
                         None => json!({ "id": id }),
                     },
@@ -2276,7 +2297,8 @@ pub fn screen_proposal(
     let to = s(&p, "layer");
     let owner = owns(c, to, user)?;
     // 팀을 떠난 계정은 그 팀에 올린 자기 제안도 보지 않는다
-    let mine = db::int(&p, "user_id") == Some(user) && reads_layer(c, to, user)?;
+    let mine = db::int(&p, "user_id") == Some(user)
+        && (to == LAYER_ALL || teams_to(c, user)?.iter().any(|t| t.0 == to));
     if !owner && !mine {
         return Ok(None);
     }
@@ -2362,7 +2384,7 @@ fn scope_of(c: &Connection, user: i64, row: &Row) -> Result<Value> {
         &format!(
             "SELECT e.id, e.title FROM pv_links l JOIN pv_entries e ON e.id = l.dst \
              WHERE l.src = ?1 AND l.rel = 'applies_to' AND l.retired_at IS NULL AND {} ORDER BY e.title",
-            visible("e", 2)
+            readable("e", 2)
         ),
         params![s(row, "id"), user],
     )?;
@@ -3122,7 +3144,7 @@ pub fn retire(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Resul
         Some(Value::String(x)) => Some(x.clone()),
         Some(_) => return Err(bad("superseded_by 는 새 기억 id 여야 해요")),
     };
-    let seen = need_member(c, who.user, &id)?;
+    let seen = need_propose(c, who.user, &id)?;
     layer_reason(&seen, reason.as_deref())?;
     if owner_of(&seen) != who.user {
         return propose_retire(c, who, &seen, args);
@@ -3162,7 +3184,7 @@ pub fn screen_retire(
 pub fn extend(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result<Value> {
     let id = id_arg(args, "id")?.to_string();
     let reason = fields::reason(args.get("reason"), true).map_err(bad)?;
-    let seen = need_member(c, who.user, &id)?;
+    let seen = need_propose(c, who.user, &id)?;
     layer_reason(&seen, reason.as_deref())?;
     if owner_of(&seen) != who.user && layer(&seen) != LAYER_PERSONAL {
         return propose_extend(c, who, &seen, args, today);
@@ -4584,6 +4606,7 @@ pub fn start(c: &Connection, who: Who, cwd: Option<&str>, today: NaiveDate) -> R
         "rejected": rejected,
         "setup": setup,
         "teams": member_teams(c, who.user)?,
+        "other_teams": other_teams(c, who.user)?,
         "company": company(c)?,
     }))
 }
@@ -4800,6 +4823,9 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
             2,
             "[팀 이름] 은 그 팀의 구성원만 함께 읽는 팀 기억이다. 규칙이 부딪혀 안의 규칙의 우선순위로 가려지지 않으면 개인, 지금 프로젝트의 팀, 다른 팀, 전체 순으로 앞의 것을 따르되 넓은 계층의 must 는 덮지 못한다. 지금 프로젝트의 팀이 아닌 두 팀의 규칙끼리 부딪히면 둘 다 밝히고 질문 창으로 묻는다.".into(),
         );
+    }
+    if let Some(line) = other_teams_line(start) {
+        head.insert(2, line);
     }
     // 팀 기억이 아직 없는 팀의 구성원도 자기 팀과 팀 id 를 알게 한다
     if let Some(line) = teams_line(start) {
@@ -5278,6 +5304,19 @@ fn teams_line(start: &Value) -> Option<String> {
         .collect();
     Some(format!(
         "이 계정이 속한 팀: {}. 사용자가 팀에 두라고 하면 props.layer 에 팀 id 를 적어 그 팀 기억으로 쓴다(오너가 아니면 팀 오너가 승인하는 제안). 개인 기억이 팀에도 맞으면 승격한다(topic write).",
+        list.join(", ")
+    ))
+}
+
+/// 관리자가 제안할 수 있는 다른 팀 한 줄
+fn other_teams_line(start: &Value) -> Option<String> {
+    let teams = start["other_teams"].as_array().filter(|t| !t.is_empty())?;
+    let list: Vec<String> = teams
+        .iter()
+        .filter_map(|t| Some(format!("{}({})", t["name"].as_str()?, t["id"].as_str()?)))
+        .collect();
+    Some(format!(
+        "관리자라 제안할 수 있는 다른 팀: {}. 사용자가 그 팀에 두라고 할 때만 props.layer 에 적는다(그 팀 오너가 승인).",
         list.join(", ")
     ))
 }
