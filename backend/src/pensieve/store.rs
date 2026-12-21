@@ -3271,6 +3271,7 @@ pub fn search_with(
         area: opt_str(args, "area", &super::AREAS)?,
         key: opt_str(args, "key", &[])?,
         project: opt_str(args, "project", &[])?,
+        layer: None,
         which: opt_str(args, "status", &["current", "overdue", "retired", "all"])?
             .unwrap_or("current"),
         chores: args.get("project").is_some_and(Value::is_string),
@@ -3399,6 +3400,8 @@ struct Filter<'a> {
     area: Option<&'a str>,
     key: Option<&'a str>,
     project: Option<&'a str>,
+    /// 이 계층의 기억만. 전체(all), 개인(personal), 팀 id
+    layer: Option<&'a str>,
     /// current, overdue, retired, all
     which: &'a str,
     /// 종류를 고르지 않았을 때도 할 일 후보를 넣는다
@@ -3480,6 +3483,7 @@ fn found(
             || (f.kind.is_none() && !f.chores && k == "chore")
             || f.area
                 .is_some_and(|a| !strings(row, "areas").iter().any(|x| x == a))
+            || f.layer.is_some_and(|x| x != layer(row))
             || f.key.is_some_and(|t| {
                 let t = squash(t);
                 !strings(row, "keys").iter().any(|x| squash(x) == t)
@@ -3996,12 +4000,15 @@ pub fn set_cursor(c: &Connection, who: Who, args: &Value) -> Result<Value> {
 }
 
 /// 화면의 목록과 종류별 개수(기한 지나지 않은 유효한 것), 기한 지난 수, 내린 것까지 센 `stored`.
-/// `which` 는 current, overdue, retired 이고 retired 는 내린 것과 대체된 것만 넣는다
+/// `which` 는 current, overdue, retired 이고 retired 는 내린 것과 대체된 것만 넣는다.
+/// `only` 는 all, personal, 팀 id 이고 목록과 모든 개수를 그 계층으로 거른다. 보이는 기억 안에서만 거르므로
+/// 속하지 않은 팀은 없는 팀과 같이 비어 있다. `teams` 는 고를 수 있는(속한) 팀이다
 pub fn screen_list(
     c: &Connection,
     user: i64,
     query: &str,
     kind: Option<&str>,
+    only: Option<&str>,
     which: &str,
     today: NaiveDate,
 ) -> Result<Value> {
@@ -4011,13 +4018,15 @@ pub fn screen_list(
         area: None,
         key: None,
         project: None,
+        layer: only,
         which,
         chores: true,
     };
     let results = found(c, user, &f, false, today, None)?;
     let mut counts: BTreeMap<&str, u64> = super::KINDS.iter().map(|k| (*k, 0)).collect();
     let mut overdue = 0;
-    let rows = entries_of_user(c, user)?;
+    let mut rows = entries_of_user(c, user)?;
+    rows.retain(|r| only.is_none_or(|x| x == layer(r)));
     let stored = rows.len();
     for row in rows {
         let st = status(&row, today);
@@ -4031,8 +4040,13 @@ pub fn screen_list(
             *n += 1;
         }
     }
+    let teams: Vec<Value> = teams_of(c, user)?
+        .into_iter()
+        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .collect();
     Ok(json!({
         "results": results,
+        "teams": teams,
         "counts": counts,
         "overdue": overdue,
         "stored": stored,

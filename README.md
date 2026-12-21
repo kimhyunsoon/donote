@@ -130,14 +130,9 @@ flowchart LR
 
 설정의 'MCP 연결' 에서 키를 만들고, 페이지와 Pensieve 에 줄 권한을 고릅니다. 키는 만들 때 한 번만 보입니다.
 
-**claude.ai**: 커스텀 커넥터를 추가하고 URL 에 `https://<도메인>/api/mcp` 를, 인증 방식은 API 키로 두고 만든 키를 넣습니다. Team, Enterprise 요금제에서는 키가 조직 전체에 공유되니 개인 요금제 계정에서 추가하세요.
+claude.ai 에 커스텀 커넥터를 추가하고 URL 에 `https://<도메인>/api/mcp` 를, 인증 방식은 API 키로 두고 만든 키를 넣습니다. Claude 앱과 Claude Code 가 이 커넥터 하나를 함께 쓰므로 Claude Code 에 따로 등록하지 않습니다.
 
-**Claude Code**: 키를 환경변수 `DONOTE_MCP_KEY` 에 넣고 다음처럼 등록합니다.
-
-```sh
-claude mcp add --transport http donote https://<도메인>/api/mcp \
-  --header 'Authorization: Bearer ${DONOTE_MCP_KEY}'
-```
+Team, Enterprise 요금제에서는 키가 조직 전체에 공유되니 개인 요금제 계정에서 추가하세요.
 
 ## 데스크톱 앱
 

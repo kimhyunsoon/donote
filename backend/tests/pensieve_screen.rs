@@ -201,6 +201,16 @@ async fn pensieve_screen() {
     assert_eq!(v["counts"]["chore"], 1);
     assert_eq!(v["overdue"], 0);
     assert_eq!(v["stored"], 4);
+    // 계층으로 거르기
+    let (status, v) = get(&app, &mine, "/api/pensieve?layer=personal&kind=rule").await;
+    assert_eq!(status, 200, "{v}");
+    assert_eq!(ids(&v), [rule_id.as_str()]);
+    assert_eq!(v["stored"], 4);
+    assert_eq!(v["teams"], json!([]));
+    let (status, v) = get(&app, &mine, "/api/pensieve?layer=t_none").await;
+    assert_eq!(status, 200, "{v}");
+    assert!(ids(&v).is_empty(), "{v}");
+    assert_eq!(v["stored"], 0);
     let (_, v) = get(&app, &mine, "/api/pensieve?retired=1").await;
     assert_eq!(ids(&v), [case_id.as_str()]);
     let (_, v) = get(&app, &mine, "/api/pensieve?kind=rule&q=%EA%B3%A0%EC%B9%9C").await;

@@ -128,6 +128,7 @@ fn sees(user: i64, id: &str) -> bool {
         user,
         "팀시험",
         None,
+        None,
         "current",
         today(),
     ))
@@ -462,6 +463,8 @@ async fn pensieve_team() {
     for u in [boss, amy, dan] {
         assert!(!sees(u, &dev_rule) && !reads(u, &dev_rule), "{u}");
     }
+
+    screen_layers();
 }
 
 fn rev_of(user: i64, id: &str) -> i64 {
@@ -803,4 +806,105 @@ fn personal_info(boss: i64, amy: i64, dan: i64, dev_rule: &str) {
         today(),
     ));
     assert_eq!(rev_of(amy, dev_rule), rev);
+}
+
+/// 화면 목록을 계층으로 거르면 결과와 모든 개수가 그 계층의 것만 센다
+fn screen_layers() {
+    let eve = user("eve");
+    let fay = user("fay");
+    team("qa", "검수", &[(eve, "owner"), (fay, "member")]);
+    team("doc", "문서", &[(eve, "member")]);
+    team("far", "먼", &[(fay, "owner")]);
+    let new = |by: i64, title: &str, layer: Option<&str>| {
+        ok(write(by, rule(title, layer)))["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let live = new(eve, "계층시험 검수 유효", Some("qa"));
+    let late = new(eve, "계층시험 검수 기한 지남", Some("qa"));
+    let gone = new(eve, "계층시험 검수 내림", Some("qa"));
+    let own = new(eve, "계층시험 개인", None);
+    let far = new(fay, "계층시험 먼 팀", Some("far"));
+    sql(
+        "UPDATE pv_entries SET review_due = '2000-01-01' WHERE id = ?",
+        &[&late],
+    );
+    ok(store::retire(
+        &db::conn(),
+        who(eve),
+        &json!({ "id": gone, "reason": "시험" }),
+        today(),
+    ));
+
+    let list = |by: i64, only: Option<&str>, which: &str| {
+        ok(store::screen_list(
+            &db::conn(),
+            by,
+            "",
+            None,
+            only,
+            which,
+            today(),
+        ))
+    };
+    let ids = |v: &Value| -> Vec<String> {
+        let mut x: Vec<String> = v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect();
+        x.sort();
+        x
+    };
+    let sorted = |x: &[&String]| {
+        let mut x: Vec<String> = x.iter().map(|s| s.to_string()).collect();
+        x.sort();
+        x
+    };
+
+    // 거르지 않으면 개인과 팀이 섞여 나오고, 고를 수 있는 팀은 속한 팀뿐이다
+    let v = list(eve, None, "current");
+    let all = ids(&v);
+    assert!(all.contains(&live) && all.contains(&late) && all.contains(&own));
+    assert!(!all.contains(&far));
+    assert_eq!(
+        v["teams"],
+        json!([{ "id": "qa", "name": "검수" }, { "id": "doc", "name": "문서" }])
+    );
+
+    // 팀: 구성원에게도 같은 결과와 개수
+    for by in [eve, fay] {
+        let v = list(by, Some("qa"), "current");
+        assert_eq!(ids(&v), sorted(&[&live, &late]), "{v}");
+        assert_eq!(v["counts"]["rule"], 1, "{v}");
+        assert_eq!(v["overdue"], 1, "{v}");
+        assert_eq!(v["stored"], 3, "{v}");
+        assert_eq!(ids(&list(by, Some("qa"), "overdue")), sorted(&[&late]));
+        assert_eq!(ids(&list(by, Some("qa"), "retired")), sorted(&[&gone]));
+    }
+
+    // 개인과 전체
+    let v = list(eve, Some("personal"), "current");
+    assert_eq!(ids(&v), sorted(&[&own]));
+    assert_eq!((&v["counts"]["rule"], &v["stored"]), (&json!(1), &json!(1)));
+    let v = list(eve, Some("all"), "current");
+    assert!(
+        v["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["layer"] == "all"),
+        "{v}"
+    );
+    assert!(!ids(&v).is_empty());
+
+    // 기억 없는 팀은 비어 있고, 속하지 않은 팀은 없는 팀과 결과가 같다
+    let v = list(eve, Some("doc"), "current");
+    assert!(ids(&v).is_empty());
+    assert_eq!(v["stored"], 0);
+    let v = list(eve, Some("far"), "current");
+    assert_eq!(v, list(eve, Some("nope"), "current"));
+    assert_eq!(v["stored"], 0);
 }

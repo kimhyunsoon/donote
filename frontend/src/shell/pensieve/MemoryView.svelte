@@ -115,7 +115,7 @@
 
       <dl class="facts">
         {#if m.layer === 'all'}<dt>계층</dt><dd>전체</dd>
-        {:else if layerLabel(m.layer, m.layer_name)}<dt>계층</dt><dd>{layerLabel(m.layer, m.layer_name)} 팀</dd>{/if}
+        {:else if layerLabel(m.layer, m.layer_name)}<dt>계층</dt><dd>{layerLabel(m.layer, m.layer_name)}</dd>{/if}
         <dt>종류</dt><dd><span class="kind g{KIND_COLOR[m.kind as MemoryKind] ?? 1}">{kindLabel(m.kind, m.subtype)}</span></dd>
         <dt>영역</dt><dd>{m.areas.map(areaLabel).join(', ')}</dd>
         {#if m.keys.length > 0}<dt>찾기 낱말</dt><dd class="tags">{#each m.keys as t (t)}<span class="tag">#{t}</span>{/each}</dd>{/if}

@@ -58,7 +58,7 @@
   const shown = $derived<MemorySummary[]>(tab === 'retired' ? [...pensieve.late, ...pensieve.list] : pensieve.list.filter((m) => m.status !== 'overdue' && m.status !== 'expired'));
 
   /** 내린 것까지 아무 기억도 없다. 거르기 때문에 빈 것과 나눈다 */
-  const empty = $derived(pensieve.known && pensieve.stored === 0);
+  const empty = $derived(pensieve.known && pensieve.layer === null && pensieve.stored === 0);
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }): void {
     if (e instanceof InputEvent && e.isComposing) return;
@@ -115,10 +115,18 @@
       </ul>
     {/if}
   {:else}
-    <label class="pill">
-      <Icon name="magnifying-glass" size={16} />
-      <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
-    </label>
+    <div class="tools">
+      <label class="pill">
+        <Icon name="magnifying-glass" size={16} />
+        <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
+      </label>
+      <select aria-label="팀으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
+        <option value="">모두 보기</option>
+        {#each pensieve.teams as t (t.id)}<option value={t.id}>{t.name}</option>{/each}
+        <option value="all">전체 기억</option>
+        <option value="personal">개인 기억</option>
+      </select>
+    </div>
 
     <div class="tabs" role="tablist" aria-label="종류">
       {#each TABS as t (t.value)}
@@ -166,6 +174,9 @@
   .pill { display: flex; align-items: center; gap: 6px; height: 40px; margin-top: 20px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--raise); color: var(--sub); cursor: text; transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .pill:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 25%, transparent); }
   .pill input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; color: var(--ink); font-size: 16px; }
+  .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 20px; }
+  .tools .pill { flex: 1 1 220px; min-width: 0; margin-top: 0; }
+  select { min-height: max(32px, calc(var(--tap) - 8px)); max-width: 180px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r); background: var(--bg); color: var(--ink); font: inherit; font-size: var(--fs-small); }
   .tabs { display: flex; gap: 6px; margin: 14px calc(-1 * var(--gutter)) 0; padding: 2px var(--gutter); overflow-x: auto; scrollbar-width: none; }
   .tabs::-webkit-scrollbar { display: none; }
   .tabs button { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; color: var(--sub); font-size: var(--fs-small); white-space: nowrap; transition: background-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }

@@ -148,12 +148,20 @@ export interface HistoryLine {
   link?: { rel: string; id: string; title?: string };
 }
 
+export interface MemoryTeam {
+  id: string;
+  name: string;
+}
+
+/** 개수는 모두 고른 계층의 것만 센다 */
 export interface MemoryList {
   results: MemorySummary[];
   counts: Record<MemoryKind, number>;
   overdue: number;
   /** 내린 것과 대체된 것까지 센 기억 */
   stored: number;
+  /** 이 계정이 속한 팀 */
+  teams: MemoryTeam[];
 }
 
 /** off 는 계정마다 끄던 옛 제안이라 지난 제안에만 있다 */
@@ -224,7 +232,7 @@ export interface Scope {
 
 /** 범위를 화면 글 한 문장으로 */
 export function scopeText(s: Scope): string {
-  const who = s.layer === 'all' ? '모든 계정' : s.layer === 'personal' ? '이 계정' : `${s.layer_name ?? s.layer} 팀 구성원`;
+  const who = s.layer === 'all' ? '모든 계정' : s.layer === 'personal' ? '이 계정' : `${s.layer_name ?? s.layer} 구성원`;
   if (s.house) return `${who}의 Pensieve 사용에 적용돼요. 모든 세션에 본문까지 실려요.`;
   if (s.projects.length > 0) return `${who}의 프로젝트 ${s.projects.map((p) => p.title).join(', ')} 작업에 적용돼요.`;
   if (s.kind === 'rule') return `${who}의 모든 작업에 적용돼요. 모든 세션에 실려요.`;

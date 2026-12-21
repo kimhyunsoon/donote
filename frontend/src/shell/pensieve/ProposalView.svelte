@@ -21,7 +21,7 @@
   const p = $derived(pensieve.proposal?.id === id ? pensieve.proposal : null);
   const heading = $derived(p?.after?.title ?? p?.current?.title ?? p?.entry?.title ?? '제목 없음');
   /** 승인하면 범위가 지금과 달라진다 */
-  const everyone = $derived(!p?.current_scope || p.current_scope.layer === 'all' ? '모든 계정' : `${p.current_scope.layer_name ?? p.current_scope.layer} 팀의 모든 계정`);
+  const everyone = $derived(!p?.current_scope || p.current_scope.layer === 'all' ? '모든 계정' : `${p.current_scope.layer_name ?? p.current_scope.layer}의 모든 계정`);
   const scopeMoves = $derived(!!p?.current_scope && !!p.after_scope && scopeText(p.current_scope) !== scopeText(p.after_scope));
 
   /** 반려 사유의 글자 수 상한. 서버의 이유 칸과 같다 */

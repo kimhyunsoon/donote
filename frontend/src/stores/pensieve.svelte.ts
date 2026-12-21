@@ -1,5 +1,5 @@
 import { ApiError, api } from '../lib/api';
-import { KINDS, type HistoryLine, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
+import { KINDS, type HistoryLine, type Layer, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type MemoryTeam, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
 
 type State = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
 
@@ -9,16 +9,20 @@ const TYPING = 250;
 const zero = (): Record<MemoryKind, number> => Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<MemoryKind, number>;
 
 class Pensieve {
-  /** 유효한 것과 기한 지난 것의 종류별 개수 */
+  /** 고른 계층의 유효한 기억 수. 종류별 */
   counts = $state.raw<Record<MemoryKind, number>>(zero());
   overdue = $state(0);
-  /** 내린 것까지 센 기억. 0 이면 아직 아무것도 쌓이지 않았다 */
+  /** 고른 계층에서 내린 것까지 센 기억 */
   stored = $state(0);
   /** 개수를 한 번이라도 읽었는지 */
   known = $state(false);
 
   query = $state('');
   kind = $state<MemoryKind | null>(null);
+  /** 이 계층의 기억만. 없으면 모두 */
+  layer = $state<Layer | null>(null);
+  /** 고를 수 있는 팀 */
+  teams = $state.raw<MemoryTeam[]>([]);
   /** 내린 것과 대체된 것만 */
   retired = $state(false);
   /** 기한 지난 것만 */
@@ -82,6 +86,7 @@ class Pensieve {
     const q = new URLSearchParams();
     if (this.query.trim()) q.set('q', this.query.trim());
     if (this.kind) q.set('kind', this.kind);
+    if (this.layer) q.set('layer', this.layer);
     if (this.due) q.set('due', '1');
     else if (this.retired) q.set('retired', '1');
     const late = new URLSearchParams(q);
@@ -91,6 +96,12 @@ class Pensieve {
       const [got, lateGot] = await Promise.all([api<MemoryList>(`/api/pensieve?${q}`), this.retired && !this.due ? api<MemoryList>(`/api/pensieve?${late}`) : null]);
       // 먼저 떠난 요청이 늦게 오면 버린다
       if (seq !== this.#listSeq) return;
+      this.teams = got.teams;
+      // 고른 팀에서 빠졌으면 고르기 칸에 없는 값이 남지 않게 모두 보기로 돌린다
+      if (this.layer && this.layer !== 'all' && this.layer !== 'personal' && !got.teams.some((t) => t.id === this.layer)) {
+        this.layer = null;
+        return await this.load();
+      }
       this.list = got.results;
       this.late = lateGot?.results ?? [];
       this.counts = got.counts;
@@ -105,9 +116,10 @@ class Pensieve {
   }
 
   /** 거르기를 바꾸고 다시 읽는다. 낱말은 다 칠 때까지 기다린다 */
-  filter(next: { query?: string; kind?: MemoryKind | null; retired?: boolean; due?: boolean }): void {
+  filter(next: { query?: string; kind?: MemoryKind | null; layer?: Layer | null; retired?: boolean; due?: boolean }): void {
     if (next.query !== undefined) this.query = next.query;
     if (next.kind !== undefined) this.kind = next.kind;
+    if (next.layer !== undefined) this.layer = next.layer;
     if (next.retired !== undefined) this.retired = next.retired;
     if (next.due !== undefined) this.due = next.due;
     clearTimeout(this.#typing);
@@ -268,6 +280,8 @@ class Pensieve {
     this.overdue = 0;
     this.stored = 0;
     this.known = false;
+    this.layer = null;
+    this.teams = [];
     this.list = [];
     this.late = [];
     this.listState = 'idle';

@@ -36,7 +36,7 @@ async fn run(
     })
 }
 
-/// `?q=낱말&kind=종류`. `due=1` 이면 기한 지난 것만, `retired=1` 이면 내린 것과 대체된 것만
+/// `?q=낱말&kind=종류&layer=계층`. 계층은 all, personal, 팀 id. `due=1` 이면 기한 지난 것만, `retired=1` 이면 내린 것과 대체된 것만
 async fn list(req: Req) -> HResult {
     let user = user(&req);
     let query = req.query_str("q").unwrap_or("").to_string();
@@ -45,6 +45,10 @@ async fn list(req: Req) -> HResult {
         Some(k) if KINDS.contains(&k) => Some(k.to_string()),
         Some(_) => return Ok(Reply::error(400, "invalid_kind")),
     };
+    let layer = req
+        .query_str("layer")
+        .filter(|l| !l.is_empty())
+        .map(String::from);
     let which = if req.query_str("due") == Some("1") {
         "overdue"
     } else if req.query_str("retired") == Some("1") {
@@ -52,8 +56,19 @@ async fn list(req: Req) -> HResult {
     } else {
         "current"
     };
-    run(move |c| store::screen_list(c, user, &query, kind.as_deref(), which, today()).map(Some))
-        .await
+    run(move |c| {
+        store::screen_list(
+            c,
+            user,
+            &query,
+            kind.as_deref(),
+            layer.as_deref(),
+            which,
+            today(),
+        )
+        .map(Some)
+    })
+    .await
 }
 
 async fn one(req: Req) -> HResult {
