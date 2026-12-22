@@ -8,6 +8,8 @@ mod files;
 mod links;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod notify;
 mod settings;
 mod update;
@@ -16,6 +18,8 @@ mod windows;
 
 #[cfg(target_os = "linux")]
 use linux as platform;
+#[cfg(target_os = "macos")]
+use macos as platform;
 #[cfg(windows)]
 use windows as platform;
 
@@ -23,10 +27,12 @@ use windows as platform;
 use tauri::menu::CheckMenuItem;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 use tauri::DragDropEvent;
 #[cfg(windows)]
 use tauri::Wry;
+#[cfg(target_os = "macos")]
+use tauri::RunEvent;
 use tauri::{AppHandle, Manager, WebviewWindowBuilder, WindowEvent};
 #[cfg(windows)]
 use tauri_plugin_autostart::ManagerExt as _;
@@ -45,15 +51,15 @@ const AUTOTEST_SAVE_ARG: &str = "--autotest-save=";
 const AUTOTEST_SCRIPT_ARG: &str = "--autotest-script=";
 
 /// 창과 트레이, 알림에 보이는 앱 이름.
-#[cfg(windows)]
+#[cfg(not(target_os = "linux"))]
 pub const APP_NAME: &str = "두노트";
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub const APP_NAME: &str = "donote";
 
 /// 보일지는 시작 인자와 사용자가 정하므로 창 상태에서 뺀다.
 /// 리눅스는 창 관리자(Hyprland 의 타일)가 크기와 자리를 정하고, 타일 창을 최대화로 남겨 다시 켤 때 화면을 다 덮으므로 남기지 않는다.
 pub fn window_state_flags() -> StateFlags {
-    if cfg!(windows) {
+    if cfg!(not(target_os = "linux")) {
         StateFlags::all() - StateFlags::VISIBLE
     } else {
         StateFlags::empty()
@@ -108,7 +114,7 @@ fn main() {
             let app = app.handle();
             #[cfg(windows)]
             settings::autostart_first_run(app);
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             downloads::clear_opened(app);
             main_window(app)?;
             tray(app)?;
@@ -141,8 +147,15 @@ fn main() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("두노트를 시작하지 못했어요");
+        .build(tauri::generate_context!())
+        .expect("두노트를 시작하지 못했어요")
+        .run(|_app, _event| {
+            // 창을 숨긴 뒤 Dock 아이콘을 누르면 창을 다시 보인다.
+            #[cfg(target_os = "macos")]
+            if let RunEvent::Reopen { .. } = _event {
+                show_main(_app);
+            }
+        });
 }
 
 fn main_window(app: &AppHandle) -> tauri::Result<()> {
@@ -152,18 +165,18 @@ fn main_window(app: &AppHandle) -> tauri::Result<()> {
     let builder = WebviewWindowBuilder::from_config(app, &config)?
         .visible(false)
         .title(APP_NAME);
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     let builder = builder
         .initialization_script(files::SCRIPT)
         .initialization_script(platform::PAGE_SCRIPT);
     #[cfg(feature = "autotest")]
     let builder = builder.initialization_script(autotest::CAPTURE);
     let window = links::guard(app, builder).build()?;
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     platform::watch_keys(&window);
     let handle = app.clone();
     window.on_window_event(move |event| {
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
         if let WindowEvent::DragDrop(drag) = event {
             match drag {
                 DragDropEvent::Enter { position, .. } => {
@@ -268,7 +281,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let mut builder = TrayIconBuilder::with_id("main")
         .tooltip(APP_NAME)
         .menu(&menu)
-        .show_menu_on_left_click(false)
+        // 맥의 메뉴 막대 아이콘은 누르면 메뉴를 연다.
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(move |app, event| match event.id().as_ref() {
             "open" => open_from_tray(app),
             #[cfg(windows)]
@@ -298,6 +312,13 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             } => sync_autostart(tray.app_handle(), &refresh),
             _ => {}
         });
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_templated(tauri::image::Image::from_bytes(include_bytes!(
+            "../icons/macos-tray/32x32.png"
+        ))?);
+    }
+    #[cfg(not(target_os = "macos"))]
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }

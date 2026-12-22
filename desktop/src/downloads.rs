@@ -171,7 +171,7 @@ fn place(webview: &Webview, destination: &mut PathBuf, open: bool) {
     *destination = path;
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 /// 앱 창 대신 기본 앱으로 열 파일을 주 창에서 받기 시작한다.
 pub fn open_outside(app: &tauri::AppHandle, url: &Url) -> bool {
     let Some(main) = app.get_webview_window("main") else {
@@ -189,7 +189,7 @@ pub fn open_outside(app: &tauri::AppHandle, url: &Url) -> bool {
     .is_ok()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 /// 지난 실행에서 열려고 받은 파일을 지운다. 연 앱은 이미 읽었다.
 pub fn clear_opened(app: &tauri::AppHandle) {
     if let Ok(dir) = app.path().app_cache_dir() {

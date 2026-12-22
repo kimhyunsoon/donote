@@ -52,8 +52,8 @@ fn open_outside(app: &AppHandle, url: &Url) {
 pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
     let nav_app = app.clone();
     let new_app = app.clone();
-    // WebView2 는 놓은 파일을 페이지에 그대로 넘긴다. WebKitGTK 는 주소 글로만 넘겨 앱이 받아 파일로 다시 넘긴다(files).
-    #[cfg(windows)]
+    // WebView2 와 WKWebView 는 놓은 파일을 페이지에 그대로 넘긴다. WebKitGTK 는 주소 글로만 넘겨 앱이 받아 파일로 다시 넘긴다(files).
+    #[cfg(not(target_os = "linux"))]
     let builder = builder.disable_drag_drop_handler();
     builder
         .on_navigation(move |url| {
@@ -71,7 +71,7 @@ pub fn guard<'a>(app: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
                 return NewWindowResponse::Deny;
             }
             // WebKitGTK 의 내장 뷰어 대신 사용자가 정한 앱으로 연다.
-            #[cfg(not(windows))]
+            #[cfg(target_os = "linux")]
             if url.path().starts_with("/api/files/")
                 && crate::downloads::open_outside(&new_app, &url)
             {

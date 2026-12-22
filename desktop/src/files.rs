@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::ipc::Response;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 use tauri::AppHandle;
 use tauri::{Manager, Webview};
 
@@ -30,7 +30,7 @@ struct Grant {
 static NEXT: AtomicU32 = AtomicU32::new(1);
 static GRANTS: Mutex<Vec<Grant>> = Mutex::new(Vec::new());
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 /// 페이지에 넣는 도우미. 껍데기가 부르는 함수와 붙여 넣기 가로채기를 둔다.
 pub const SCRIPT: &str = r#"(function () {
   if (window.__donoteFiles) return;
@@ -161,18 +161,18 @@ fn file_uri_paths(uris: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 /// 창 위로 파일을 끌어 온 것을 페이지에 알린다. `first` 면 들어온 것이다.
 pub fn drag_over(app: &AppHandle, x: f64, y: f64, first: bool) {
     call(app, &format!("over({x}, {y}, {first})"));
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn drag_leave(app: &AppHandle) {
     call(app, "leave()");
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 /// 놓은 파일을 허락하고 페이지에서 놓기 이벤트를 일으킨다.
 pub fn drop_files(app: &AppHandle, x: f64, y: f64, paths: &[PathBuf]) {
     let list = grant(paths);
@@ -180,7 +180,7 @@ pub fn drop_files(app: &AppHandle, x: f64, y: f64, paths: &[PathBuf]) {
     call(app, &format!("drop({x}, {y}, {})", Value::Array(list)));
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn call(app: &AppHandle, body: &str) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.eval(format!(

@@ -99,7 +99,7 @@ pub fn notify(app: &AppHandle, id: Option<u64>, title: &str, body: &str) -> bool
     }
 }
 
-/// 작업 표시줄 겹침 아이콘(리눅스는 트레이 아이콘의 점)과 트레이 풍선 글에 안 읽은 수를 보인다. 0 이면 지운다.
+/// 작업 표시줄 겹침 아이콘(리눅스는 트레이 아이콘의 점, 맥은 Dock 배지)과 트레이 풍선 글에 안 읽은 수를 보인다. 0 이면 지운다.
 pub fn badge(app: &AppHandle, count: u32) {
     links::note(|| format!("배지 {count}"));
     UNREAD.store(count, Ordering::Relaxed);
@@ -122,8 +122,16 @@ fn overlay(app: &AppHandle, count: u32) {
     }
 }
 
-/// 작업 표시줄이 없는 OS 는 안 읽은 것이 있으면 트레이 아이콘에 점을 붙인다. 숫자는 보이지 않는다.
-#[cfg(not(windows))]
+/// 맥은 Dock 아이콘에 안 읽은 수를 붙인다.
+#[cfg(target_os = "macos")]
+fn overlay(app: &AppHandle, count: u32) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.set_badge_count((count > 0).then_some(count as i64));
+    }
+}
+
+/// 리눅스는 안 읽은 것이 있으면 트레이 아이콘에 점을 붙인다. 숫자는 보이지 않는다.
+#[cfg(target_os = "linux")]
 fn overlay(app: &AppHandle, count: u32) {
     use std::sync::atomic::AtomicBool;
     use std::sync::OnceLock;
