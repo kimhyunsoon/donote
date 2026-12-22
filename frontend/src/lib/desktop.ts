@@ -44,21 +44,46 @@ export const desktop = {
   checkUpdate: () => call<null>('desktop_check_update'),
 };
 
-const INSTALLER = '/desktop/donote-setup.exe';
+type Platform = 'windows' | 'macos';
 
-/** 데스크톱 앱을 지원하는 OS 의 브라우저다. 지금은 윈도우뿐이다 */
-function canInstall(): boolean {
-  if (inDesktop()) return false;
-  const ua = (navigator as Navigator & { userAgentData?: { platform?: string; mobile?: boolean } }).userAgentData;
-  if (ua?.mobile) return false;
-  return ua?.platform === 'Windows' || /Windows NT/.test(navigator.userAgent);
+const INSTALLERS: Record<Platform, { file: string; info: string }> = {
+  windows: { file: '/desktop/donote-setup.exe', info: '/desktop/latest.json' },
+  macos: { file: '/desktop/donote.dmg', info: '/desktop/latest-macos.json' },
+};
+
+interface UAData {
+  platform?: string;
+  mobile?: boolean;
+  getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }>;
 }
+
+/** 데스크톱 앱을 받을 수 있는 OS 의 브라우저면 그 OS. 맥 앱은 Apple Silicon 용이다 */
+async function installPlatform(): Promise<Platform | undefined> {
+  if (inDesktop()) return undefined;
+  const ua = (navigator as Navigator & { userAgentData?: UAData }).userAgentData;
+  if (ua?.mobile) return undefined;
+  if (ua?.platform === 'Windows' || /Windows NT/.test(navigator.userAgent)) return 'windows';
+  // 아이패드 사파리도 맥 UA 를 내므로 터치 화면이면 뺀다
+  const mac = ua?.platform === 'macOS' || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints <= 1);
+  if (!mac) return undefined;
+  // 크롬 계열은 CPU 를 알려 주어 인텔 맥이면 뺀다. 사파리는 알 수 없어 보인다
+  try {
+    const arch = (await ua?.getHighEntropyValues?.(['architecture']))?.architecture;
+    if (arch === 'x86') return undefined;
+  } catch {
+    // CPU 를 모르면 보인다
+  }
+  return 'macos';
+}
+
+let platform: Platform | undefined;
 
 /** 받을 수 있는 설치 파일의 버전. 지원하지 않는 OS 이거나 아직 올린 것이 없으면 undefined */
 export async function installerVersion(): Promise<string | undefined> {
-  if (!canInstall()) return undefined;
+  platform = await installPlatform();
+  if (!platform) return undefined;
   try {
-    const res = await fetch('/desktop/latest.json', { cache: 'no-cache' });
+    const res = await fetch(INSTALLERS[platform].info, { cache: 'no-cache' });
     if (!res.ok) return undefined;
     const info = (await res.json()) as { version?: unknown };
     return typeof info.version === 'string' && /^\d+\.\d+\.\d+$/.test(info.version) ? info.version : undefined;
@@ -69,8 +94,9 @@ export async function installerVersion(): Promise<string | undefined> {
 
 /** 설치 파일을 받는다 */
 export function downloadInstaller(): void {
+  if (!platform) return;
   const a = document.createElement('a');
-  a.href = INSTALLER;
+  a.href = INSTALLERS[platform].file;
   a.download = '';
   a.click();
 }

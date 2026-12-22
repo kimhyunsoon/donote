@@ -97,7 +97,7 @@ set -euo pipefail
 source "$HOME/.cargo/env"
 cd "$1"
 name=$2
-features=$3
+features=${3:-}
 # 앱 아이콘은 판이 있는 기본 아이콘, 메뉴 막대는 판 없는 마크를 템플릿(모양만 쓰고 색은 OS 가 정함)으로 쓴다.
 cargo tauri icon icons/source.svg -o icons >/dev/null
 cargo tauri icon icons/source-linux-tray.svg -o icons/macos-tray >/dev/null
@@ -106,7 +106,7 @@ app=$(ls -d target/release/bundle/macos/*.app)
 rm -rf out
 mkdir -p out/dmg
 # 업데이트 파일은 앱 묶음을 그대로 묶은 것이다.
-COPYFILE_DISABLE=1 tar -czf "out/$name.app.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "out/$name.app.tar.gz" -C "$(dirname "$app")" "$(basename "$app")"
 # 설치용 dmg 는 앱과 응용 프로그램 폴더 바로 가기를 담는다.
 cp -R "$app" out/dmg/
 ln -s /Applications out/dmg/Applications
@@ -116,7 +116,7 @@ SH
 
 rm -rf out/macos
 mkdir -p out/macos
-ssh "$host" "tar -czf - -C $REMOTE/out ." | tar -xzf - -C out/macos
+ssh "$host" "COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C $REMOTE/out ." | tar -xzf - -C out/macos
 
 if [ "$install" = 1 ]; then
   ssh "$host" bash -s -- "$REMOTE" <<'SH'

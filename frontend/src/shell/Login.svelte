@@ -8,7 +8,7 @@
 
   let error = $state('');
   let busy = $state(false);
-  /** 윈도우 브라우저에서 받을 수 있는 데스크톱 앱의 버전. 없으면 받기를 보이지 않는다 */
+  /** 윈도우나 맥 브라우저에서 받을 수 있는 데스크톱 앱의 버전. 없으면 받기를 보이지 않는다 */
   let installer = $state<string>();
 
   onMount(() => {
