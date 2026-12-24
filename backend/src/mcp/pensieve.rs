@@ -202,6 +202,23 @@ fn write_guide(key: &Key) -> Out {
 const COMPACT_HEAD: &str =
     "대화가 압축되어 Pensieve 시작 묶음을 다시 싣는다. 처음에 읽은 것과 같으면 그대로 따른다.";
 
+const OPEN_HEAD: &str = "세션을 열며 실은 Pensieve 시작 묶음이다. pensieve_guide(brief) 와 같은 글이니 다시 부르지 않고 이것으로 갈음한다.";
+
+/// 세션 시작에 시작 묶음을 실을 때 앞에 붙일 머리글. 싣지 않으면 None.
+/// 압축 뒤에는 늘 싣는다. 새로 열거나 비운 세션은 기기가 실행 환경(entry)을 알리고 사람이 쓰는 세션일 때만 싣는다.
+/// claude -p 와 SDK 는 일괄 호출의 결과에 규칙이 섞이므로, 이어 가거나 갈라진 세션은 앞 대화에 묶음이 있으므로 싣지 않는다
+fn start_head(input: &Value) -> Option<&'static str> {
+    match input["source"].as_str()? {
+        "compact" => Some(COMPACT_HEAD),
+        "startup" | "clear" => {
+            let entry = input["entry"].as_str().filter(|x| !x.is_empty())?;
+            let headless = entry.starts_with("sdk") || input["attended"] == "0";
+            (!headless).then_some(OPEN_HEAD)
+        }
+        _ => None,
+    }
+}
+
 /// 훅이 할 일이 없을 때의 출력
 fn quiet() -> Out {
     Ok(json!({}))
@@ -212,7 +229,7 @@ fn hook_output(event: &str, text: String) -> Value {
 }
 
 /// Claude Code 훅. 입력은 훅이 받은 JSON 이고 돌려주는 것은 훅 출력 JSON 이다.
-/// Bash 가 실패하거나 출력에 오류 모양이 있으면 맞는 기억의 제목을, 압축 뒤 시작에는 시작 묶음을 준다.
+/// Bash 가 실패하거나 출력에 오류 모양이 있으면 맞는 기억의 제목을, 세션을 열거나 압축한 뒤에는 시작 묶음을 준다.
 /// 읽기 기록에는 명령과 오류 글을 남기지 않고 hook_ 도구 이름으로 따로 남긴다
 pub fn hook(key: &Key, input: &Value) -> Out {
     let event = input["hook_event_name"].as_str().unwrap_or("");
@@ -229,19 +246,24 @@ pub fn hook(key: &Key, input: &Value) -> Out {
                     tracing::warn!("pensieve dir: {e}");
                 }
             }
-            if input["source"] != "compact" {
+            let Some(head) = start_head(input) else {
                 return quiet();
-            }
+            };
             let cwd = input["cwd"].as_str().filter(|x| !x.is_empty());
             with(key, "hook_start", |c, who, today| {
                 let rules = store::house_rules(c, who, today)?;
-                let start = store::start(c, who, cwd, today)?;
+                let mut start = store::start(c, who, cwd, today)?;
+                // 훅이 부른 것이니 훅을 깔라는 절은 싣지 않는다
+                start["hooked"] = json!(true);
                 reads::record(
                     c,
                     who,
                     &Read {
                         tool: "hook_start",
-                        args: reads::picked(&json!({ "cwd": cwd }), &["cwd"]),
+                        args: reads::picked(
+                            &json!({ "cwd": cwd, "source": input["source"] }),
+                            &["cwd", "source"],
+                        ),
                         words: 0,
                         ids: start_ids(&rules, &start),
                         total: None,
@@ -249,7 +271,7 @@ pub fn hook(key: &Key, input: &Value) -> Out {
                     },
                 );
                 let text = store::start_text(&rules, &start, cwd, today);
-                Ok(hook_output(event, format!("{COMPACT_HEAD}\n\n{text}")))
+                Ok(hook_output(event, format!("{head}\n\n{text}")))
             })
         }
         "PostToolUse" | "PostToolUseFailure" => {
@@ -344,7 +366,7 @@ fn hook_steps(key: &Key, origin: &str) -> Value {
                 "run": claim
             }
         ],
-        "note": "steps 의 run 을 차례로 그대로 실행한다. 일회용 코드는 10분 동안 한 번만 쓰이고, 실패하면 hook 을 다시 불러 새 명령을 받는다. 마치면 Claude Code 를 다시 시작해야 훅이 켜진다고 사용자에게 알린다. 키 화면에는 이 연결의 키 하나에 기기 수로만 보이고, 그 키를 지우면 함께 지워진다. 훅은 세션을 시작하면 작업 폴더(git 최상위)와 원격 저장소 이름(owner/name)을 donote 에 알린다."
+        "note": "steps 의 run 을 차례로 그대로 실행한다. 일회용 코드는 10분 동안 한 번만 쓰이고, 실패하면 hook 을 다시 불러 새 명령을 받는다. 마치면 Claude Code 를 다시 시작해야 훅이 켜진다고 사용자에게 알린다. 키 화면에는 이 연결의 키 하나에 기기 수로만 보이고, 그 키를 지우면 함께 지워진다. 훅은 세션을 시작하면 작업 폴더(git 최상위)와 원격 저장소 이름(owner/name)을 donote 에 알리고 시작 묶음을 싣는다."
     })
 }
 
@@ -527,9 +549,32 @@ pub fn cursor_set(key: &Key, args: &Value) -> Out {
 mod tests {
     use super::*;
 
-    /// Claude Code 는 훅 글이 10,000자를 넘으면 앞 2000자만 보이므로, 압축 뒤 다시 싣는 묶음은 그 안에 든다
+    /// Claude Code 는 훅 글이 10,000자를 넘으면 앞 2000자만 보이므로, 머리글을 붙인 묶음은 그 안에 든다
     #[test]
-    fn compact_fits_hook_limit() {
-        assert!(COMPACT_HEAD.chars().count() + 2 + store::START_HOOK_MAX <= 10_000);
+    fn heads_fit_hook_limit() {
+        for head in [COMPACT_HEAD, OPEN_HEAD] {
+            assert!(head.chars().count() + 2 + store::START_HOOK_MAX <= 10_000);
+        }
+    }
+
+    #[test]
+    fn start_head_by_source_and_entry() {
+        let head = |source: &str, entry: Option<&str>, attended: &str| {
+            start_head(&json!({ "source": source, "entry": entry, "attended": attended }))
+        };
+        for source in ["startup", "clear"] {
+            assert_eq!(head(source, Some("cli"), "1"), Some(OPEN_HEAD));
+            assert_eq!(head(source, Some("claude-vscode"), ""), Some(OPEN_HEAD));
+            assert_eq!(head(source, Some("sdk-cli"), "0"), None);
+            assert_eq!(head(source, Some("sdk-py"), ""), None);
+            assert_eq!(head(source, Some("cli"), "0"), None);
+            assert_eq!(head(source, Some(""), "1"), None);
+            assert_eq!(head(source, None, "1"), None);
+        }
+        for source in ["resume", "fork"] {
+            assert_eq!(head(source, Some("cli"), "1"), None);
+        }
+        assert_eq!(head("compact", None, ""), Some(COMPACT_HEAD));
+        assert_eq!(head("compact", Some("sdk-cli"), "0"), Some(COMPACT_HEAD));
     }
 }

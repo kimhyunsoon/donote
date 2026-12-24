@@ -31,7 +31,7 @@ const PAGES_NOTE: &str = "donote 의 페이지를 읽고 찾고 고치고 만든
 요청받지 않은 내용은 고치거나 지우지 않는다.";
 
 const PENSIEVE_NOTE: &str = "Pensieve 는 이 사용자의 기억 저장소다. \
-대화를 시작하면 pensieve_guide 를 한 번 읽고 그 안의 규칙(rules)과 전역 규칙(global)을 따른다. \
+대화를 시작하면 pensieve_guide 를 한 번 읽고(시작 묶음이 이미 실려 있으면 그것으로 갈음한다) 그 안의 규칙(rules)과 전역 규칙(global)을 따른다. \
 처음 쓰기 전에는 pensieve_guide 를 topic write 로 한 번 읽는다. \
 작업할 프로젝트나 주제가 정해지면 pensieve_search 로 그 규칙과 사례를 찾는다. \
 사용자가 정한 것과 해결한 것은 안내의 규칙대로 남기고, 쓰기 결과에 similar 가 오면 같은 주제인지 보고 하나로 합친다. \

@@ -290,7 +290,7 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
     let (mut searches, mut zero, mut no_full, mut filter_only) = (0, 0, 0, 0);
     let mut missed = vec![];
     // 훅의 읽기는 AI 가 고른 찾기와 섞지 않고 따로 센다
-    let (mut hook_recalls, mut hook_starts) = (0, 0);
+    let (mut hook_recalls, mut open_starts, mut compact_starts) = (0, 0, 0);
     let mut hooked: HashMap<String, i64> = HashMap::new();
     for r in &rows {
         let tool = text(r, "tool");
@@ -335,7 +335,18 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
                     *hooked.entry(id).or_default() += 1;
                 }
             }
-            "hook_start" => hook_starts += 1,
+            "hook_start" => {
+                shown.extend(ids);
+                // 압축은 이미 센 세션 안의 일이다. source 가 없는 기록도 압축 뒤의 것이다
+                if matches!(a["source"].as_str(), None | Some("compact")) {
+                    compact_starts += 1;
+                } else {
+                    open_starts += 1;
+                    sessions += 1;
+                    let cwd = a["cwd"].as_str().unwrap_or("(없음)").to_string();
+                    *by_cwd.entry(cwd).or_default() += 1;
+                }
+            }
             _ => {}
         }
     }
@@ -460,7 +471,8 @@ pub fn usage(c: &Connection, who: Who, args: &Value, today: NaiveDate) -> Result
             "recall_calls": hook_recalls,
             "injected": hooked.values().sum::<i64>(),
             "injected_top": top(hooked, TOP_SHOWN),
-            "compact_starts": hook_starts,
+            "open_starts": open_starts,
+            "compact_starts": compact_starts,
         },
         "found": top(found, TOP_SHOWN),
         "unread": {

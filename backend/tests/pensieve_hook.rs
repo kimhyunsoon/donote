@@ -221,14 +221,16 @@ async fn hook_recall() {
         json!({ "session_id": "s4", "hook_event_name": "SessionStart", "source": "clear", "cwd": "~/w/lib",
             "dir": "~/w/lib", "repo": "acme/lib" }),
         json!({ "session_id": "s4", "hook_event_name": "SessionStart", "source": "resume", "cwd": "~/w/lib",
-            "dir": "~/w/lib", "repo": "" }),
+            "dir": "~/w/lib", "repo": "", "entry": "cli", "attended": "1" }),
+        json!({ "session_id": "s5", "hook_event_name": "SessionStart", "source": "startup", "cwd": "~/w/app",
+            "entry": "sdk-cli", "attended": "0" }),
         json!("not an object"),
     ];
     for q in quiet {
         let (status, v) = http(&app, hook, &auth, q.clone()).await;
         assert_eq!((status, &v), (200, &json!({})), "{q}");
     }
-    // 세션 시작은 작업 폴더의 원격 저장소만 남기고 읽기 기록은 남기지 않는다. 원격이 없어진 폴더는 지운다
+    // 묶음을 싣지 않는 세션 시작은 작업 폴더의 원격 저장소만 남기고 읽기 기록은 남기지 않는다. 원격이 없어진 폴더는 지운다
     let dirs = db::all(
         &db::conn(),
         "SELECT dir, repo FROM pv_dirs ORDER BY dir",
@@ -245,6 +247,20 @@ async fn hook_recall() {
         })
         .collect();
     assert_eq!(dirs, vec![("~/w/app".to_string(), "acme/app".to_string())]);
+
+    // 사람이 새로 연 세션에는 시작 묶음을 싣고, 훅을 깔라는 절은 뺀다
+    let (_, v) = http(
+        &app,
+        hook,
+        &auth,
+        json!({ "session_id": "s6", "hook_event_name": "SessionStart", "source": "startup", "cwd": "~/x",
+            "entry": "cli", "attended": "1" }),
+    )
+    .await;
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    assert!(context(&v).contains("Pensieve 시작 묶음"), "{v}");
+    assert!(!context(&v).contains("## 이 기기"), "{v}");
+    assert!(context(&v).chars().count() <= 10_000);
 
     // 압축 뒤에는 시작 묶음을 싣고, 그 세션에 넣은 기억을 다시 넣을 수 있다
     let (_, v) = http(
@@ -282,7 +298,9 @@ async fn hook_recall() {
     let u = &v["result"]["structuredContent"];
     assert_eq!(u["hooks"]["compact_starts"], 1, "{u}");
     assert_eq!(u["hooks"]["injected"], 3, "{u}");
-    assert_eq!(u["sessions"]["n"], 0);
+    assert_eq!(u["hooks"]["open_starts"], 1, "{u}");
+    assert_eq!(u["sessions"]["n"], 1);
+    assert_eq!(u["sessions"]["by_cwd"]["~/x"], 1);
     assert_eq!(u["searches"]["n"], 0);
     let _ = std::fs::remove_dir_all(&dir);
 }

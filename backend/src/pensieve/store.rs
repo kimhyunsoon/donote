@@ -34,7 +34,7 @@ const SIMILAR_MEANING_MAX: usize = 2;
 /// 시작 묶음에서 범위별 몫의 합(잘림 안내 줄 자리 포함). 매 호출 다시 읽히므로 작게 둔다
 pub const START_MAX: usize = 9000;
 /// 시작 묶음 글의 글자 상한. 개인과 전체의 기본 규칙만 몫을 넘어 이 상한까지 싣는다.
-/// Claude Code 훅 글은 10,000자를 넘으면 앞 2000자만 보이고, 압축 뒤 훅은 묶음 앞에 머리 한 줄을 붙인다
+/// Claude Code 훅 글은 10,000자를 넘으면 앞 2000자만 보이고, 시작 훅은 묶음 앞에 머리 한 줄을 붙인다
 pub const START_HOOK_MAX: usize = 9900;
 /// 에이전트가 Pensieve 를 쓰다 겪은 문제와 고칠 점을 모으는 key
 pub const IMPROVE_KEY: &str = "pensieve-개선";
@@ -68,7 +68,7 @@ pub const SETUP_READ_ONLY: &str = "## 처음 설정
 /// 기기에 떠올리기 훅이 없을 때 AI 가 한 번 권하는 안내. 처음 설정을 마친 계정에만 싣는다(설정 전에는 처음 설정 항목에 있다)
 pub const HOOK_OFFER: &str = "## 이 기기 (Claude Code)
 - 이 세션의 첫 작업을 마친 답의 끝에서, 이 기기에 Pensieve 떠올리기 훅이 없으면(~/.claude/settings.json 의 enabledPlugins 에 pensieve-hooks@donote 가 없음) 질문 창으로 이 기기에 깔지 한 번 묻는다. 일을 시작하기 전에는 묻지 않는다. 자동 메모리에 하지 않기로 한 기록이 있거나 pensieve_setup 도구가 없으면 묻지 않는다.
-- 훅은 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 깔기로 하면 안내로 끝내지 않고 pensieve_setup(action hook)을 불러 결과의 명령을 차례로 직접 실행한다. 사용자가 키를 만들거나 붙여 넣지 않는다(명령이 이 연결의 키에 딸린 기기 토큰을 받아 넣는다). sh 나 curl 이 없으면 깔 명령을 보이고 승인받아 깐다. 마치면 Claude Code 를 다시 시작하라고 알린다.
+- 훅은 세션을 열 때 시작 묶음을 싣고, 셸 명령이 실패하면 맞는 기억의 제목을 넣는다. 깔기로 하면 안내로 끝내지 않고 pensieve_setup(action hook)을 불러 결과의 명령을 차례로 직접 실행한다. 사용자가 키를 만들거나 붙여 넣지 않는다(명령이 이 연결의 키에 딸린 기기 토큰을 받아 넣는다). sh 나 curl 이 없으면 깔 명령을 보이고 승인받아 깐다. 마치면 Claude Code 를 다시 시작하라고 알린다.
 - 하지 않기로 하면 자동 메모리에 남긴다.";
 /// 처음 설정을 하지 않기로 한 계정에 붙이는 줄
 pub const SETUP_DECLINED_LINE: &str = "사용자가 Pensieve 처음 설정을 하지 않기로 했다. 다시 묻지 않는다. 사용자가 원하면 pensieve_setup(action preview)부터 한다.";
@@ -4858,7 +4858,7 @@ pub fn start_text(house: &[Value], start: &Value, cwd: Option<&str>, today: Naiv
     }
     // 작업 폴더를 주는 것은 Claude Code 같은 기기 쪽 AI 뿐이고, 훅은 기기마다 깔아야 하므로 그 AI 가 권한다.
     // 처음 설정 전에는 그 항목으로 함께 묻고, 하지 않기로 한 계정에는 묻지 않는다
-    if cwd.is_some() && setup.is_none() {
+    if cwd.is_some() && setup.is_none() && start["hooked"] != true {
         head.extend(HOOK_OFFER.lines().map(String::from));
         head.push(String::new());
     }

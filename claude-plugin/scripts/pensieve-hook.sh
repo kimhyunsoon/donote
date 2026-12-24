@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pensieve 떠올리기 훅. Bash 가 실패하거나 출력에 오류 모양이 있으면 명령과 오류 글을 가려 donote 에 보내고,
-# 맞는 기억의 제목을 맥락에 넣는다. 세션을 시작하면 작업 폴더의 원격 저장소를 알리고, 대화가 압축된 뒤에는 시작 묶음을 다시 싣는다.
+# 맞는 기억의 제목을 맥락에 넣는다. 세션을 시작하면 작업 폴더의 원격 저장소와 실행 환경을 알리고, 세션을 열거나 대화가 압축된 뒤에는 시작 묶음을 싣는다.
 # 기기에 따로 깔 것이 없도록 sh, sed, grep, curl 만 쓴다(맥, 리눅스, 윈도우의 Git Bash 에 있다).
 # 어떤 경우에도 명령 결과와 세션을 바꾸지 않도록 항상 0 으로 끝나고, 실패하면 아무것도 내지 않는다.
 
@@ -83,8 +83,12 @@ case "$event" in
       fi
     fi
     cwd=$(tilde "$cwd")
-    [ "$source" = compact ] || [ -n "$dir" ] || exit 0
-    body='{"hook_event_name":"SessionStart","source":"'"$source"'","session_id":"'"$session"'","cwd":"'"$cwd"'"'
+    # 이어 가거나 갈라진 세션은 알릴 폴더가 있을 때만 부른다
+    case "$source" in resume | fork) [ -n "$dir" ] || exit 0 ;; esac
+    # 실행 환경. 묶음을 실을 세션인지는 서버가 고른다
+    entry=$(printf '%s' "$CLAUDE_CODE_ENTRYPOINT" | tr -cd 'A-Za-z0-9_-' | cut -c1-40)
+    attended=$(printf '%s' "$CLAUDE_CODE_SESSION_ATTENDED" | tr -cd '01' | cut -c1-1)
+    body='{"hook_event_name":"SessionStart","source":"'"$source"'","session_id":"'"$session"'","cwd":"'"$cwd"'","entry":"'"$entry"'","attended":"'"$attended"'"'
     [ -z "$dir" ] || body="$body"',"dir":"'"$dir"'","repo":"'"$repo"'"'
     body="$body}"
     ;;
