@@ -1753,12 +1753,16 @@ fn action_label(action: &str) -> &'static str {
 
 /// 제안 알림의 줄. `덧붙이기: 제목`
 fn proposal_line(c: &Connection, p: &Row) -> Result<String> {
-    let payload = parsed(p, "payload");
-    let title = match payload["title"].as_str() {
-        Some(t) => t.to_string(),
-        None => entry_title(c, s(p, "entry_id"))?,
-    };
+    let title = proposal_title(c, p, &parsed(p, "payload"))?;
     Ok(format!("{}: {title}", action_label(s(p, "action"))))
+}
+
+/// 제안의 제목. 제안이 제목을 적지 않았으면 대상 기억의 제목이다
+fn proposal_title(c: &Connection, p: &Row, payload: &Value) -> Result<String> {
+    match payload["title"].as_str() {
+        Some(t) => Ok(t.to_string()),
+        None => entry_title(c, s(p, "entry_id")),
+    }
 }
 
 fn entry_title(c: &Connection, id: &str) -> Result<String> {
@@ -2102,10 +2106,7 @@ pub fn screen_proposals(c: &Connection, user: i64) -> Result<Value> {
     let mut list = vec![];
     for p in &rows {
         let payload = parsed(p, "payload");
-        let title = match payload["title"].as_str() {
-            Some(t) => t.to_string(),
-            None => entry_title(c, s(p, "entry_id"))?,
-        };
+        let title = proposal_title(c, p, &payload)?;
         list.push(json!({
             "id": s(p, "id"),
             "action": s(p, "action"),
@@ -2355,6 +2356,7 @@ pub fn screen_proposal(
         "action": action,
         "status": s(&p, "status"),
         "by": p.get("by_name"),
+        "title": proposal_title(c, &p, &payload)?,
         "reason": p.get("reason"),
         "created_at": s(&p, "created_at"),
         "decided_at": p.get("decided_at"),

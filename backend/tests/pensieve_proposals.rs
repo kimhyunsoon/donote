@@ -265,6 +265,9 @@ async fn pensieve_proposals() {
     let (_, v) = get(&app, &alice, &path).await;
     assert_eq!(v["status"], "approved");
     assert_eq!(v["result_id"], made.as_str());
+    // 끝난 덧붙이기는 미리 보기도 대상 기억도 없지만 제목은 남는다
+    assert!(v["after"].is_null() && v["current"].is_null());
+    assert_eq!(v["title"], "제안화면 덧붙이기");
     assert_eq!(v["can_withdraw"], false);
 
     // 다른 계정의 하나 보기: 전체 기억이고 이 계정의 것이 아니다

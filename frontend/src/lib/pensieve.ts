@@ -282,7 +282,7 @@ export function scopeText(s: Scope): string {
 /** 제안 화면이 그리는 기억 한 장. 덧붙이기를 미리 본 것은 id 가 없다 */
 export type MemorySheetData = Omit<Memory, 'mine' | 'id'> & { id: string | null };
 
-export interface Proposal extends Omit<ProposalSummary, 'title'> {
+export interface Proposal extends ProposalSummary {
   reason: string | null;
   decided_note: string | null;
   result_id: string | null;
