@@ -1,5 +1,6 @@
 import { ApiError, api } from '../lib/api';
 import { EVERY, KINDS, type HistoryLine, type Layer, type Memory, type MemoryKind, type MemoryList, type MemoryName, type MemorySummary, type MemoryTeam, type Proposal, type ProposalList, type ProposalSummary } from '../lib/pensieve';
+import { router } from './route.svelte';
 
 type State = 'idle' | 'loading' | 'ready' | 'missing' | 'error';
 
@@ -27,8 +28,6 @@ class Pensieve {
   others = $state.raw<MemoryTeam[]>([]);
   /** 내린 것과 대체된 것만 */
   retired = $state(false);
-  /** 기한 지난 것만 */
-  due = $state(false);
   list = $state.raw<MemorySummary[]>([]);
   /** 기한 지난 기억. 보관에서만 채운다(현재에도 함께 보인다) */
   late = $state.raw<MemorySummary[]>([]);
@@ -89,13 +88,12 @@ class Pensieve {
     if (this.query.trim()) q.set('q', this.query.trim());
     if (this.kind) q.set('kind', this.kind);
     if (this.layer) q.set('layer', this.layer);
-    if (this.due) q.set('due', '1');
-    else if (this.retired) q.set('retired', '1');
+    if (this.retired) q.set('retired', '1');
     const late = new URLSearchParams(q);
     late.delete('retired');
     late.set('due', '1');
     try {
-      const [got, lateGot] = await Promise.all([api<MemoryList>(`/api/pensieve?${q}`), this.retired && !this.due ? api<MemoryList>(`/api/pensieve?${late}`) : null]);
+      const [got, lateGot] = await Promise.all([api<MemoryList>(`/api/pensieve?${q}`), this.retired ? api<MemoryList>(`/api/pensieve?${late}`) : null]);
       // 먼저 떠난 요청이 늦게 오면 버린다
       if (seq !== this.#listSeq) return;
       this.teams = got.teams;
@@ -103,6 +101,7 @@ class Pensieve {
       // 고른 팀이 없어졌으면 고르기 칸에 없는 값이 남지 않게 내 기억으로 돌린다
       if (this.layer && this.layer !== 'all' && this.layer !== 'personal' && this.layer !== EVERY && ![...got.teams, ...got.others].some((t) => t.id === this.layer)) {
         this.layer = null;
+        if (router.current.name === 'pensieve') router.set({ layer: null }, true);
         return await this.load();
       }
       this.list = got.results;
@@ -118,15 +117,15 @@ class Pensieve {
     }
   }
 
-  /** 거르기를 바꾸고 다시 읽는다. 낱말은 다 칠 때까지 기다린다 */
-  filter(next: { query?: string; kind?: MemoryKind | null; layer?: Layer | null; retired?: boolean; due?: boolean }): void {
-    if (next.query !== undefined) this.query = next.query;
-    if (next.kind !== undefined) this.kind = next.kind;
-    if (next.layer !== undefined) this.layer = next.layer;
-    if (next.retired !== undefined) this.retired = next.retired;
-    if (next.due !== undefined) this.due = next.due;
+  /** 주소에 적힌 대로 거르고 다시 읽는다. 낱말만 바뀌면 다 칠 때까지 기다린다 */
+  filter(next: { query: string; kind: MemoryKind | null; layer: Layer | null; retired: boolean }): void {
+    const typing = this.listState === 'ready' && next.query !== this.query && next.kind === this.kind && next.layer === this.layer && next.retired === this.retired;
+    this.query = next.query;
+    this.kind = next.kind;
+    this.layer = next.layer;
+    this.retired = next.retired;
     clearTimeout(this.#typing);
-    if (next.query !== undefined && Object.keys(next).length === 1) this.#typing = setTimeout(() => void this.load(), TYPING);
+    if (typing) this.#typing = setTimeout(() => void this.load(), TYPING);
     else void this.load();
   }
 

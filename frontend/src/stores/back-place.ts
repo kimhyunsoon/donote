@@ -18,7 +18,7 @@ function scroller(): HTMLElement | null {
   return document.querySelector('main')?.closest<HTMLElement>('[data-scroll]') ?? null;
 }
 
-router.onmove((from, to, back) => {
+router.onmove((from, to, back, stay) => {
   const box = scroller();
   if (!box) return;
   const view = router.current;
@@ -27,6 +27,9 @@ router.onmove((from, to, back) => {
   seen.delete(from);
   seen.set(from, { page: view.name === 'page' && at && at.dy >= 0 ? { id: view.id, ...at } : null, top: box.scrollTop });
   if (seen.size > MAX) seen.delete(seen.keys().next().value as number);
+
+  // 같은 화면에서 상태만 바꾸면 보던 자리에 그대로 있는다
+  if (stay) return;
 
   // 열어 둔 페이지는 바로 그려져 옛 화면의 스크롤이 남는다. 그래서 먼저 맨 위로 올린다
   box.scrollTop = 0;

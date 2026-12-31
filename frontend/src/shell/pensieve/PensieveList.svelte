@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { dateLabel } from '../../lib/dates';
   import { fade } from '../../lib/motion';
   import { EVERY, KINDS, KIND_COLOR, KIND_LABEL, PROPOSAL_STATUS_LABEL, SETUP_ASK, STATUS_LABEL, areaLabel, byLayer, company, kindLabel, proposalLabel, type MemoryKind, type MemorySummary } from '../../lib/pensieve';
@@ -46,7 +46,7 @@
   // 보관 탭에는 내린 것과 기한 지난 것을 함께 둔다. 기한 지난 것은 현재에서 뺀다
   type Tab = MemoryKind | 'all' | 'retired';
   const TABS: { value: Tab; label: string }[] = [{ value: 'all', label: '전체' }, ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })), { value: 'retired', label: '보관' }];
-  const tab = $derived<Tab>(pensieve.retired ? 'retired' : (pensieve.kind ?? 'all'));
+  const tab = $derived<Tab>(TABS.find((t) => t.value === router.query.tab)?.value ?? 'all');
 
   function count(t: Tab): number {
     if (t === 'all') return pensieve.total;
@@ -55,20 +55,32 @@
   }
 
   function pick(t: Tab): void {
-    if (t === 'retired') pensieve.filter({ kind: null, retired: true, due: false });
-    else pensieve.filter({ kind: t === 'all' ? null : t, retired: false, due: false });
+    router.set({ tab: t === 'all' ? null : t });
   }
 
   /** 제안 찾기. 제목과 요청한 계정으로 */
-  let proposalQuery = $state('');
+  const proposalQuery = $derived(router.query.q ?? '');
   const proposalsShown = $derived.by(() => {
     const q = proposalQuery.trim().toLowerCase();
     if (q === '') return pensieve.proposals;
     return pensieve.proposals.filter((p) => p.title.toLowerCase().includes(q) || (p.by ?? '').toLowerCase().includes(q));
   });
 
+  const query = $derived(router.query.q ?? '');
+  const layer = $derived(router.query.layer ?? null);
+
+  // 거르기는 주소가 정한다. 뒤로 가기와 링크로 와도 같은 것을 읽는다
+  $effect(() => {
+    if (view !== 'pensieve') return;
+    const next = { query, layer, kind: tab === 'all' || tab === 'retired' ? null : tab, retired: tab === 'retired' };
+    untrack(() => pensieve.filter(next));
+  });
+
+  const find = (q: string): void => router.set({ q }, true);
+
   onMount(() => {
-    void pensieve.load();
+    // 다른 보기로 열어도 기억이 하나도 없는지는 알아야 한다
+    if (view !== 'pensieve') void pensieve.load();
     void pensieve.loadProposals();
   });
 
@@ -82,7 +94,7 @@
 
   function oninput(e: Event & { currentTarget: HTMLInputElement }): void {
     if (e instanceof InputEvent && e.isComposing) return;
-    pensieve.filter({ query: e.currentTarget.value });
+    find(e.currentTarget.value);
   }
 </script>
 
@@ -117,7 +129,7 @@
     {:else}
       <label class="pill">
         <Icon name="magnifying-glass" size={16} />
-        <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={proposalQuery} />
+        <input type="search" aria-label="제안 찾기" placeholder="제목이나 요청한 계정으로 찾기" autocomplete="off" spellcheck="false" bind:value={() => proposalQuery, (q) => router.set({ q }, true)} />
       </label>
       {#if proposalsShown.length === 0}<p class="note" in:fade>조건에 맞는 제안이 없어요.</p>{/if}
       <ul class="list">
@@ -141,9 +153,9 @@
     <div class="tools">
       <label class="pill">
         <Icon name="magnifying-glass" size={16} />
-        <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={pensieve.query} {oninput} oncompositionend={(e) => pensieve.filter({ query: e.currentTarget.value })} />
+        <input type="search" aria-label="기억 찾기" placeholder="기억 찾기" autocomplete="off" spellcheck="false" value={query} {oninput} oncompositionend={(e) => find(e.currentTarget.value)} />
       </label>
-      <select aria-label="계층으로 거르기" value={pensieve.layer ?? ''} onchange={(e) => pensieve.filter({ layer: e.currentTarget.value || null })}>
+      <select aria-label="계층으로 거르기" value={layer ?? ''} onchange={(e) => router.set({ layer: e.currentTarget.value })}>
         <option value="">내 기억</option>
         <option value={EVERY}>모든 기억</option>
         <option value="all">{company()}</option>

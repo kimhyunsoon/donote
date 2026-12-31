@@ -8,7 +8,7 @@
   import { confirm } from '../../stores/confirm.svelte';
   import { library } from '../../stores/library.svelte';
   import { pensieve } from '../../stores/pensieve.svelte';
-  import { href } from '../../stores/route.svelte';
+  import { href, router } from '../../stores/route.svelte';
   import { toast } from '../../stores/toast.svelte';
   import Button from '../../ui/Button.svelte';
   import Icon from '../../ui/Icon.svelte';
@@ -43,12 +43,17 @@
 
   const fields = $derived(Object.entries(m?.props ?? {}));
 
-  /** 펼친 이력 줄의 rev */
-  let shown = $state<number | null>(null);
+  /** 펼친 이력 줄의 rev. 내용을 볼 수 있는 이력만 */
+  const shown = $derived(pensieve.history.find((h) => SNAPSHOT_ACTIONS.has(h.action) && String(h.rev) === router.query.rev)?.rev ?? null);
+
+  // 기억을 다시 읽으면 그때의 내용이 비므로 함께 다시 읽는다
+  $effect(() => {
+    const rev = shown;
+    if (m && rev !== null) untrack(() => void pensieve.snapshot(m.id, rev));
+  });
 
   function toggle(rev: number): void {
-    shown = shown === rev ? null : rev;
-    if (shown !== null) void pensieve.snapshot(id, rev);
+    router.set({ rev: shown === rev ? null : String(rev) }, true);
   }
 
   function pageTitle(pid: string): string {
@@ -86,7 +91,7 @@
 
 <section class="memory">
   <div class="top">
-    <a class="back sub" href={href({ name: 'pensieve' })}><Icon name="caret-left" size={16} />Pensieve</a>
+    <a class="back sub" href={router.seen({ name: 'pensieve' })}><Icon name="caret-left" size={16} />Pensieve</a>
     {#if m}
       <div class="acts">
         {#if archivable}<Button variant="ghost" small disabled={archiving} onclick={() => void archive()}>보관</Button>{/if}

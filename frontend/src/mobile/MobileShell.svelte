@@ -79,7 +79,7 @@
   function pickMenu(id: string): void {
     menu = false;
     if (id === 'settings') pick('settings');
-    else router.go({ name: 'pensieve' });
+    else router.open(href({ name: 'pensieve' }));
   }
 
   let tree = $state(false);

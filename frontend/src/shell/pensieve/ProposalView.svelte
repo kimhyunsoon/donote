@@ -64,7 +64,7 @@
 </script>
 
 <section class="proposal">
-  <a class="back sub" href={href({ name: 'proposals' })}><Icon name="caret-left" size={16} />제안</a>
+  <a class="back sub" href={router.seen({ name: 'proposals' })}><Icon name="caret-left" size={16} />제안</a>
 
   {#if p}
     <article in:fade>

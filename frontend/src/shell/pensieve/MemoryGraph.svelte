@@ -3,7 +3,7 @@
   import { api } from '../../lib/api';
   import { fade } from '../../lib/motion';
   import { EVERY, KIND_LABEL, byLayer, company, kindLabel, relLabel, type Layer, type MemoryGraph, type MemoryName } from '../../lib/pensieve';
-  import { href } from '../../stores/route.svelte';
+  import { href, router } from '../../stores/route.svelte';
   import Button from '../../ui/Button.svelte';
   import LayerTag from './LayerTag.svelte';
   import { arrange } from './layout';
@@ -11,8 +11,6 @@
   let graph = $state.raw<MemoryGraph | null>(null);
   let failed = $state(false);
   let width = $state(0);
-  let picked = $state<string | null>(null);
-  let only = $state<Layer>('');
 
   async function load(): Promise<void> {
     failed = false;
@@ -24,6 +22,9 @@
   }
   onMount(() => void load());
 
+  const layers = $derived(byLayer(graph?.memories ?? []));
+  /** 거르는 계층. 주소의 계층이 고르기 칸에 없으면 내 기억으로 본다 */
+  const only = $derived<Layer>(router.query.layer === EVERY || layers.some((g) => g.layer === router.query.layer) ? (router.query.layer ?? '') : '');
   /** 속하지 않은 팀의 기억은 모든 기억이나 그 팀을 골랐을 때만 그린다 */
   const wide = $derived(only === EVERY || (graph?.memories ?? []).some((m) => m.other_team && layerOf(m) === only));
   const pool = $derived((graph?.memories ?? []).filter((m) => wide || !m.other_team));
@@ -31,8 +32,9 @@
   const links = $derived((graph?.links ?? []).filter((l) => byId.has(l.from) && byId.has(l.to)));
   const linked = $derived(new Set(links.flatMap((l) => [l.from, l.to])));
   const drawn = $derived(pool.filter((m) => linked.has(m.id)));
+  /** 고른 기억. 그림에 없는 것은 고르지 않은 것으로 본다 */
+  const picked = $derived(router.query.pick && linked.has(router.query.pick) ? router.query.pick : null);
   const alone = $derived(byLayer(pool.filter((m) => !linked.has(m.id) && shows(m))));
-  const layers = $derived(byLayer(graph?.memories ?? []));
   const plan = $derived(
     width > 0 && drawn.length > 0
       ? arrange(
@@ -83,12 +85,23 @@
   const dim = (m: MemoryName): boolean => (picked === null ? !shows(m) : !lit.has(m.id));
 
   function pick(id: string): void {
-    picked = picked === id ? null : id;
+    router.set({ pick: picked === id ? null : id });
   }
-  /** 점과 고른 기억 상자 밖을 누르면 고르기를 푼다. 누른 것이 그사이 화면에서 빠져도 알 수 있게 지나온 길로 본다 */
+  function unpick(): void {
+    if (picked !== null) router.set({ pick: null });
+  }
+  /** 펼친 계층 묶음 */
+  const opened = $derived(new Set((router.query.open ?? '').split(',').filter(Boolean)));
+  function fold(layer: Layer, open: boolean): void {
+    if (opened.has(layer) === open) return;
+    const next = new Set(opened);
+    if (open) next.add(layer);
+    else next.delete(layer);
+    router.set({ open: [...next].join(',') }, true);
+  }
+  /** 점과 고른 기억 상자 밖을 누르면 고르기를 푼다. 링크와 단추는 제 할 일만 한다. 누른 것이 그사이 화면에서 빠져도 알 수 있게 지나온 길로 본다 */
   function outside(e: MouseEvent): void {
-    if (picked === null) return;
-    if (!e.composedPath().some((n) => n instanceof Element && n.matches('.spot, .chosen'))) picked = null;
+    if (!e.composedPath().some((n) => n instanceof Element && n.matches('.spot, .chosen, a, button, select, summary'))) unpick();
   }
   function onkeydown(e: KeyboardEvent, id: string): void {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -104,7 +117,7 @@
   {:else}<circle class={tone(m)} cx={x} cy={y} r="7" />{/if}
 {/snippet}
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && (picked = null)} onclick={outside} />
+<svelte:window onkeydown={(e) => e.key === 'Escape' && unpick()} onclick={outside} />
 
 <section>
   {#if failed}
@@ -114,7 +127,7 @@
     </div>
   {:else if graph}
     <div class="tools">
-      <select aria-label="계층으로 거르기" bind:value={only}>
+      <select aria-label="계층으로 거르기" value={only} onchange={(e) => router.set({ layer: e.currentTarget.value, pick: null })}>
         <option value="">내 기억</option>
         <option value={EVERY}>모든 기억</option>
         {#each layers as g (g.layer)}<option value={g.layer}>{g.name}</option>{/each}
@@ -157,7 +170,7 @@
           <LayerTag layer={chosen.layer} name={chosen.layer_name} />
           <span class="sub">{kindLabel(chosen.kind)}</span>
           <span class="grow"></span>
-          <Button small variant="ghost" onclick={() => (picked = null)}>닫기</Button>
+          <Button small variant="ghost" onclick={unpick}>닫기</Button>
         </div>
         <a class="name" href={href({ name: 'memory', id: chosen.id })}>{chosen.title}</a>
         {#if others.length > 0}
@@ -165,7 +178,7 @@
             {#each others as [rel, items] (rel)}
               <p class="sub">{rel}</p>
               <ul>
-                {#each items as m (m.id)}<li><button type="button" onclick={() => (picked = m.id)}>{m.title}</button></li>{/each}
+                {#each items as m (m.id)}<li><button type="button" onclick={() => pick(m.id)}>{m.title}</button></li>{/each}
               </ul>
             {/each}
           </div>
@@ -177,7 +190,7 @@
       <h2 class="disp">이어지지 않은 기억</h2>
       <p class="sub small">다른 기억과 관계가 없어 그림에 넣지 않았어요.</p>
       {#each alone as g (g.layer)}
-        <details>
+        <details open={opened.has(g.layer)} ontoggle={(e) => fold(g.layer, e.currentTarget.open)}>
           <summary><LayerTag layer={g.layer} name={g.name} /><span class="num">{g.items.length}개</span></summary>
           <ul class="rest">
             {#each g.items as m (m.id)}<li><span class="sub">{kindLabel(m.kind)}</span><a href={href({ name: 'memory', id: m.id })}>{m.title}</a></li>{/each}
